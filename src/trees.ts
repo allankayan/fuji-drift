@@ -215,25 +215,68 @@ function grow(props: Props, tree: Tree) {
   }
 }
 
-export function plant(props: Props) {
-  for (const tree of forest(props.planting)) grow(props, tree)
-  // Seed the sunny side of the S-bend right up to the shoulder.
-  const farm = nearby(1212, 491).s
-  for (let i = -12; i < 114; i += 1.3) {
-    const { offset } = frame(farm + i)
-    for (let d = 7.6; d < 25; d += 1.55) {
-      const p = offset(-d - random())
-      if (nearby(p.x, p.z).d < 7.2) continue
-      const h = 1.6 + random() * 0.9
-      props.place('sunflower', p.x, ground(p.x, p.z) + h * 0.39, p.z, 2.25, h, 2.25, 0xffffff, i + random())
+const farm = nearby(1212, 491).s
+const fieldStart = farm - 16
+const fieldEnd = farm + 118
+
+function sunflowerFields(props: Props) {
+  const distant = ['sunflowerFront', 'sunflowerRight', 'sunflowerLeft', 'sunflowerProfile'] as const
+  function plantAt(x: number, z: number, h: number, yaw: number, detailed: boolean) {
+    if (inPaddy(x, z) || props.planting.occupied(x, z)) return
+    const y = ground(x, z) + h * 0.46
+    const tint = color(0xfffceb, 0.81 + random() * 0.34)
+    if (detailed) {
+      const shape = random() < 0.63 ? 'sunflowerTall' : 'sunflowerTilted'
+      const w = h * (0.9 + random() * 0.22)
+      props.place(shape, x, y, z, w, h, w, tint, yaw)
+    } else {
+      const shape = distant[Math.floor(random() * distant.length)]
+      props.place(shape, x, y, z, h * 0.55, h, h * 0.55, tint, yaw)
     }
   }
-  for (let i = 0; i < 24500; i++) {
-    const x = 745 + random() * 660,
-      z = 245 + random() * 510
-    if (inPaddy(x, z) || field(x, z) !== 0xffc526 || nearby(x, z).d < 12) continue
-    props.place('sunflower', x, ground(x, z) + 0.88, z, 3.8, 2.5, 3.8, 0xfffcd3, random() * 6)
+
+  // Follow the inside shoulder around Farm Bends.
+  for (let s = fieldStart; s < fieldEnd; s += 0.97) {
+    const i = s - farm
+    const { offset, right } = frame(s + random() * 0.32)
+    const facing = Math.atan2(right.x, right.z)
+    for (let j = 0; j < 17; j++) {
+      const { x, z } = offset(-7.65 - j - random() * 0.48)
+      if (j > 3 && nearby(x, z).d < 11) continue
+      const h = 2.12 + random() * 0.8 + 0.22 * Math.sin(i * 0.22)
+      plantAt(x, z, h, facing - 0.74 + (random() - 0.5) * 1.7, j < 12)
+    }
+    for (const side of [-1, 1]) {
+      if (random() < (side < 0 ? 0.22 : 0.55)) continue
+      const { x, z } = offset(side * (6.97 + random() * 0.58))
+      const h = 0.71 + 0.62 * random()
+      props.place('daisies', x, ground(x, z) + h * 0.42, z, h * 2.55, h, h * 2.55, 0xffffff, i)
+    }
   }
+
+  // Each plant has its own ground contact, even on the steepest terraces.
+  // Reserve the detailed meshes for the plots within reach of the road.
+  for (let u = 716; u < 1406; u += 1.04)
+    for (let v = 220; v < 760; v += 1.02) {
+      const x = u + random() * 0.65
+      const z = v + random() * 0.65
+      if (field(x, z) !== 0xffc526) continue
+      const road = nearby(x, z)
+      if (road.d < 11) continue
+      let yaw = random() * Math.PI * 2
+      if (road.d < 40) {
+        const { p, dir, right } = frame(road.s)
+        const side = (x - p.x) * right.x + (z - p.z) * right.z
+        if (side < 0 && road.d < 24 && road.s >= fieldStart && road.s < fieldEnd) continue
+        yaw = Math.atan2(p.x - x - dir.x * 14, p.z - z - dir.z * 14) + (random() - 0.5) * 1.95
+      }
+      plantAt(x, z, 2.08 + random() * 0.83, yaw, road.d < 24)
+    }
+}
+
+export function plant(props: Props) {
+  for (const tree of forest(props.planting)) grow(props, tree)
+  sunflowerFields(props)
   // Fill the shaded paths and shoreline gardens without closing the lanes.
   for (const [x, z, r] of [
     [322, 552, 22],
@@ -302,18 +345,12 @@ export function plant(props: Props) {
         pick([0xfaffdf, 0xbede8a, 0xeafeca, 0x9eca84]),
         s
       )
-      if (random() < 0.085)
-        props.place(
-          pick(['fern', 'branch', 'wildflowers'] as const),
-          p.x,
-          y + 0.38,
-          p.z,
-          2.4,
-          1.9,
-          2,
-          0xb8dc85,
-          s
-        )
+      if (random() < 0.085) {
+        const shrub = pick(['fern', 'branch', 'wildflowers'] as const)
+        // The farm verges already have their own white daisies.
+        if (s >= fieldStart && s < fieldEnd) continue
+        props.place(shrub, p.x, y + 0.38, p.z, 2.4, 1.9, 2, 0xb8dc85, s)
+      }
     }
   }
   // Continue the forest onto the coarse foothills that frame portrait maps.

@@ -259,7 +259,7 @@ export function forest(plan: Planting) {
     add(x, z, h, 'cedar', x + z)
   // Isolated shade trees over the sunflowers and lower bridge approach.
   for (const [x, z] of [
-    [1212, 491],
+    [1217, 492],
     [734, 785]
   ]) {
     const { offset, right } = frame(nearby(x, z).s + 10)

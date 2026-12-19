@@ -26,7 +26,9 @@ function landShade(x: number, z: number, h: number, d: number) {
   const crop = field(x, z)
   if (crop && d > 14 && bank > 32) {
     const row = Math.sin((x + 0.35 * z + 13 * Math.sin(0.024 * z)) * 0.89)
-    return color(crop, 0.91 + 0.29 * row + random() * 0.08)
+    // Let green undergrowth show between the stems at driving distance.
+    const base = crop === 0xffc526 && d < 36 ? 0x739733 : crop
+    return color(base, 0.91 + 0.29 * row + random() * 0.08)
   }
   return color(woodland(x, z) ? 0x639439 : 0x96bf40, noise * (0.87 + 0.13 * Math.cos(x * 0.02 + h * 0.12)))
 }

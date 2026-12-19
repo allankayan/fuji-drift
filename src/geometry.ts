@@ -2,6 +2,9 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import {
   flowers,
+  sunflowers,
+  sunflowerParts,
+  fieldArt,
   foliage,
   canopy,
   sugi,
@@ -15,6 +18,7 @@ import {
   tin
 } from './materials.ts'
 import { Planting } from './planting.ts'
+import { sunflower } from './sunflower.ts'
 
 export const V = T.Vector3
 export const random = () => T.MathUtils.seededRandom()
@@ -83,6 +87,15 @@ function sprays(x: number, y: number, w: number, h: number, crown = false, width
   return mergeGeometries(planes)
 }
 
+// Bow the verge in two directions to break up straight edges along the road.
+function daisyClump() {
+  const clump = new T.PlaneGeometry(1, 1, 6, 1)
+  const p = clump.attributes.position
+  for (let i = 0; i < p.count; i++) p.setZ(i, 0.19 - p.getX(i) ** 2 + 0.08 * p.getY(i))
+  clump.computeVertexNormals()
+  return mergeGeometries([clump, clump.clone().rotateY(2.4).scale(0.85, 0.84, 0.85)])
+}
+
 // Two silhouettes share a slender leader. Break up the outline below it
 // with off-centre boughs and fill the gap visible from the aerial camera.
 function cedarCrown() {
@@ -137,9 +150,7 @@ function limb() {
 
 export const windTime = { value: 0 }
 const leaves = new T.MeshLambertMaterial({ map: foliage, alphaTest: 0.39, side: T.DoubleSide })
-// Shading is painted into the foliage. Light both sides like a canopy to
-// avoid the dark cross visible where two vertical planes meet.
-leaves.onBeforeCompile = shader => {
+function sway(shader: T.WebGLProgramParametersWithUniforms) {
   shader.uniforms.windTime = windTime
   shader.vertexShader =
     'uniform float windTime;\n' +
@@ -151,6 +162,11 @@ leaves.onBeforeCompile = shader => {
       transformed.x += (position.y+.5)*gust*.035/max(1.,length(instanceMatrix[0].xyz)*.32);
     `
     )
+}
+// Shading is painted into the foliage. Light both sides like a canopy to
+// avoid the dark cross visible where two vertical planes meet.
+leaves.onBeforeCompile = shader => {
+  sway(shader)
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <normal_fragment_begin>',
     `#include <normal_fragment_begin>
@@ -163,6 +179,27 @@ leaves.onBeforeCompile = shader => {
 const beds = leaves.clone()
 beds.map = flowers
 beds.onBeforeCompile = leaves.onBeforeCompile
+
+// Keep the yellow petals luminous in the dappled shade along the bend.
+function summerFlowers(map: T.Texture) {
+  const m = leaves.clone()
+  m.map = m.emissiveMap = map
+  m.emissive.setRGB(0.35, 0.32, 0.19)
+  m.onBeforeCompile = leaves.onBeforeCompile
+  return m
+}
+const stalks = summerFlowers(sunflowers)
+const verge = summerFlowers(fieldArt)
+const plants = summerFlowers(sunflowerParts)
+plants.onBeforeCompile = shader => {
+  sway(shader)
+  // Keep directional shading on the individual leaves and curved heads.
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <normal_fragment_begin>',
+    `#include <normal_fragment_begin>
+     normal = normalize(normal + mat3(viewMatrix) * vec3(0.,1.4,0.));`
+  )
+}
 
 const crowns = leaves.clone()
 crowns.map = canopy
@@ -216,6 +253,14 @@ const shapes = {
   sakuraTip: spray(0, 449, 0.37, 0.88),
   sakuraFan: spray(890, 449, 0.21, 0.835),
   sunflower: sprays(0, 1, 306, 316),
+  // Single stems have a distinct face. Crossing two copies splits the seed disc.
+  sunflowerFront: panelAt(0, 0, 438, 887, 1774, 887),
+  sunflowerRight: panelAt(447, 0, 440, 887, 1774, 887),
+  sunflowerLeft: panelAt(893, 0, 433, 887, 1774, 887),
+  sunflowerProfile: panelAt(1336, 0, 438, 887, 1774, 887),
+  sunflowerTall: sunflower(0.23, 0),
+  sunflowerTilted: sunflower(0.54, 1.73),
+  daisies: daisyClump(),
   hydrangea: sprays(312, 39, 327, 270),
   fern: sprays(1, 330, 316, 308),
   wildflowers: sprays(322, 321, 316, 317),
@@ -261,6 +306,13 @@ const finishes: Partial<Record<Shape, T.Material>> = {
   limb: bark,
   boulder,
   sunflower: beds,
+  sunflowerFront: stalks,
+  sunflowerRight: stalks,
+  sunflowerLeft: stalks,
+  sunflowerProfile: stalks,
+  sunflowerTall: plants,
+  sunflowerTilted: plants,
+  daisies: verge,
   hydrangea: beds,
   fern: beds,
   wildflowers: beds,
@@ -274,6 +326,24 @@ const finishes: Partial<Record<Shape, T.Material>> = {
   meadow: leaves
 }
 const up = new V(0, 1, 0)
+
+// Keep the full leaf and flower meshes local to the camera. Each distant
+// silhouette shares the instance transforms and root of its detailed plant.
+const distantTall = shapes.sunflowerFront.clone().scale(0.52, 1, 1).rotateX(-0.15)
+const distantTilted = shapes.sunflowerLeft.clone().scale(0.52, 1, 1).rotateX(-0.26)
+function sunflowerLOD(mesh: T.InstancedMesh) {
+  const geometry = mesh.geometry === shapes.sunflowerTall ? distantTall : distantTilted
+  const far = new T.InstancedMesh(geometry, stalks, mesh.count)
+  far.instanceMatrix = mesh.instanceMatrix
+  far.instanceColor = mesh.instanceColor
+  far.receiveShadow = true
+  mesh.computeBoundingSphere()
+  const lod = new T.LOD()
+  lod.position.copy(mesh.boundingSphere!.center)
+  mesh.position.copy(lod.position).negate()
+  far.position.copy(mesh.position)
+  return lod.addLevel(mesh, 0).addLevel(far, 135, 0.1)
+}
 
 // Batch repeated props by region so a road camera can cull whole groves.
 export class Props {
@@ -292,7 +362,8 @@ export class Props {
     tint: number | T.Color,
     rotation: number | T.Quaternion = 0
   ) {
-    const key = shape + '_' + Math.floor(x / 220) + '_' + Math.floor(z / 220)
+    const tile = finishes[shape] === plants ? 56 : 220
+    const key = shape + '_' + Math.floor(x / tile) + '_' + Math.floor(z / tile)
     if (!this.batches.has(key)) this.batches.set(key, { shape, matrices: [], colors: [] })
     const batch = this.batches.get(key)!
     const o = this.object
@@ -331,7 +402,7 @@ export class Props {
       if (finishes[shape] === crowns || shape === 'cedar' || shape === 'blossom' || shape === 'flowers')
         mesh.customDepthMaterial = canopyDepth
       mesh.receiveShadow = true
-      parent.add(mesh)
+      parent.add(mesh.material === plants ? sunflowerLOD(mesh) : mesh)
     }
     this.batches.clear()
   }
