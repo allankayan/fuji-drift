@@ -6,6 +6,7 @@ import { at, ground, length, meters, nearby, surface, views, wrap } from './map.
 import { roads } from './road.ts'
 import { places } from './places.ts'
 import { plant } from './trees.ts'
+import { chaseCamera, chasePose, downhillStart, loadCar } from './chase.ts'
 
 const canvas = document.querySelector('canvas')!
 const loading = document.querySelector('#loading')!
@@ -14,6 +15,7 @@ renderer.shadowMap.enabled = true
 renderer.shadowMap.type = T.PCFShadowMap
 renderer.shadowMap.autoUpdate = false
 const scene = new T.Scene()
+const sunDirection = new V(-924, 1160, 884)
 const sun = new T.DirectionalLight(0xfff1d0, 3.04)
 sun.castShadow = true
 sun.shadow.mapSize.set(4096, 4096)
@@ -28,6 +30,11 @@ const roadMesh = roads(scene, props)
 places(scene, props)
 plant(props)
 props.flush(scene)
+const vehicle = await loadCar(sunDirection).catch(error => {
+  loading.textContent = 'Could not load the Skyline. Reload to try again.'
+  throw error
+})
+scene.add(vehicle.car)
 
 const camera = new T.PerspectiveCamera(28, 1, 0.25, 11000)
 const controls = new OrbitControls(camera, canvas)
@@ -65,7 +72,7 @@ function lights() {
   if (span === shadowSize && sun.target.position.distanceTo(p) < span * 0.32) return
   shadowSize = span
   sun.target.position.copy(p)
-  sun.position.copy(p).add(new V(-924, 1160, 884))
+  sun.position.copy(p).add(sunDirection)
   const c = sun.shadow.camera
   Object.assign(c, { left: -span, right: span, top: span, bottom: -span, near: 50, far: 3600 })
   c.updateProjectionMatrix()
@@ -77,8 +84,16 @@ function fit() {
     mode === 'map'
       ? 28
       : Math.min(88, (2 * Math.atan(Math.tan((38 * Math.PI) / 180) / camera.aspect) * 180) / Math.PI)
+  // A short landscape viewport needs extra headroom above the controls for Fuji.
+  if (mode === 'route') camera.fov = T.MathUtils.clamp(camera.fov, innerHeight <= 540 ? 52 : 47.5, 75)
   camera.near = mode === 'map' ? Math.max(0.5, controls.getDistance() * 0.015) : 0.24
   camera.updateProjectionMatrix()
+  if (mode === 'route') {
+    hint.textContent =
+      innerWidth < 600
+        ? 'Drag to orbit · Double-tap to reset'
+        : 'Space to play or pause · Drag to orbit · C to recenter · H to hide controls'
+  }
 }
 function resize() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65))
@@ -100,6 +115,10 @@ function playback(active: boolean) {
 }
 function change(next: typeof mode) {
   mode = next
+  vehicle.car.visible = mode === 'route'
+  document.body.classList.toggle('chase', vehicle.car.visible)
+  if (vehicle.car.visible) document.querySelector('header')!.append(hint)
+  else document.querySelector('footer')!.prepend(hint)
   controls.enabled = mode === 'map'
   mapButton.setAttribute('aria-pressed', String(controls.enabled))
   marker.hidden = !controls.enabled
@@ -124,17 +143,13 @@ function overview() {
   subtitle.textContent = 'Mount Fuji  ·  ' + ((length * meters) / 1000).toFixed(2) + ' km loop'
   hint.textContent = portrait
     ? 'Drag to orbit · Pinch to zoom · Tap the road to explore'
-    : 'Drag to orbit · Scroll to zoom · Click the road to explore'
+    : 'Drag to orbit · Scroll to zoom · Click the road or press C to chase'
 }
 function preview(position: number, animate = false) {
   if (mode !== 'route') {
     change('route')
     title.textContent = 'North Shore'
-    subtitle.textContent = 'Route preview'
-    hint.textContent =
-      innerWidth < 600
-        ? 'Drag to look around · Slide to move along the road'
-        : 'Space to play or pause · ← → to move · M for map'
+    subtitle.textContent = 'Skyline GT-R  ·  Chase camera'
   }
   s = position === length ? length : wrap(position)
   playback(animate)
@@ -160,8 +175,15 @@ function viewpoint(index: number) {
   updateBar()
 }
 views.forEach(([name], i) => select.add(new Option(i + 1 + ' · ' + name, String(i))))
+select.add(new Option('R34 · Downhill chase', 'chase'))
+function downhill() {
+  preview(downhillStart)
+  heading = pitch = 0
+  select.selectedIndex = 0
+}
 select.onchange = () => {
-  viewpoint(Number(select.value))
+  if (select.value === 'chase') downhill()
+  else viewpoint(Number(select.value))
   select.blur()
 }
 mapButton.addEventListener('click', overview)
@@ -187,6 +209,10 @@ window.onkeydown = (e) => {
     preview(s + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 50 : 5))
   }
   if (e.code === 'KeyM' || e.key === 'Escape') overview()
+  if (e.code === 'KeyC') {
+    if (mode === 'route') heading = pitch = 0
+    else downhill()
+  }
   if (e.code === 'KeyH') document.body.classList.toggle('clean')
   if (/^[0-9]$/.test(e.key)) viewpoint((Number(e.key) + 9) % 10)
 }
@@ -198,7 +224,14 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   if (mode === 'map' || !e.buttons) return
   heading += e.movementX * 0.004
-  pitch = T.MathUtils.clamp(pitch - e.movementY * 0.004, -1.35, 1.35)
+  const dy = e.movementY * 0.004
+  pitch =
+    mode === 'route'
+      ? T.MathUtils.clamp(pitch - dy, -0.1, 1.1)
+      : T.MathUtils.clamp(pitch - dy, -1.35, 1.35)
+})
+canvas.addEventListener('dblclick', () => {
+  if (mode === 'route') heading = pitch = 0
 })
 canvas.addEventListener('pointerup', (e) => {
   if (mode !== 'map' || pointer.distanceTo(new T.Vector2(e.clientX, e.clientY)) > 5) return
@@ -233,11 +266,11 @@ function positionCamera() {
     fit()
   } else {
     if (mode === 'route') {
-      const p = at(s)
-      camera.position.copy(p).y += 2.3 / meters
-      camera.lookAt(at(s + 15).add(new V(0, 1.35, 0)))
-      camera.rotateY(-heading)
-      camera.rotateX(pitch)
+      const pose = chasePose(s)
+      vehicle.update(s, pose)
+      const inset = document.body.classList.contains('clean') ? 0 : innerHeight <= 540 ? 80 : 112
+      const bottom = Math.min(0.84, 1 - inset / innerHeight, 0.52 + camera.aspect * 0.22)
+      chaseCamera(camera, pose, heading, pitch, bottom)
     } else camera.rotation.set(pitch, -heading, 0, 'YXZ')
     const forward = camera.getWorldDirection(new V())
     north.style.transform = 'rotate(' + Math.atan2(-forward.x, -forward.z) + 'rad)'
@@ -248,7 +281,8 @@ function positionCamera() {
 }
 
 resize()
-overview()
+if (location.hash === '#chase') downhill()
+else overview()
 updateBar()
 window.onresize = () => {
   resize()

@@ -243,3 +243,18 @@ body.clean :is(header, footer, #north) {
 body.clean #marker {
   display: none;
 }
+header #hint {
+  margin-top: 9px;
+}
+.chase footer {
+  bottom: min(2vh, 18px);
+}
+@media (max-height: 540px) {
+  .chase nav {
+    padding: 5px 9px;
+  }
+  .chase header #hint,
+  .chase .brand {
+    display: none;
+  }
+}
