@@ -2,7 +2,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { cherryWood } from './materials.ts'
 import { Props, V, color, pick, random } from './geometry.ts'
-import { cherryRun, cherryStart, field, forest, type Tree } from './planting.ts'
+import { cherryRun, cherryStart, field, forest, meadows, type Tree } from './planting.ts'
 import { frame, ground, inPaddy, length, nearby, river, shore, width } from './map.ts'
 
 const up = new V(0, 1, 0)
@@ -275,6 +275,7 @@ function sunflowerFields(props: Props) {
 }
 
 export function plant(props: Props) {
+  meadows(props.planting, (x, z, kind, height) => props.cover.add(x, z, kind, height))
   for (const tree of forest(props.planting)) grow(props, tree)
   sunflowerFields(props)
   // Fill the shaded paths and shoreline gardens without closing the lanes.
@@ -327,30 +328,16 @@ export function plant(props: Props) {
       )
       if (x % 10 === 6) props.place('boulder', x, ground(x, z), z, 3.2, 2.4, 3, 0xb5c990, x)
     }
-  for (let s = 0; s < length; s += 0.55) {
+  // Larger plants sit behind the low flowering fringe.
+  for (let s = 0; s < length; s += 1.8) {
+    if (s >= fieldStart && s < fieldEnd) continue
     const { offset } = frame(s)
     for (const side of [-1, 1]) {
-      const p = offset(side * (6.6 + random() ** 2 * 6))
-      if (inPaddy(p.x, p.z) || Math.abs(p.x - river(p.z)) < width(p.z) + 24) continue
-      const y = ground(p.x, p.z)
-      const h = 0.46 + random() ** 2 * 1.18
-      props.place(
-        'meadow',
-        p.x,
-        y + h * 0.35,
-        p.z,
-        2.4,
-        h,
-        2.4,
-        pick([0xfaffdf, 0xbede8a, 0xeafeca, 0x9eca84]),
-        s
-      )
-      if (random() < 0.085) {
-        const shrub = pick(['fern', 'branch', 'wildflowers'] as const)
-        // The farm verges already have their own white daisies.
-        if (s >= fieldStart && s < fieldEnd) continue
-        props.place(shrub, p.x, y + 0.38, p.z, 2.4, 1.9, 2, 0xb8dc85, s)
-      }
+      if (random() > 0.32) continue
+      const { x, z } = offset(side * (8.5 + random() * 5))
+      if (inPaddy(x, z) || Math.abs(x - river(z)) < width(z) + 24) continue
+      const shrub = pick(['fern', 'branch', 'wildflowers'] as const)
+      props.place(shrub, x, ground(x, z) + 0.38, z, 2.4, 1.9, 2, 0xb8dc85, s)
     }
   }
   // Continue the forest onto the coarse foothills that frame portrait maps.

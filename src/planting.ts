@@ -1,4 +1,4 @@
-import { at, frame, ground, inPaddy, nearby, river, shore, width } from './map.ts'
+import { at, bridges, length, frame, ground, inPaddy, nearby, river, shore, width } from './map.ts'
 
 export function field(x: number, z: number) {
   const u = x + 0.35 * z + 13 * Math.sin(0.024 * z),
@@ -305,4 +305,92 @@ export function forest(plan: Planting) {
       add(x, z, 7 + random() * 9, 'maple')
   }
   return trees
+}
+
+export type Cover = 'grass' | 'sedge' | 'plume' | 'leaves' | 'daisy' | 'buttercup' | 'puff' | 'blue'
+
+// Run before forest reserves the tree roots. The grass can grow right up
+// to the trunks, while side roads and buildings keep their clearances.
+export function meadows(plan: Planting, add: (x: number, z: number, kind: Cover, height: number) => void) {
+  let seed = 576
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+
+  function scatter(x: number, z: number, scale: number) {
+    // Broad drifts of the same species with smaller gaps between them.
+    const patch = Math.sin(x * 0.37 - z * 0.41) + 0.7 * Math.sin(z * 0.82 + x * 0.59)
+    const lush = scale * (0.86 + 0.15 * patch + 0.36 * random())
+    const shade = woodland(x, z)
+    const r = random()
+    const kind = r < 0.54 ? 'grass' : r < (shade ? 0.84 : 0.63) ? 'leaves' : 'sedge'
+    add(x, z, kind, lush * (kind === 'grass' ? 0.5 : 0.64))
+    if (patch < 0.06 || random() > 0.31) return
+    const drift = Math.sin(0.14 * x + 0.23 * z) + 0.46 * Math.sin(0.53 * x - 0.29 * z)
+    const bloom =
+      drift < -0.78
+        ? 'plume'
+        : drift < 0.48
+          ? 'daisy'
+          : drift < 0.87
+            ? shade
+              ? 'blue'
+              : 'buttercup'
+            : 'puff'
+    add(x, z, bloom, lush * (bloom === 'plume' ? 1.03 : bloom === 'puff' ? 0.48 : 0.62))
+  }
+
+  for (let s = 0; s < length; s += 0.55) {
+    if (bridges.some(b => Math.abs(s - b.s) < b.half)) continue
+    const { offset, dir } = frame(s)
+    for (const side of [-1, 1]) {
+      // Short ragged fringe, a continuous sward, then taller open patches.
+      for (let row = 0; row < 13; row++) {
+        const d = row < 5 ? 6.25 + (row + random()) * 0.495 : 8.72 + (row - 5 + random()) ** 1.63 * 0.83
+        const { x, z } = offset(side * d).addScaledVector(dir, (random() - 0.5) * 0.8)
+        if (plan.occupied(x, z) || inPaddy(x, z) || shore(x) - z < 8 || Math.abs(x - river(z)) < width(z) + 7)
+          continue
+        if (d > 12 && (nearby(x, z).d < 11 || (d > 15 && field(x, z) === 0xffc526))) continue
+        if (Math.hypot((x - 936) * 0.55, z - 128) < 33 || Math.hypot(x - 463, z - 149) < 25) continue
+        if (d < 7.12) {
+          add(x, z, 'grass', 0.27 + random() * 0.24)
+        } else scatter(x, z, row === 1 ? 0.89 : row < 5 ? 1.13 : 1.53)
+      }
+    }
+  }
+
+  // Fill the open slopes between the cherry trunks and the rice terraces.
+  // Scatter in world space so the grass doesn't trace the road contour.
+  for (const [left, right, top, bottom] of [
+    [795, 990, 650, 735],
+    [1085, 1235, 399, 493],
+    [699, 800, 733, 818]
+  ])
+    for (let i = left; i < right; i += 0.81)
+      for (let j = top; j < bottom; j += 0.82) {
+        const x = i + random(),
+          z = j + random()
+        const d = nearby(x, z).d
+        if (d < 11 || d > 47 || inPaddy(x, z) || plan.occupied(x, z) || field(x, z) === 0xffc526) continue
+        if (Math.abs(x - river(z)) < width(z) + 7) continue
+        scatter(x, z, 1.08 + 0.25 * Math.sin(0.53 * x + 0.25 * z))
+      }
+
+  // Low leafy hedges soften the high step between the terraces.
+  for (let x = 1109; x < 1185; x += 0.52)
+    for (let z = 425; z < 443; z += 0.71) {
+      const u = x + random() * 0.52,
+        v = z + random() * 0.71
+      if (inPaddy(u, v) || plan.occupied(u, v)) continue
+      add(u, v, random() < 0.72 ? 'leaves' : 'grass', 0.88 + 0.77 * random())
+    }
+
+  // Tufts beneath the lookout fence and along both sides of the shrine path.
+  for (let x = 426; x < 495; x += 0.41)
+    for (let j = 0; j < 12; j++) {
+      if (x > 457 && x < 469) continue
+      scatter(x, 165.2 + j * 0.51 + random() + 0.68 * Math.sin(x * 1.1), 1.14)
+    }
+  for (let x = 309; x < 401; x += 0.38)
+    for (const sign of [-1, 1])
+      for (let j = 0; j < 5; j++)
+        scatter(x, 537 + (x - 355) * 0.13 + sign * (3.28 + j * 0.52 + random() * 0.45), 0.87 + j * 0.14)
 }

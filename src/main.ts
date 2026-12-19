@@ -47,6 +47,7 @@ places(scene, props)
 plant(props)
 const flutter = petals(scene)
 props.flush(scene)
+const showMeadow = props.cover.build(scene, windTime)
 const [vehicle] = await Promise.all([loadCar(sunDirection, clouds), artworkReady]).catch((error) => {
   loading.textContent = 'Could not load the scene. Reload to try again.'
   throw error
@@ -516,6 +517,7 @@ renderer.setAnimationLoop((now) => {
   else dust(dt, vehicle.car, mode === 'drive' ? car : undefined)
   windTime.value = time.value = now / 1000
   flutter(time.value, camera.position)
+  showMeadow(camera.position)
   if (mode !== 'map') updateMirrors(renderer, camera)
   renderer.render(scene, camera)
   if (loading.isConnected) loading.remove()

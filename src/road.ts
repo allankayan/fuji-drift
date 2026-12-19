@@ -152,6 +152,10 @@ export function roads(scene: T.Scene, props: Props) {
         const natural = ground(q.x, q.z)
         const y = T.MathUtils.lerp(p.y + rise - 0.55, natural - 0.36, t)
         cap.add(q.x, y, q.z, color(0x86aa37))
+        if (t === 0 && rise > 0.65) {
+          props.cover.add(q.x, q.z, 'grass', 0.81 + 0.19 * Math.sin(i * 1.2), y)
+          props.cover.add(q.x, q.z, i % 4 ? 'leaves' : 'daisy', 0.86, y)
+        }
         // Let the understorey spill over the lip beneath the cedar trunks.
         if (t === 0 && x === 316 && rise > 1.5) {
           props.place('branch', q.x, y + 0.32, q.z, 3.8, 2 + Math.cos(i * 0.72), 3.7, 0xa0c09b, i)

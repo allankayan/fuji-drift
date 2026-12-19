@@ -17,6 +17,7 @@ import {
   timber,
   tin
 } from './materials.ts'
+import { GroundCover } from './meadow.ts'
 import { Planting } from './planting.ts'
 import { sunflower } from './sunflower.ts'
 
@@ -347,6 +348,7 @@ function sunflowerLOD(mesh: T.InstancedMesh) {
 
 // Batch repeated props by region so a road camera can cull whole groves.
 export class Props {
+  readonly cover = new GroundCover()
   readonly planting = new Planting()
   readonly details = new T.Group()
   private batches = new Map<string, Batch>()

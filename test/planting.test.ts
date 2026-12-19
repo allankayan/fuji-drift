@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { frame, ground, inPaddy, nearby, river, shore, width } from '../src/map.ts'
-import { cherryRun, cherryStart, field, forest, Planting } from '../src/planting.ts'
+import { cherryRun, cherryStart, field, forest, meadows, Planting } from '../src/planting.ts'
 
 const trees = forest(new Planting())
 
@@ -45,4 +45,28 @@ test('footprints override planting and raised banks supply the root elevation', 
   assert.ok(trees.some(t => t.x === 425 && t.z === 560 && t.species === 'cherry'))
   assert.ok(layout.every(t => Math.hypot(t.x - 425, t.z - 560) >= 12))
   assert.ok(layout.some(t => t.x === p.x && t.z === p.z && t.y === y && t.species === 'cedar'))
+})
+
+test('wild ground cover stays off the road and out of water and reserved turnoffs', () => {
+  const plan = new Planting()
+  const turnoff = frame(825).offset(9)
+  plan.reserve(turnoff.x, turnoff.z, 7)
+  const species = new Set<string>()
+  const shoulders = new Set<number>()
+  meadows(plan, (x, z, kind, height) => {
+    const road = nearby(x, z)
+    assert.ok(road.d >= 6)
+    assert.ok(shore(x) - z >= 8)
+    assert.ok(Math.abs(x - river(z)) >= width(z) + 7)
+    assert.ok(!inPaddy(x, z))
+    assert.ok(!plan.occupied(x, z))
+    assert.ok(height > 0)
+    if (road.d < 7) {
+      assert.ok(height < 1)
+      shoulders.add(Math.floor(road.s / 100))
+    }
+    species.add(kind)
+  })
+  assert.ok(shoulders.size >= 35)
+  assert.equal(species.size, 8)
 })

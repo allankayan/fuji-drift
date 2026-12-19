@@ -2,6 +2,7 @@ import * as T from 'three'
 import { clouds, panorama, terrain, masonry } from './materials.ts'
 import { Grid, Props, color, pick, random } from './geometry.ts'
 import { paddies, ground, nearby, river, shore, smooth, water, width } from './map.ts'
+import { landStep } from './meadow.ts'
 import { field, woodland } from './planting.ts'
 
 function landShade(x: number, z: number, h: number, d: number) {
@@ -18,11 +19,12 @@ function landShade(x: number, z: number, h: number, d: number) {
   if (bank < 16 && z < 650) return color(0x888d79, noise)
   if (
     Math.hypot((x - 936) * 0.55, z - 128) < 34 ||
-    Math.hypot(x - 463, z - 149) < 25 ||
+    (Math.hypot(x - 463, z - 149) < 25 && z < 166) ||
     (x > 300 && x < 390 && z > 812 && z < 858)
   )
     return color(0xc5ac78, noise)
-  if (d < 8.5) return color(0xbaaa73, noise)
+  if (d < 6.35) return color(0xbaaa73, noise)
+  if (d < 10) return color(0x60892d, noise)
   const crop = field(x, z)
   if (crop && d > 14 && bank > 32) {
     const row = Math.sin((x + 0.35 * z + 13 * Math.sin(0.024 * z)) * 0.89)
@@ -40,8 +42,8 @@ export function landscape(scene: T.Scene, props: Props) {
       const grid = new Grid(97)
       for (let b = 0; b <= 96; b++)
         for (let a = 0; a <= 96; a++) {
-          const x = i * 240 + a * 2.5,
-            z = j * 240 + b * 2.5
+          const x = i * 240 + a * landStep,
+            z = j * 240 + b * landStep
           const road = nearby(x, z),
             y = ground(x, z, road)
           grid.add(x, y, z, landShade(x, z, y, road.d))
@@ -132,9 +134,26 @@ export function landscape(scene: T.Scene, props: Props) {
       rim.add(u + Math.sign(x) * 2.5, y - 6, v + Math.sign(z) * 2.5, color(0xc9d2b2), x / 4 + z / 4, -0.7)
     }
     rim.mesh(scene, masonry)
-    for (let i = -w + 1; i < w; i += 1.55)
-      for (let j = -d + 1; j < d; j += 2.6)
-        props.place('meadow', cx + i, y + 0.15, cz + j, 0.94, 0.55, 1.35, 0xc0e345, 0)
+    for (let i = -w - 1; i < w + 1; i += 0.55)
+      for (const sign of [-1, 1])
+        props.cover.add(cx + i, cz + sign * (d + 0.82), 'grass', 0.76 + 0.16 * Math.sin(i * 1.6), y + 0.38)
+    for (let i = -d; i < d; i += 0.55)
+      for (const sign of [-1, 1])
+        props.cover.add(cx + sign * (w + 0.82), cz + i, 'grass', 0.78 + 0.14 * Math.cos(i * 1.9), y + 0.38)
+    // Bushes break up the profiles of the upper embankments.
+    if (cx < 1100) {
+      for (let j = -d; j <= d; j += 1.65) {
+        const h = 2.2 + 0.76 * Math.sin(j * 1.52) + 0.58 * Math.sin(j * 0.42)
+        props.place('branch', cx + w + 1, y + 0.38 + h * 0.16, cz + j, 3.8, h, 3.3, 0xb5dc82, j)
+      }
+    }
+    // Narrow upright leaves in rows, with open water between them.
+    for (let i = -w + 1; i < w; i += 1.06)
+      for (let j = -d + 1; j < d; j += 2.15) {
+        const h = 0.68 + 0.085 * Math.sin(i * 7.3 + j)
+        props.cover.add(cx + i, cz + j, 'sedge', h, y)
+        props.cover.add(cx + i, cz + j, 'sedge', h * 0.84, y)
+      }
     bed.mesh(scene, waterMat, false)
   }
   lake.mesh(scene, waterMat, false)
