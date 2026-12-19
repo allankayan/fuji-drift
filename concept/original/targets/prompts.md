@@ -1,6 +1,6 @@
 # North shore visual targets
 
-These ten car-free environment studies use the built-in image generation tool. The [camera map](../../north-shore-spots.html?original) gives the intended position and heading of each view. The camera coordinates refer to the 1448 × 1086 aerial painting. All headings are clockwise from north. The framing is approximate.
+These eight car-free environment studies use the built-in image generation tool. The [camera map](../../north-shore-spots.html?original) gives the intended position and heading of each view. The camera coordinates refer to the 1448 × 1086 aerial painting. All headings are clockwise from north. The framing is approximate.
 
 ## Shared prompt
 
@@ -18,13 +18,6 @@ Third input [04.png](../../../references/04.png)
 
 Village shop • camera (393,848) facing 292° clockwise from north, subject (340,825). From the waterfront lane, look across the forecourt to the striped awning. Leave the flower pots and entrance clear.
 Image 3 guides the materials of the shop and small everyday details. An intimate seaside street composition in the north shore village looking west-northwest. Across a small patch of hard-packed sandy courtyard, see the shop in three-quarter perspective, a humble one-and-a-half-story building in aged cedar planks with a dark grey kawara tiled roof, divided glass sliding doors in shade, a single sun-faded blue-and-white striped canvas awning with a small red end patch, potted blue hydrangeas, a blue step-through bicycle leaning by the entrance, wooden crates. Afternoon-like long crisp shadows under the eaves. The forecourt leads off to a narrow waterfront lane receding on the left with only a sliver of blue lake, low grey tiled roofs climbing behind on the right, utility pole, a few overhead wires and a wooded ridge. No legible signs. Shop facade is the focus at a comfortable mid distance, larger than its small map footprint, filling the middle of the frame. Do not show Mount Fuji.
-
-Empty environment frame. Absolutely no cars or people. Render a single 16:9 landscape image.
-
-### [2. Shrine approach](02-shrine-approach.png)
-
-Shrine approach • camera (313,532) facing 92° clockwise from north, subject (417,545). From the short lane beyond the turnoff, follow the path to the red gate. Keep the stone steps and cedar trunks in frame.
-Deep in the western cedar grove on the small access path looking east. Clear broad packed-earth foot lane leads from the bottom center through mottled shade toward a single vermilion wooden torii framed just right of center at the top of a short flight of old, moss-fringed stone steps. A small restrained dark timber shrine with a grey tiled roof is visible beyond the opening. Use the same torii and shrine design as in the distance of Image 1, now seen close up. Towering straight cedar trunks frame the left edge, a single luminous pale pink cherry tree to the right of the shrine catches direct sunlight. A straw rope with a few white folded paper streamers on the gate, a pair of weathered stone lanterns, fern-covered banks, fallen petals and bands of dappled sun along the lane. Quiet woodland, just small glimpses of blue overhead, no big vista, no village, no lake or peak. No large temple, no stairs across any through-road.
 
 Empty environment frame. Absolutely no cars or people. Render a single 16:9 landscape image.
 
@@ -76,12 +69,5 @@ Empty environment frame. Absolutely no cars or people. Render a single 16:9 land
 
 Lower bridge • camera (763,786) facing 277° clockwise from north, subject (647,771). From the dirt approach, frame the change to asphalt, the railings and the first village roofs across the water.
 The westward arrival into the small north shore village at the river mouth, from the east bank. Focus on the tactile transition: pale warm packed gravel fills the bottom foreground, a distinct slightly ragged transverse seam into gently worn DARK grey asphalt begins just BEFORE a simple low two-lane bridge; the paved road continues through town. Frame both bridge ends, silver-painted railings with posts casting rhythmic striped shadows, white edge lines and a modest faded ochre center line. The crossing runs almost dead ahead to the middle of the frame. A shallow blue rocky stream visible either side, with a glint of open lake at far left, wild green banks. Beyond the bridge closely spaced timber houses with varied tiled and weathered rusty metal roofs, power lines, and the road bending slightly right up into the village. A small weathered open timber bus shelter with a bench and timetable by the far side of the road, one pale pink flowering cherry, rich dark wooded slopes in the background. Wide bright lowland scene unlike a mountain ravine. No snow peak or high waterfalls. No text large enough to read. Only one bridge. Emphasize the gravel-to-asphalt seam and the town entrance.
-
-Empty environment frame. Absolutely no cars or people. Render a single 16:9 landscape image.
-
-### [10. Fishing pier](10-fishing-pier.png)
-
-Fishing pier • camera (449,878) facing 161° clockwise from north, subject (477,949). Look down the gap between the houses to the jetty, with the moored boats against open water.
-Looking out south-southeast from the final narrow waterfront alley between two rustic Japanese houses on the north shore. Dark weathered wooden walls, blue tiled eaves in cool shade frame the extreme left and right edges like curtains. The short sunlit narrow gravel foot lane ENDS on the stony beach just ahead, opening to a simple weathered wooden plank jetty with posts stretching straight out into the lake near center, short elbow at its tip. Two little white and blue fishing skiffs tied by ropes beside it, a coil of rope, floats, a basket and a few pots of blue hydrangeas against one house. Beyond the jetty, the mesmerizing turquoise shallows over pale submerged pebbles turn to deep cobalt with sun sparkles, small ripples and the broken reflection of Fuji. Across that vast water, blue layered foothills and the familiar grand, streakily snow-capped Mount Fuji with its summit on the RIGHT at roughly 74% across the image, clear against radiant white cumulus and blue sky. An intimate, quiet water-level finale, no through-road, no bridge, no asphalt, no railing across the view, no large marina. Don't obscure the open water with buildings. This is at the water's edge with a modest wooden pier, NOT a high lookout.
 
 Empty environment frame. Absolutely no cars or people. Render a single 16:9 landscape image.

@@ -52,7 +52,7 @@
   @media(max-width:640px) { .frames { grid-template-columns:1fr } }
   @media(max-width:980px) {
     section { grid-template-columns:1fr; gap:10px }
-    ol { grid-template-columns:1fr 1fr; grid-auto-flow:column; grid-template-rows:repeat(5,auto) }
+    ol { grid-template-columns:1fr 1fr; grid-auto-flow:column; grid-template-rows:repeat(4,auto) }
     aside { display:flex; flex-direction:column-reverse }
     .readout { border:none; margin:0; padding:4px 6px 10px }
   }
@@ -73,7 +73,7 @@
       <span>↑ North</span>
       <label><input id="original" type="checkbox"> Original artwork</label>
       <a href="#lap">New lap ↓</a>
-      <a href="#targets">10 locations ↓</a>
+      <a href="#targets">8 locations ↓</a>
       <a href="#driving">R34 ↓</a>
     </div>
   </header>
@@ -116,27 +116,24 @@
 <script>
 // Coordinates mark the visible subjects on each 1448 × 1086 aerial.
 // Azimuth runs clockwise from north. The fan length only indicates composition.
+// Keep the game camera numbers stable when a location study is retired.
 const shots = [
-  {name:'Village shop',camera:[393,848],subject:[340,825],heading:292,
+  {id:1,name:'Village shop',camera:[393,848],subject:[340,825],heading:292,
    note:'From the waterfront lane, look across the forecourt to the striped awning. Leave the flower pots and entrance clear.'},
-  {name:'Shrine approach',camera:[202,177],subject:[143,157],heading:289,
-   note:'Look west from the highest cedar hairpin, up the steps through the torii.'},
-  {name:'Cedar hairpin',camera:[308,344],subject:[400,305],heading:65,
+  {id:3,name:'Cedar hairpin',camera:[308,344],subject:[400,305],heading:65,
    note:'Start on the climbing straight. Frame the inside of the left turn with the higher road visible beyond it.'},
-  {name:'Fuji lookout',camera:[444,136],subject:[466,153],heading:158,
+  {id:4,name:'Fuji lookout',camera:[444,136],subject:[466,153],heading:158,
    note:'From the back of the turnout, look past the pavilion on the left. Keep the southward view to Fuji open on the right.'},
-  {name:'Upper bridge',camera:[588,206],subject:[673,214],heading:96,
+  {id:5,name:'Upper bridge',camera:[588,206],subject:[673,214],heading:96,
    note:'Start on the west bank before the railing. Follow the deck across the gorge to the uphill bend.'},
-  {name:'Timber yard',camera:[810,165],subject:[926,137],heading:80,
+  {id:6,name:'Timber yard',camera:[810,165],subject:[926,137],heading:80,
    note:'Approach on the rising gravel road. Frame the log piles on the left as the road curls right past the sheds.'},
-  {name:'Farm bends',camera:[1212,487],subject:[1108,534],heading:247,
+  {id:7,name:'Farm bends',camera:[1212,487],subject:[1108,534],heading:247,
    note:'Look down the terrace edge into the left bend, with sunflowers on the inside and the next sweep beyond.'},
-  {name:'Cherry lane',camera:[955,728],subject:[853,755],heading:250,
+  {id:8,name:'Cherry lane',camera:[955,728],subject:[853,755],heading:250,
    note:'Before the shoreline curve, follow the blossoms toward the river. Leave a glimpse of the lake on the left.'},
-  {name:'Lower bridge',camera:[763,786],subject:[647,771],heading:277,
+  {id:9,name:'Lower bridge',camera:[763,786],subject:[647,771],heading:277,
    note:'From the dirt approach, frame the change to asphalt, the railings and the first village roofs across the water.'},
-  {name:'Fishing pier',camera:[98,754],subject:[75,817],heading:200,
-   note:'Look past the sunflower field west of the village to the small jetty and its two skiffs.'}
 ];
 const svg=document.querySelector('svg'), list=document.querySelector('ol');
 const readout=document.querySelector('.readout'), map=document.querySelector('figure');
@@ -159,17 +156,12 @@ function showLap(){
 }
 game.onchange=showLap;
 showLap();
-const westShrine=shots[1], westPier=shots[9];
-const originalPier={name:'Fishing pier',camera:[449,878],subject:[477,949],heading:161,
-  note:'Look down the gap between the houses to the jetty, with the moored boats against open water.'};
-const originalShrine={name:'Shrine approach',camera:[313,532],subject:[417,545],heading:92,
-  note:'From the original eastern path, look through the cedars towards the gate.'};
 const directory=()=>original.checked?'original/':'';
 const rad=Math.PI/180, half=38*rad;
 const compass=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
 const bearing=h=>String(h).padStart(3,'0')+'° '+compass[Math.round(h/22.5)%16];
-function frameLink(shot,i,preview=false) {
-  const number=String(i+1).padStart(2,'0');
+function frameLink(shot,preview=false) {
+  const number=String(shot.id).padStart(2,'0');
   const path=directory()+'targets/'+number+'-'+shot.name.toLowerCase().replaceAll(' ','-')+'.png';
   const caption=preview ? 'Open full size ↗' : number+' · '+shot.name;
   const detail=preview ? '1672 × 941' : bearing(shot.heading);
@@ -180,15 +172,12 @@ function frameLink(shot,i,preview=false) {
 function showArtwork(){
   document.querySelector('#lap').hidden=original.checked;
   document.querySelector('a[href="#lap"]').hidden=original.checked;
-  shots[1]=original.checked?originalShrine:westShrine;
-  shots[9]=original.checked?originalPier:westPier;
-  for(const i of [1,9]) list.children[i].querySelector('span').textContent=bearing(shots[i].heading);
   map.querySelector('img').alt=original.checked
     ? 'Village piers below the cedar switchbacks, with farm terraces to the east.'
     : 'Shrine at the upper western hairpin. One pier west of the village and two below the eastern farms.';
   map.querySelector('img').src=directory()+'north-shore-aerial.png';
   document.querySelector('#sheet').href=directory()+'r34-model-sheet.png';
-  document.querySelector('#targets .frames').innerHTML=shots.map((shot,i)=>frameLink(shot,i)).join('');
+  document.querySelector('#targets .frames').innerHTML=shots.map(shot=>frameLink(shot)).join('');
   const chase=[[directory()+'switchbacks-chase.png','Fuji descent']];
   if(!original.checked) chase.push(
     ['photoreal/02-cedar-hairpin.png','Cedar hairpin'],
@@ -208,26 +197,26 @@ function select(index) {
     svg.children[i].classList.toggle('muted',selected!==-1 && i!==selected);
   }
   const shot=shots[selected];
-  readout.innerHTML=shot ? '<strong>'+(selected+1)+' · '+shot.name+' · '+bearing(shot.heading)+'</strong>'+frameLink(shot,selected,true)+'<p>'+shot.note+'</p>'
-    : '<small>Approximate headings measured clockwise from north</small><p>Select a shot to isolate its view. Select it again to see all ten.</p>';
+  readout.innerHTML=shot ? '<strong>'+shot.id+' · '+shot.name+' · '+bearing(shot.heading)+'</strong>'+frameLink(shot,true)+'<p>'+shot.note+'</p>'
+    : '<small>Approximate headings measured clockwise from north</small><p>Select a shot to isolate its view. Select it again to see all locations.</p>';
 }
-shots.forEach(({name,heading},i)=>{
+shots.forEach(({id,name,heading},i)=>{
   const li=document.createElement('li');
-  li.innerHTML='<button type="button"><b>'+(i+1)+'</b>'+name+'<span>'+bearing(heading)+'</span></button>';
+  li.innerHTML='<button type="button"><b>'+id+'</b>'+name+'<span>'+bearing(heading)+'</span></button>';
   li.firstChild.onclick=()=>select(i);
   list.append(li);
 });
 function draw(){
   const w=map.clientWidth, k=w/1448, radius=w<550?10:14;
   svg.setAttribute('viewBox','0 0 '+w+' '+(1086*k));
-  svg.innerHTML=shots.map(({camera:[x,y],subject:[tx,ty],heading},i)=>{
+  svg.innerHTML=shots.map(({id,camera:[x,y],subject:[tx,ty],heading},i)=>{
     const d=Math.hypot(tx-x,ty-y)*k;
     const r=Math.max(d+9,68*k,21);
     const a=r*Math.cos(half), b=r*Math.sin(half);
     const fan='M0 0L'+a+' '+(-b)+' A'+r+' '+r+' 0 0 1 '+a+' '+b+'Z';
     const offset=radius+6;
-    // Keep number tags away from the adjacent views at both bridges and the pier.
-    const labelAngle=({0:-73,4:-116,8:56,9:0}[i] ?? heading+90)*rad;
+    // Keep number tags away from the adjacent views at both bridges.
+    const labelAngle=({1:-73,5:-116,9:56}[id] ?? heading+90)*rad;
     const dx=Math.cos(labelAngle)*offset,dy=Math.sin(labelAngle)*offset;
     return `<g transform="translate(${x*k} ${y*k})" class="shot" data-index="${i}">
       <g transform="rotate(${heading-90})">
@@ -243,7 +232,7 @@ function draw(){
       <path d="M0 0L${dx} ${dy}" stroke="#102333" stroke-width="4"/>
       <circle r="4.3" fill="var(--gold)" stroke="#102333" stroke-width="1.8"/>
       <circle class="badge" cx="${dx}" cy="${dy}" r="${radius}" fill="#102333" stroke="white" stroke-width="2"/>
-      <text x="${dx}" y="${dy+4}" text-anchor="middle" fill="white" font-size="${radius<12?11:14}" font-weight="650">${i+1}</text>
+      <text x="${dx}" y="${dy+4}" text-anchor="middle" fill="white" font-size="${radius<12?11:14}" font-weight="650">${id}</text>
     </g>`;
   }).join('');
   const previous=selected;

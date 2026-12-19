@@ -1,6 +1,6 @@
 # North Shore · Photorealistic location studies
 
-The [camera gallery](../north-shore-spots.html) shows ten views on the [aerial map](../north-shore-aerial.png). Camera and subject coordinates refer to the 1448 × 1086 layout. Headings are clockwise from north. Framing is approximate.
+The [camera gallery](../north-shore-spots.html) shows eight location studies on the [aerial map](../north-shore-aerial.png). Camera and subject coordinates refer to the 1448 × 1086 layout. Headings are clockwise from north. Framing is approximate.
 
 The built-in image generation tool used the shared prompt followed by a blank line and the last paragraph under each shot. The two linked input images are in prompt order.
 
@@ -17,14 +17,6 @@ Village shop • camera (393,848) facing 292° clockwise from north, subject (34
 [Composition](../original/targets/01-village-shop.png) · [Light and materials](../photoreal/01-fuji-descent.png)
 
 Village shop. Clear late morning, a warm patch of sun and broken shade on a rough gravel forecourt. Retain the little weathered cedar shop to right, gray ceramic roof, sun-faded blue and cream striped canvas awning with a red end, glazed wooden sliding doors, one blue step-through bicycle, hydrangeas in mismatched pots, crates and watering can. Left lane leads down to a glint of real blue lake and layered hills. Small everyday imperfections, believable rural Japan.
-
-### [2. Shrine approach](02-shrine-approach.png)
-
-Shrine approach • camera (202,177) facing 289° clockwise from north, subject (143,157). Look west from the upper hairpin up the stone steps. The in-game gate is at (156,185).
-
-[Composition](../original/targets/02-shrine-approach.png) · [Light and materials](../photoreal/02-cedar-hairpin.png)
-
-Shrine approach. Quiet humid morning after a shower, soft shafts of warm sun breaking through cool damp cedar forest. Keep the vermilion torii just right of center, worn pigment and darkened feet, shimenawa rope with folded paper, two old stone lanterns either side of moss-fringed steps leading to a modest dark timber shrine. Huge sugi trunks, real ferns and roots in left foreground, one subtle blush-white flowering cherry at right, scattered petals on packed earth. No road or lake.
 
 ### [3. Cedar hairpin](03-cedar-hairpin.png)
 
@@ -81,11 +73,3 @@ Lower bridge • camera (763,786) facing 277° clockwise from north, subject (64
 [Composition](../original/targets/09-lower-bridge.png) · [Light and materials](../photoreal/03-cherry-lane.png)
 
 Lower bridge. Westward approach to the village in warm raking late-afternoon light with long realistic railing shadows, cool blue hills behind. Maintain exact road transition in the foreground from buff gravel to gently worn gray asphalt just before the low bridge, weathered silver horizontal rails, faded white edges and worn ochre center stripe running into village. Shallow stony stream, glimpse of lake left, a small wooden bus shelter and one pale blossoming cherry at far end. Weathered tile and tin roofs, utility lines. No Fuji.
-
-### [10. Fishing pier](10-fishing-pier.png)
-
-Fishing pier • camera (98,754) facing 200° clockwise from north, subject (75,817). The jetty now sits west of the village below the sunflowers. The earlier study below still guides the boats, water and materials.
-
-[Composition](../original/targets/10-fishing-pier.png) · [Light and materials](../photoreal/01-fuji-descent.png)
-
-Fishing pier. Clear late morning. In cool shade between dark old timber houses, real kawara eaves and a few branches overhead, look into sun along a short gravel lane that ends at a single weathered wooden jetty with a short elbow. Keep two moored little skiffs, tied lines, glass floats, basket, pots of hydrangeas. Clear natural green-blue shallows over submerged pebbles grading to deep blue freshwater, broken silver sun glitter. One snow-streaked Mount Fuji on right across the lake, natural white clouds, atmospheric blue ridges. No through road.
