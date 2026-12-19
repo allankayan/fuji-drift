@@ -1,8 +1,30 @@
 # Fuji Dirt Rally — North Shore
 
-Three.js environment blockout based on the [aerial painting](concept/north-shore-aerial.png) and [camera studies](concept/north-shore-spots.html). The [Skyline GT-R](assets/r34/README.md) follows the road automatically during route playback. Driving physics and steering controls are outside this preview.
+Drive the [Skyline GT-R](assets/r34/README.md) around a 3.49 km Three.js circuit based on the [aerial painting](concept/north-shore-aerial.png) and [camera studies](concept/north-shore-spots.html).
 
-Use Node 22.18+ and run `npm ci`, then `npm run dev`. Run `npm test` to check the route and crossings and `npm run build` to type-check and create the static site in `dist/`.
+Use Node 22.18+ and run `npm ci`, then `npm run dev`. Run `npm test` for the route, camera, driving and full-lap tests. Run `npm run build` to type-check and create the static site in `dist/`.
+
+## Driving
+
+The game opens behind the R34 at the village with the interface hidden. Hold **W** or **↑** to accelerate. Press **H** or tap the road on a touchscreen to show the controls.
+
+Press **M** or open `#map` to choose another start. Click the road or seek in the preview, then choose **Drive** or hold **W** or **↑**. The interface hides when you enter manual driving.
+
+| Control | Action |
+| --- | --- |
+| W / ↑ | Accelerate |
+| A / D or ← / → | Steer |
+| S / ↓ | Brake, then hold to reverse |
+| Space | Handbrake |
+| R | Reset on the road nearby |
+| M / Escape | Return to the map |
+| H | Toggle the interface |
+
+For a first drift, choose **Views → R34 · Drift practice** or open `#drift`. Accelerate to about 60 km/h, steer right and tap Space for about a quarter second. Keep the throttle on and hold the turn as the tail slides out. Ease off the steering as the exit comes into view. A brief touch of left steering will catch the slide sooner. Touchscreens have steering, Slide, Brake and Gas buttons.
+
+The [driving model](src/driving.ts) runs at 120 Hz. Front and rear tire forces depend on slip angle, surface and load transfer. The keyboard steering assist adds opposite lock at large slip angles. The car follows the grade and can slide across the shoulder. Bridge rails, guardrails and a simplified outer verge bound the playable strip. The driving camera follows the direction of travel through slides.
+
+## Map and automatic preview
 
 - Drag to orbit the map, scroll or pinch to zoom, and select the road to place the R34 there.
 - Press **C** from the map or choose **Views → R34 · Downhill chase** to compare the downhill bend with the [concept](concept/switchbacks-chase.png). Append `#chase` to the local URL to open there directly.
@@ -13,7 +35,7 @@ Use Node 22.18+ and run `npm ci`, then `npm run dev`. Run `npm test` to check th
 
 ## Chase camera
 
-The [camera rig](src/chase.ts) follows the direction of a longer stretch of road than the wheelbase so the rear quarter comes into view on bends. The eye is 7.15 m behind the axle midpoint and about 1.72 m above the road. At 16:9 the horizontal field of view is 76°. The rear bumper sits near 84% of the image height with the controls hidden. The downhill preset uses the eastern descent around 2.40 km, where the clockwise lap faces the lake and Fuji.
+During automatic playback the [camera rig](src/chase.ts) follows the direction of a longer stretch of road than the wheelbase so the rear quarter comes into view on bends. The eye is 7.15 m behind the axle midpoint and about 1.72 m above the road. At 16:9 the horizontal field of view is 76°. The rear bumper sits near 84% of the image height with the controls hidden. The downhill preset uses the eastern descent around 2.40 km, where the clockwise lap faces the lake and Fuji.
 
 ## Editing the layout
 

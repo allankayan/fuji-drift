@@ -3,6 +3,7 @@ import { Grid, Props, V, color, pick, random } from './geometry.ts'
 import {
   type Point,
   bridges,
+  rails,
   frame,
   ground,
   length,
@@ -96,16 +97,7 @@ export function roads(scene: T.Scene, props: Props) {
     }
     deck.mesh(scene)
   }
-  // Outer rails on the western drop-offs, with breaks for the shrine and lookout.
-  for (const [x, z, run, side] of [
-    [114, 430, 119, -1],
-    [273, 347, 171, 1],
-    [224, 273, 104, -1],
-    [195, 204, 190, 1],
-    [514, 144, 82, 1],
-    [1050, 202, 99, 1]
-  ]) {
-    const start = nearby(x, z).s
+  for (const { start, run, side } of rails) {
     for (let i = 0; i <= run; i += 4) {
       const p = frame(start + i).offset(side * 7)
       props.place('box', p.x, p.y + 0.15, p.z, 0.17, 1.8, 0.17, 0x818b8b)

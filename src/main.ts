@@ -6,7 +6,9 @@ import { at, ground, length, meters, nearby, surface, views, wrap } from './map.
 import { roads } from './road.ts'
 import { places } from './places.ts'
 import { plant } from './trees.ts'
-import { chaseCamera, chasePose, downhillStart, loadCar } from './chase.ts'
+import { chaseCamera, chasePose, downhillStart, drivingPose, loadCar, practiceStart } from './chase.ts'
+import { drive, slip, spawn, step } from './driving.ts'
+import { gravelDust } from './dust.ts'
 
 const canvas = document.querySelector('canvas')!
 const loading = document.querySelector('#loading')!
@@ -30,11 +32,12 @@ const roadMesh = roads(scene, props)
 places(scene, props)
 plant(props)
 props.flush(scene)
-const vehicle = await loadCar(sunDirection).catch(error => {
+const vehicle = await loadCar(sunDirection).catch((error) => {
   loading.textContent = 'Could not load the Skyline. Reload to try again.'
   throw error
 })
 scene.add(vehicle.car)
+const dust = gravelDust(scene)
 
 const camera = new T.PerspectiveCamera(28, 1, 0.25, 11000)
 const controls = new OrbitControls(camera, canvas)
@@ -59,7 +62,12 @@ marker.id = 'marker'
 marker.title = 'Preview route from here'
 marker.setAttribute('aria-label', marker.title)
 document.body.append(marker)
-let mode: 'map' | 'route' | 'view' = 'map',
+const speed = document.querySelector('#speed strong')!
+const status = document.querySelector('#status')!
+const keys = new Set<string>()
+let car = spawn(0)
+let elapsed = 0
+let mode: 'map' | 'route' | 'view' | 'drive' = 'map',
   s = 0,
   playing = false,
   heading = 0,
@@ -85,14 +93,14 @@ function fit() {
       ? 28
       : Math.min(88, (2 * Math.atan(Math.tan((38 * Math.PI) / 180) / camera.aspect) * 180) / Math.PI)
   // A short landscape viewport needs extra headroom above the controls for Fuji.
-  if (mode === 'route') camera.fov = T.MathUtils.clamp(camera.fov, innerHeight <= 540 ? 52 : 47.5, 75)
+  if (vehicle.car.visible) camera.fov = T.MathUtils.clamp(camera.fov, innerHeight <= 540 ? 52 : 47.5, 75)
   camera.near = mode === 'map' ? Math.max(0.5, controls.getDistance() * 0.015) : 0.24
   camera.updateProjectionMatrix()
   if (mode === 'route') {
     hint.textContent =
       innerWidth < 600
         ? 'Drag to orbit · Double-tap to reset'
-        : 'Space to play or pause · Drag to orbit · C to recenter · H to hide controls'
+        : 'W to drive · Space to play or pause · Drag to orbit · C to recenter · H to hide'
   }
 }
 function resize() {
@@ -101,8 +109,10 @@ function resize() {
   fit()
 }
 function updateBar() {
-  slider.value = String(s / length)
-  slider.style.setProperty('--pct', (s / length) * 100 + '%')
+  if (mode !== 'drive') {
+    slider.value = String(s / length)
+    slider.style.setProperty('--pct', (s / length) * 100 + '%')
+  }
   distance.textContent =
     ((s * meters) / 1000).toFixed(2) + ' / ' + ((length * meters) / 1000).toFixed(2) + ' km'
   material.textContent = surface(s)
@@ -114,8 +124,13 @@ function playback(active: boolean) {
   symbol.setAttribute('d', active ? 'M6 5H10V19H6Z M14 5H18V19H14Z' : 'M7 4 20 12 7 20Z')
 }
 function change(next: typeof mode) {
+  if (next !== mode && (mode === 'drive' || next === 'drive')) {
+    document.body.classList.toggle('clean', next === 'drive')
+  }
   mode = next
-  vehicle.car.visible = mode === 'route'
+  keys.clear()
+  vehicle.car.visible = mode === 'route' || mode === 'drive'
+  document.body.classList.toggle('driving', mode === 'drive')
   document.body.classList.toggle('chase', vehicle.car.visible)
   if (vehicle.car.visible) document.querySelector('header')!.append(hint)
   else document.querySelector('footer')!.prepend(hint)
@@ -130,6 +145,7 @@ function change(next: typeof mode) {
 }
 function overview() {
   change('map')
+  updateBar()
   // Align the long side of the loop with the screen in portrait.
   const portrait = camera.aspect < 0.82
   const zoom = portrait ? Math.max(3070, 2100 / camera.aspect) : Math.max(2090, 2890 / camera.aspect)
@@ -143,7 +159,7 @@ function overview() {
   subtitle.textContent = 'Mount Fuji  ·  ' + ((length * meters) / 1000).toFixed(2) + ' km loop'
   hint.textContent = portrait
     ? 'Drag to orbit · Pinch to zoom · Tap the road to explore'
-    : 'Drag to orbit · Scroll to zoom · Click the road or press C to chase'
+    : 'W to drive · Click the road to choose a start · C for downhill chase'
 }
 function preview(position: number, animate = false) {
   if (mode !== 'route') {
@@ -154,6 +170,38 @@ function preview(position: number, animate = false) {
   s = position === length ? length : wrap(position)
   playback(animate)
   updateBar()
+}
+function startDriving() {
+  change('drive')
+  car = spawn(s)
+  dust(0, vehicle.car)
+  elapsed = 0
+  hint.textContent = 'WASD / arrows to drive · Space to slide · R to reset · M for map · H to hide'
+  canvas.focus({ preventScroll: true })
+  simulate(0)
+}
+function simulate(dt: number) {
+  const right = keys.has('KeyD') || keys.has('ArrowRight')
+  const left = keys.has('KeyA') || keys.has('ArrowLeft')
+  const input = {
+    steer: Number(right) - Number(left),
+    throttle: keys.has('KeyW') || keys.has('ArrowUp'),
+    brake: keys.has('KeyS') || keys.has('ArrowDown'),
+    handbrake: keys.has('Space')
+  }
+  elapsed += dt
+  while (elapsed >= step) {
+    drive(car, input)
+    elapsed -= step
+  }
+  s = car.s
+  updateBar()
+  speed.textContent = String(Math.round(Math.hypot(car.forward, car.sideways) * 3.6))
+  const angle = Math.round((Math.abs(slip(car)) * 180) / Math.PI)
+  if (car.forward < -0.1) status.textContent = 'Reverse'
+  else if (angle >= 9 && car.forward > 6) status.textContent = 'Drift · ' + angle + '°'
+  else if (input.handbrake) status.textContent = 'Handbrake'
+  else status.textContent = car.braking ? 'Braking' : 'Skyline GT-R'
 }
 function viewpoint(index: number) {
   const [name, x, z, azimuth] = views[index]
@@ -176,6 +224,11 @@ function viewpoint(index: number) {
 }
 views.forEach(([name], i) => select.add(new Option(i + 1 + ' · ' + name, String(i))))
 select.add(new Option('R34 · Downhill chase', 'chase'))
+select.add(new Option('R34 · Drift practice', 'drift'))
+function practice() {
+  s = practiceStart
+  startDriving()
+}
 function downhill() {
   preview(downhillStart)
   heading = pitch = 0
@@ -183,6 +236,7 @@ function downhill() {
 }
 select.onchange = () => {
   if (select.value === 'chase') downhill()
+  else if (select.value === 'drift') practice()
   else viewpoint(Number(select.value))
   select.blur()
 }
@@ -191,8 +245,42 @@ document.querySelector('#north')!.addEventListener('click', overview)
 marker.onclick = () => preview(s)
 play.addEventListener('click', () => preview(s, !playing))
 slider.oninput = () => preview(Number(slider.value) * length)
+document.querySelector('#drive')!.addEventListener('click', startDriving)
+document.querySelector('#reset')!.addEventListener('click', startDriving)
+for (const button of document.querySelectorAll<HTMLButtonElement>('#pedals button')) {
+  const key = button.dataset.key!
+  button.onpointerdown = (e) => {
+    e.preventDefault()
+    button.setPointerCapture(e.pointerId)
+    keys.add(key)
+  }
+  button.onlostpointercapture = () => keys.delete(key)
+}
+window.onblur = () => keys.clear()
+window.onkeyup = (e) => keys.delete(e.code)
+const driveKeys = new Set([
+  'KeyW',
+  'KeyA',
+  'KeyS',
+  'KeyD',
+  'Space',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight'
+])
 window.onkeydown = (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.target === select) return
+  if (mode !== 'drive' && !e.repeat && (e.code === 'KeyW' || e.code === 'ArrowUp')) startDriving()
+  if (mode === 'drive') {
+    if (e.code === 'KeyR' && !e.repeat) startDriving()
+    if (driveKeys.has(e.code)) {
+      e.preventDefault()
+      keys.add(e.code)
+      return
+    }
+    if (e.code === 'KeyC') return
+  }
   if (
     e.code === 'Space' &&
     e.target instanceof HTMLButtonElement &&
@@ -213,7 +301,7 @@ window.onkeydown = (e) => {
     if (mode === 'route') heading = pitch = 0
     else downhill()
   }
-  if (e.code === 'KeyH') document.body.classList.toggle('clean')
+  if (e.code === 'KeyH' && !e.repeat) document.body.classList.toggle('clean')
   if (/^[0-9]$/.test(e.key)) viewpoint((Number(e.key) + 9) % 10)
 }
 const pointer = new T.Vector2()
@@ -222,19 +310,19 @@ canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId)
 })
 canvas.addEventListener('pointermove', (e) => {
-  if (mode === 'map' || !e.buttons) return
+  if (mode === 'map' || mode === 'drive' || !e.buttons) return
   heading += e.movementX * 0.004
   const dy = e.movementY * 0.004
   pitch =
-    mode === 'route'
-      ? T.MathUtils.clamp(pitch - dy, -0.1, 1.1)
-      : T.MathUtils.clamp(pitch - dy, -1.35, 1.35)
+    mode === 'route' ? T.MathUtils.clamp(pitch - dy, -0.1, 1.1) : T.MathUtils.clamp(pitch - dy, -1.35, 1.35)
 })
 canvas.addEventListener('dblclick', () => {
   if (mode === 'route') heading = pitch = 0
 })
 canvas.addEventListener('pointerup', (e) => {
-  if (mode !== 'map' || pointer.distanceTo(new T.Vector2(e.clientX, e.clientY)) > 5) return
+  if (pointer.distanceTo(new T.Vector2(e.clientX, e.clientY)) > 5) return
+  if (mode === 'drive' && e.pointerType === 'touch') document.body.classList.toggle('clean')
+  if (mode !== 'map') return
   const raycaster = new T.Raycaster()
   raycaster.setFromCamera(
     new T.Vector2((2 * e.clientX) / innerWidth - 1, 1 - (2 * e.clientY) / innerHeight),
@@ -265,9 +353,10 @@ function positionCamera() {
     north.style.transform = 'rotate(' + controls.getAzimuthalAngle() + 'rad)'
     fit()
   } else {
-    if (mode === 'route') {
-      const pose = chasePose(s)
-      vehicle.update(s, pose)
+    if (vehicle.car.visible) {
+      const driving = mode === 'drive' ? car : undefined
+      const pose = driving ? drivingPose(driving) : chasePose(s)
+      vehicle.update(s, pose, driving)
       const inset = document.body.classList.contains('clean') ? 0 : innerHeight <= 540 ? 80 : 112
       const bottom = Math.min(0.84, 1 - inset / innerHeight, 0.52 + camera.aspect * 0.22)
       chaseCamera(camera, pose, heading, pitch, bottom)
@@ -280,23 +369,33 @@ function positionCamera() {
   lights()
 }
 
+function launch() {
+  if (location.hash === '#map') overview()
+  else if (location.hash === '#drift') practice()
+  else if (location.hash === '#chase') downhill()
+  else {
+    s = 0
+    startDriving()
+  }
+}
 resize()
-if (location.hash === '#chase') downhill()
-else overview()
-updateBar()
+launch()
+window.onhashchange = launch
 window.onresize = () => {
   resize()
   if (mode === 'map') overview()
 }
 let last = performance.now()
 renderer.setAnimationLoop((now) => {
-  const dt = Math.min(0.1, (now - last) / 1000)
+  const dt = T.MathUtils.clamp((now - last) / 1000, 0, 0.1)
   last = now
-  if (playing) {
+  if (mode === 'drive') simulate(dt)
+  else if (playing) {
     s = wrap(s + (dt * 22) / meters)
     updateBar()
   }
   positionCamera()
+  dust(dt, vehicle.car, mode === 'drive' ? car : undefined)
   time.value = now / 1000
   renderer.render(scene, camera)
   if (loading.isConnected) loading.remove()

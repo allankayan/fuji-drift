@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <canvas aria-label="Interactive North Shore rally map"></canvas>
+    <canvas tabindex="-1" aria-label="North Shore rally circuit"></canvas>
     <header>
       <div class="brand"><i></i>Fuji Dirt Rally</div>
       <h1>North Shore</h1>
@@ -26,14 +26,20 @@
     </button>
     <footer>
       <div id="hint">Drag to orbit · Scroll to zoom · Click the road to explore</div>
-      <nav aria-label="Route preview">
+      <nav aria-label="Circuit controls">
+        <button id="drive" title="Drive the R34 (W)">Drive</button>
+        <div id="speed"><strong>0</strong> km/h</div>
         <button id="play" title="Play route (Space)" aria-label="Play route">
           <svg viewBox="0 0 24 24"><path id="symbol" fill="currentColor" d="M7 4 20 12 7 20Z" /></svg>
         </button>
         <div class="progress">
           <div><strong id="distance"></strong><span id="surface"></span></div>
+          <div id="status"></div>
           <input type="range" min="0" max="1" step="0.0001" value="0" aria-label="Position on route" />
         </div>
+        <button id="reset" title="Reset car (R)" aria-label="Reset car">
+          <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6" /></svg>
+        </button>
         <button id="map" title="Map (M)" aria-label="Map">
           <svg viewBox="0 0 24 24"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2Z M9 3v16 M15 5v16" /></svg>
         </button>
@@ -49,6 +55,13 @@
         </div>
       </nav>
     </footer>
+    <div id="pedals">
+      <button data-key="ArrowLeft" aria-label="Steer left">◀</button>
+      <button data-key="ArrowRight" aria-label="Steer right">▶</button>
+      <button data-key="Space">Slide</button>
+      <button data-key="ArrowDown">Brake</button>
+      <button data-key="ArrowUp">Gas</button>
+    </div>
     <div id="loading">Loading North Shore…</div>
     <script type="module" src="/src/main.ts"></script>
   </body>

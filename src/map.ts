@@ -257,3 +257,13 @@ export function ground(x: number, z: number, road = nearby(x, z)) {
   const cut = water(z) + Math.min(0.5, bank * 0.52)
   return lerp(cut, h, Math.max(smooth(bank, -1, 16 + canyon * 13), smooth(z, 946, 968)))
 }
+
+// Outer rails on the western drop-offs, with breaks for the shrine and lookout.
+export const rails = [
+  [114, 430, 119, -1],
+  [273, 347, 171, 1],
+  [224, 273, 104, -1],
+  [195, 204, 190, 1],
+  [514, 144, 82, 1],
+  [1050, 202, 99, 1]
+].map(([x, z, run, side]) => ({ start: nearby(x, z).s, run, side }))

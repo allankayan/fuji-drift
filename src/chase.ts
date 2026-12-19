@@ -1,12 +1,13 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { at, length, meters, nearby } from './map.ts'
+import { at, frame, length, meters, nearby } from './map.ts'
+import { type Car, wheelbase } from './driving.ts'
 
-const wheelbase = 2.665
 const halfWheelbase = wheelbase / 2
 // A whole number of turns keeps the spokes continuous across the lap boundary.
 const turns = Math.round((length * meters) / (2 * Math.PI * 0.3266))
 export const downhillStart = nearby(1312.5, 447.3).s
+export const practiceStart = downhillStart - 100
 const up = new T.Vector3(0, 1, 0)
 const origin = new T.Vector3()
 
@@ -24,7 +25,28 @@ export function chasePose(s: number) {
   return { center, direction, trailing, steer }
 }
 
-type Pose = ReturnType<typeof chasePose>
+// A sliding car can point across the grade. Align both the body and its
+// shadow to the deck, but trail the velocity so the exit stays visible.
+export function drivingPose(car: Car) {
+  const { p, dir, right } = frame(car.s)
+  const normal = right.cross(dir)
+  const onDeck = (x: number, z: number) => -(normal.x * x + normal.z * z) / normal.y
+  const heading = (yaw: number) => {
+    const x = Math.sin(yaw),
+      z = -Math.cos(yaw)
+    return new T.Vector3(x, onDeck(x, z), z).normalize()
+  }
+  const center = new T.Vector3(car.x, p.y + onDeck(car.x - p.x, car.z - p.z), car.z)
+  return {
+    center,
+    normal,
+    direction: heading(car.yaw),
+    trailing: heading(car.cameraYaw),
+    steer: -car.wheelAngle
+  }
+}
+
+type Pose = ReturnType<typeof chasePose> & { normal?: T.Vector3 }
 
 export function chaseCamera(
   camera: T.PerspectiveCamera,
@@ -35,7 +57,7 @@ export function chaseCamera(
 ) {
   // At 76° horizontal FOV the blockout fills ~21% of a 16:9 frame.
   const behind = 7.15
-  const height = 1.72
+  const height = pose.normal ? 2.15 : 1.72
   const { center, trailing, direction } = pose
   const offset = trailing.clone().multiplyScalar(-behind)
   offset.y = height + offset.y * Math.cos(heading)
@@ -46,8 +68,7 @@ export function chaseCamera(
   const targetAngle = Math.atan((2 * bottom - 1) * Math.tan(T.MathUtils.degToRad(camera.fov / 2)))
 
   // Orbit around the body for inspection. Relax the low composition at side and overhead angles.
-  const follow =
-    Math.max(0, Math.cos(heading)) * (1 - T.MathUtils.smoothstep(Math.abs(pitch), 0, 0.65))
+  const follow = Math.max(0, Math.cos(heading)) * (1 - T.MathUtils.smoothstep(Math.abs(pitch), 0, 0.65))
   const focus = center.clone().addScaledVector(up, ((1 - follow) * 0.68) / meters)
   offset.applyAxisAngle(up, -heading)
   offset.applyAxisAngle(new T.Vector3().crossVectors(up, offset).normalize(), -pitch)
@@ -119,10 +140,13 @@ export async function loadCar(sunDirection: T.Vector3) {
   const { scene: car } = await new GLTFLoader().loadAsync(url.href)
   car.scale.setScalar(1 / meters)
   const sky = reflections()
-  car.traverse(o => {
+  const stops = new Map<T.MeshStandardMaterial, number>()
+  car.traverse((o) => {
     if (!(o instanceof T.Mesh)) return
     o.receiveShadow = true
     if (o.material instanceof T.MeshStandardMaterial) {
+      if (o.material.name === 'Stop • lens' || o.material.name === 'Stop • ring')
+        stops.set(o.material, o.material.emissiveIntensity)
       o.material.envMap = sky
       o.material.envMapIntensity = o.material.name === 'Smoked glass' ? 0.5 : 1.35
     }
@@ -130,18 +154,25 @@ export async function loadCar(sunDirection: T.Vector3) {
   const shadow = footprint()
   car.add(shadow)
   const localSun = new T.Vector3()
-  const wheels = ['FL', 'FR', 'RL', 'RR'].map(id => car.getObjectByName('Wheel' + id)!)
-  const uprights = ['FL', 'FR'].map(id => car.getObjectByName('Upright' + id)!)
+  const wheels = ['FL', 'FR', 'RL', 'RR'].map((id) => car.getObjectByName('Wheel' + id)!)
+  const uprights = ['FL', 'FR'].map((id) => car.getObjectByName('Upright' + id)!)
+  const chassis = car.getObjectByName('Chassis')!
   const align = new T.Matrix4()
   return {
     car,
-    update(s: number, { center, direction, steer }: Pose) {
+    update(s: number, { center, direction, steer, normal }: Pose, driving?: Car) {
       car.position.copy(center)
-      align.lookAt(origin, direction, up)
+      align.lookAt(origin, direction, normal ?? up)
       car.quaternion.setFromRotationMatrix(align)
       localSun.copy(sunDirection).applyQuaternion(car.quaternion.clone().invert())
       shadow.material.uniforms.shadowOffset.value.set(-localSun.x, localSun.z).multiplyScalar(1 / localSun.y)
-      for (const wheel of wheels) wheel.rotation.x = (-s / length) * turns * 2 * Math.PI
+      const spin = (-s / length) * turns * 2 * Math.PI
+      wheels.forEach((wheel, i) => {
+        wheel.rotation.x = driving ? (i < 2 ? driving.frontSpin : driving.rearSpin) : spin
+      })
+      chassis.rotation.set(driving?.pitch ?? 0, 0, driving?.roll ?? 0)
+      for (const [light, intensity] of stops)
+        light.emissiveIntensity = driving?.braking ? intensity * 5 : intensity
       for (const upright of uprights) upright.rotation.y = steer
     }
   }

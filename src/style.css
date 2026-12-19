@@ -134,11 +134,10 @@ nav svg {
 }
 #play {
   border-radius: 50%;
-  background: #ffbe38;
-  color: #172831;
+  background: #ffffff19;
 }
 #play:hover {
-  background: #ffd26e;
+  background: #ffffff32;
 }
 #play svg {
   stroke: none;
@@ -256,5 +255,115 @@ header #hint {
   .chase header #hint,
   .chase .brand {
     display: none;
+  }
+}
+
+#drive {
+  background: #ffbe38;
+  color: #172831;
+  font-weight: 750;
+  padding: 0 16px;
+  border-radius: 12px;
+}
+#drive:hover {
+  background: #ffd26e;
+}
+body:not(.driving) :is(#speed, #status, #reset),
+.driving :is(#play, #drive, .select, input, h1, #subtitle),
+#pedals {
+  display: none;
+}
+.driving footer {
+  width: min(415px, 95vw);
+}
+.driving header {
+  width: min(550px, 87vw);
+  height: 160px;
+}
+.driving canvas {
+  cursor: default;
+  outline: none;
+}
+.driving.clean canvas {
+  cursor: none;
+}
+.driving .progress {
+  padding-top: 0;
+}
+#speed {
+  min-width: 103px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffbe38;
+}
+#speed strong {
+  font-size: 32px;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+}
+#status {
+  color: #ffbe38;
+  font-weight: 750;
+  margin-top: 3px;
+  min-height: 15px;
+}
+@media (any-pointer: coarse) {
+  .driving:not(.clean) #pedals {
+    display: flex;
+    position: absolute;
+    bottom: 14px;
+    left: 3vw;
+    width: 94vw;
+    gap: 1.4vw;
+    touch-action: none;
+  }
+  #pedals button {
+    background: #0b1a21ce;
+    border: 1px solid #fff5;
+    width: min(17vw, 78px);
+    height: clamp(48px, 14vh, 75px);
+    border-radius: 14px;
+    font-weight: 700;
+    touch-action: none;
+    -webkit-touch-callout: none;
+  }
+  #pedals button:nth-child(3) {
+    margin-left: auto;
+  }
+  #pedals button:active {
+    background: #ffbe38;
+    color: #172831;
+  }
+  .driving footer {
+    top: 10px;
+    bottom: auto;
+    width: min(400px, 97vw);
+  }
+  .driving :is(#north, header) {
+    display: none;
+  }
+}
+@media (max-width: 410px) {
+  #drive {
+    padding: 0 9px;
+  }
+  #speed {
+    min-width: 75px;
+    font-size: 11px;
+  }
+  #speed strong {
+    font-size: 26px;
+  }
+  .progress div {
+    font-size: 10px;
+  }
+}
+@media (max-width: 370px) {
+  body:not(.driving) #surface {
+    display: none;
+  }
+  .driving .progress div {
+    flex-wrap: wrap;
   }
 }
