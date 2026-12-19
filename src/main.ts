@@ -6,8 +6,18 @@ import { at, ground, length, meters, nearby, surface, views, wrap } from './map.
 import { roads } from './road.ts'
 import { places } from './places.ts'
 import { plant } from './trees.ts'
-import { chaseCamera, chasePose, downhillStart, drivingPose, loadCar, practiceStart } from './chase.ts'
+import {
+  chaseCamera,
+  chasePose,
+  downhillStart,
+  drivingPose,
+  linkStart,
+  loadCar,
+  practiceStart,
+  renderCar
+} from './chase.ts'
 import { drive, slip, spawn, step } from './driving.ts'
+import { driveKeys, drivingInput } from './input.ts'
 import { gravelDust } from './dust.ts'
 
 const canvas = document.querySelector('canvas')!
@@ -66,7 +76,9 @@ const speed = document.querySelector('#speed strong')!
 const status = document.querySelector('#status')!
 const keys = new Set<string>()
 let car = spawn(0)
+const previous = { ...car }
 let elapsed = 0
+let startStation = 0
 let mode: 'map' | 'route' | 'view' | 'drive' = 'map',
   s = 0,
   playing = false,
@@ -86,6 +98,7 @@ function lights() {
   c.updateProjectionMatrix()
   renderer.shadowMap.needsUpdate = true
 }
+let baseFov = camera.fov
 function fit() {
   camera.aspect = innerWidth / innerHeight
   camera.fov =
@@ -94,6 +107,7 @@ function fit() {
       : Math.min(88, (2 * Math.atan(Math.tan((38 * Math.PI) / 180) / camera.aspect) * 180) / Math.PI)
   // A short landscape viewport needs extra headroom above the controls for Fuji.
   if (vehicle.car.visible) camera.fov = T.MathUtils.clamp(camera.fov, innerHeight <= 540 ? 52 : 47.5, 75)
+  baseFov = camera.fov
   camera.near = mode === 'map' ? Math.max(0.5, controls.getDistance() * 0.015) : 0.24
   camera.updateProjectionMatrix()
   if (mode === 'route') {
@@ -172,34 +186,43 @@ function preview(position: number, animate = false) {
   updateBar()
 }
 function startDriving() {
+  if (mode !== 'drive') startStation = s
   change('drive')
   car = spawn(s)
+  Object.assign(previous, car)
   dust(0, vehicle.car)
   elapsed = 0
-  hint.textContent = 'WASD / arrows to drive · Space to slide · R to reset · M for map · H to hide'
+  hint.textContent = 'WASD · Shift + W for 70% · Space to slide · Shift + R to retry · H to hide'
   canvas.focus({ preventScroll: true })
   simulate(0)
 }
+let padIndex: number | undefined
+window.addEventListener('gamepadconnected', ({ gamepad }) => {
+  if (gamepad.mapping === 'standard') padIndex = gamepad.index
+})
+window.addEventListener('gamepaddisconnected', ({ gamepad }) => {
+  if (gamepad.index === padIndex) padIndex = undefined
+})
 function simulate(dt: number) {
-  const right = keys.has('KeyD') || keys.has('ArrowRight')
-  const left = keys.has('KeyA') || keys.has('ArrowLeft')
-  const input = {
-    steer: Number(right) - Number(left),
-    throttle: keys.has('KeyW') || keys.has('ArrowUp'),
-    brake: keys.has('KeyS') || keys.has('ArrowDown'),
-    handbrake: keys.has('Space')
-  }
+  const pad =
+    padIndex !== undefined && document.hasFocus()
+      ? (navigator.getGamepads()[padIndex] ?? undefined)
+      : undefined
+  const input = drivingInput(keys, pad)
   elapsed += dt
   while (elapsed >= step) {
+    Object.assign(previous, car)
     drive(car, input)
     elapsed -= step
   }
   s = car.s
+  if (document.body.classList.contains('clean')) return
   updateBar()
   speed.textContent = String(Math.round(Math.hypot(car.forward, car.sideways) * 3.6))
-  const angle = Math.round((Math.abs(slip(car)) * 180) / Math.PI)
+  const angle = Math.round((slip(car) * 180) / Math.PI)
   if (car.forward < -0.1) status.textContent = 'Reverse'
-  else if (angle >= 9 && car.forward > 6) status.textContent = 'Drift · ' + angle + '°'
+  else if (Math.abs(angle) >= 9 && car.forward > 6)
+    status.textContent = (angle > 0 ? 'Right' : 'Left') + ' drift · ' + Math.abs(angle) + '°'
   else if (input.handbrake) status.textContent = 'Handbrake'
   else status.textContent = car.braking ? 'Braking' : 'Skyline GT-R'
 }
@@ -225,8 +248,10 @@ function viewpoint(index: number) {
 views.forEach(([name], i) => select.add(new Option(i + 1 + ' · ' + name, String(i))))
 select.add(new Option('R34 · Downhill chase', 'chase'))
 select.add(new Option('R34 · Drift practice', 'drift'))
-function practice() {
-  s = practiceStart
+select.add(new Option('R34 · Linked drifts', 'link'))
+function practice(linked = false) {
+  s = linked ? linkStart : practiceStart
+  startStation = s
   startDriving()
 }
 function downhill() {
@@ -237,6 +262,7 @@ function downhill() {
 select.onchange = () => {
   if (select.value === 'chase') downhill()
   else if (select.value === 'drift') practice()
+  else if (select.value === 'link') practice(true)
   else viewpoint(Number(select.value))
   select.blur()
 }
@@ -258,22 +284,14 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('#pedals butto
 }
 window.onblur = () => keys.clear()
 window.onkeyup = (e) => keys.delete(e.code)
-const driveKeys = new Set([
-  'KeyW',
-  'KeyA',
-  'KeyS',
-  'KeyD',
-  'Space',
-  'ArrowUp',
-  'ArrowDown',
-  'ArrowLeft',
-  'ArrowRight'
-])
 window.onkeydown = (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.target === select) return
   if (mode !== 'drive' && !e.repeat && (e.code === 'KeyW' || e.code === 'ArrowUp')) startDriving()
   if (mode === 'drive') {
-    if (e.code === 'KeyR' && !e.repeat) startDriving()
+    if (e.code === 'KeyR' && !e.repeat) {
+      if (e.shiftKey) s = startStation
+      startDriving()
+    }
     if (driveKeys.has(e.code)) {
       e.preventDefault()
       keys.add(e.code)
@@ -354,12 +372,12 @@ function positionCamera() {
     fit()
   } else {
     if (vehicle.car.visible) {
-      const driving = mode === 'drive' ? car : undefined
+      const driving = mode === 'drive' ? renderCar(previous, car, elapsed / step) : undefined
       const pose = driving ? drivingPose(driving) : chasePose(s)
       vehicle.update(s, pose, driving)
       const inset = document.body.classList.contains('clean') ? 0 : innerHeight <= 540 ? 80 : 112
       const bottom = Math.min(0.84, 1 - inset / innerHeight, 0.52 + camera.aspect * 0.22)
-      chaseCamera(camera, pose, heading, pitch, bottom)
+      chaseCamera(camera, pose, heading, pitch, bottom, baseFov)
     } else camera.rotation.set(pitch, -heading, 0, 'YXZ')
     const forward = camera.getWorldDirection(new V())
     north.style.transform = 'rotate(' + Math.atan2(-forward.x, -forward.z) + 'rad)'
@@ -372,9 +390,10 @@ function positionCamera() {
 function launch() {
   if (location.hash === '#map') overview()
   else if (location.hash === '#drift') practice()
+  else if (location.hash === '#link') practice(true)
   else if (location.hash === '#chase') downhill()
   else {
-    s = 0
+    s = startStation = 0
     startDriving()
   }
 }

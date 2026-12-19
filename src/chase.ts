@@ -1,13 +1,15 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { at, frame, length, meters, nearby } from './map.ts'
+import { at, frame, length, lerp, meters, nearby, wrap } from './map.ts'
 import { type Car, wheelbase } from './driving.ts'
 
 const halfWheelbase = wheelbase / 2
 // A whole number of turns keeps the spokes continuous across the lap boundary.
 const turns = Math.round((length * meters) / (2 * Math.PI * 0.3266))
 export const downhillStart = nearby(1312.5, 447.3).s
-export const practiceStart = downhillStart - 100
+// Straight run-up to the uphill right, with room to build speed before turn-in.
+export const practiceStart = 1130 / meters
+export const linkStart = 1485 / meters
 const up = new T.Vector3(0, 1, 0)
 const origin = new T.Vector3()
 
@@ -25,6 +27,33 @@ export function chasePose(s: number) {
   return { center, direction, trailing, steer }
 }
 
+// Blend two physical snapshots for displays whose refresh is not a
+// multiple of the fixed simulation tick. Angles accumulate unwrapped.
+export function renderCar(previous: Car, current: Car, alpha: number) {
+  const view = { ...current }
+  for (const key of [
+    'x',
+    'z',
+    'yaw',
+    'wheelAngle',
+    'roll',
+    'pitch',
+    'heave',
+    'frontSpin',
+    'rearSpin',
+    'cameraYaw',
+    'cameraSpeed',
+    'cameraLean',
+    'cameraGrade',
+    'cameraSurge'
+  ] as const) {
+    view[key] = lerp(previous[key], current[key], alpha)
+  }
+  const ds = wrap(current.s - previous.s + length / 2) - length / 2
+  view.s = wrap(previous.s + ds * alpha)
+  return view
+}
+
 // A sliding car can point across the grade. Align both the body and its
 // shadow to the deck, but trail the velocity so the exit stays visible.
 export function drivingPose(car: Car) {
@@ -37,32 +66,57 @@ export function drivingPose(car: Car) {
     return new T.Vector3(x, onDeck(x, z), z).normalize()
   }
   const center = new T.Vector3(car.x, p.y + onDeck(car.x - p.x, car.z - p.z), car.z)
+  const pace = T.MathUtils.smoothstep(car.cameraSpeed, 0, 38)
+  const lean = car.cameraLean
+  const rig = {
+    behind: 6.35 + 0.25 * pace + 0.5 * car.cameraSurge,
+    height: 2.02 - 0.19 * pace + 0.38 * lean * lean + car.heave * 0.4,
+    fovBoost: 13 * pace + 2 * car.cameraSurge,
+    look: 0.17 * lean,
+    bank: -0.024 * lean
+  }
+  const trailing = new T.Vector3(
+    Math.sin(car.cameraYaw),
+    car.cameraGrade,
+    -Math.cos(car.cameraYaw)
+  ).normalize()
   return {
     center,
     normal,
+    rig,
     direction: heading(car.yaw),
-    trailing: heading(car.cameraYaw),
+    trailing,
     steer: -car.wheelAngle
   }
 }
 
-type Pose = ReturnType<typeof chasePose> & { normal?: T.Vector3 }
+type Pose = ReturnType<typeof chasePose> & {
+  normal?: T.Vector3
+  rig?: ReturnType<typeof drivingPose>['rig']
+}
 
 export function chaseCamera(
   camera: T.PerspectiveCamera,
   pose: Pose,
   heading: number,
   pitch: number,
-  bottom: number
+  bottom: number,
+  baseFov?: number
 ) {
   // At 76° horizontal FOV the blockout fills ~21% of a 16:9 frame.
-  const behind = 7.15
-  const height = pose.normal ? 2.15 : 1.72
+  const behind = pose.rig?.behind ?? 7.15
+  const height = pose.rig?.height ?? 1.72
+  const fov = baseFov === undefined ? camera.fov : baseFov + (pose.rig?.fovBoost ?? 0)
+  if (camera.fov !== fov) {
+    camera.fov = fov
+    camera.updateProjectionMatrix()
+  }
   const { center, trailing, direction } = pose
   const offset = trailing.clone().multiplyScalar(-behind)
   offset.y = height + offset.y * Math.cos(heading)
   const centerAngle = Math.asin(offset.y / offset.length())
-  const rearRay = offset.clone().addScaledVector(direction, 2.3)
+  // Compose against the boom so the horizon doesn't bob as the tail swings across it.
+  const rearRay = offset.clone().addScaledVector(pose.rig ? trailing : direction, 2.3)
   rearRay.y -= 0.18
   const bumperAngle = Math.asin(rearRay.y / rearRay.length())
   const targetAngle = Math.atan((2 * bottom - 1) * Math.tan(T.MathUtils.degToRad(camera.fov / 2)))
@@ -73,10 +127,12 @@ export function chaseCamera(
   offset.applyAxisAngle(up, -heading)
   offset.applyAxisAngle(new T.Vector3().crossVectors(up, offset).normalize(), -pitch)
   camera.position.copy(focus).addScaledVector(offset, 1 / meters)
-  // Favor the rear axle a little on bends, keeping the visible silhouette centered.
-  focus.addScaledVector(trailing.clone().sub(direction), (1.3 * follow) / meters)
+  // Lead the turn in drive mode. The automatic preview favors the rear axle.
+  if (pose.rig) focus.addScaledVector(trailing.clone().cross(up), (behind * pose.rig.look) / meters)
+  else focus.addScaledVector(trailing.clone().sub(direction), (1.3 * follow) / meters)
   camera.lookAt(focus)
   camera.rotateX((centerAngle - bumperAngle + targetAngle) * follow)
+  if (pose.rig) camera.rotateZ(pose.rig.bank)
 }
 
 // The terrain shadow atlas is cached. Use a soft footprint that moves with the car.
@@ -170,6 +226,7 @@ export async function loadCar(sunDirection: T.Vector3) {
       wheels.forEach((wheel, i) => {
         wheel.rotation.x = driving ? (i < 2 ? driving.frontSpin : driving.rearSpin) : spin
       })
+      chassis.position.y = driving?.heave ?? 0
       chassis.rotation.set(driving?.pitch ?? 0, 0, driving?.roll ?? 0)
       for (const [light, intensity] of stops)
         light.emissiveIntensity = driving?.braking ? intensity * 5 : intensity

@@ -12,17 +12,25 @@ Press **M** or open `#map` to choose another start. Click the road or seek in th
 
 | Control | Action |
 | --- | --- |
-| W / ↑ | Accelerate |
+| W / ↑ | Full throttle |
+| Shift + W / Shift + ↑ | 70% throttle |
 | A / D or ← / → | Steer |
 | S / ↓ | Brake, then hold to reverse |
 | Space | Handbrake |
 | R | Reset on the road nearby |
+| Shift + R | Retry from your chosen start |
 | M / Escape | Return to the map |
 | H | Toggle the interface |
 
-For a first drift, choose **Views → R34 · Drift practice** or open `#drift`. Accelerate to about 60 km/h, steer right and tap Space for about a quarter second. Keep the throttle on and hold the turn as the tail slides out. Ease off the steering as the exit comes into view. A brief touch of left steering will catch the slide sooner. Touchscreens have steering, Slide, Brake and Gas buttons.
+On a standard gamepad, use the left stick for steering, the right trigger for analog throttle, the left trigger for brake/reverse and the bottom face button for the handbrake. Touchscreens have steering, Slide, Brake and Gas buttons.
 
-The [driving model](src/driving.ts) runs at 120 Hz. Front and rear tire forces depend on slip angle, surface and load transfer. The keyboard steering assist adds opposite lock at large slip angles. The car follows the grade and can slide across the shoulder. Bridge rails, guardrails and a simplified outer verge bound the playable strip. The driving camera follows the direction of travel through slides.
+### Drifting
+
+Choose **Views → R34 · Drift practice** from the map, or open `#drift`. Approach the uphill right at 65–70 km/h, steer right and tap **Space** for about a quarter second. Release the handbrake. Use short left inputs to catch the slide. More throttle pushes the rear out. Ease back to 70% or lift to bring the car in line. Holding the handbrake keeps the rear wheels locked.
+
+To link drifts, choose **Views → R34 · Linked drifts** or open `#link`. Hold **W** for about two seconds. At about 70 km/h, hold **D** and tap **Space** once. After about 1.2 seconds of turning right, switch from **D** to **A**. Stay on the throttle as the car swings through straight into the left. Release **A** as the second slide develops and use a short **D** input to catch it. **H** shows the direction and angle. **Shift + R** restarts the approach.
+
+The [driving model](src/driving.ts) runs at 120 Hz. Both axles share tire grip between drive and cornering forces. The R34 sends 72% of requested drive to the rear, with spare torque going to the front when rear grip runs out. The driver supplies all steering and countersteering. Surface, grade, loose shoulders and physical boundaries still matter. There is no prediction of the road ahead or grip correction toward the centreline.
 
 ## Map and automatic preview
 
@@ -34,6 +42,8 @@ The [driving model](src/driving.ts) runs at 120 Hz. Front and rear tire forces d
 - Press **M** or **Escape** for the overview. **H** toggles the interface.
 
 ## Chase camera
+
+A damped chase camera follows the direction of travel through drifts, with a small amount of body rotation. It lowers and widens its view at speed, pulls back under acceleration and closes up on the brakes. The car and camera interpolate between the same physics ticks so that uneven render timing doesn't put them out of step.
 
 During automatic playback the [camera rig](src/chase.ts) follows the direction of a longer stretch of road than the wheelbase so the rear quarter comes into view on bends. The eye is 7.15 m behind the axle midpoint and about 1.72 m above the road. At 16:9 the horizontal field of view is 76°. The rear bumper sits near 84% of the image height with the controls hidden. The downhill preset uses the eastern descent around 2.40 km, where the clockwise lap faces the lake and Fuji.
 

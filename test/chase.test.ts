@@ -1,7 +1,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { PerspectiveCamera, Vector3 } from 'three'
-import { chaseCamera, chasePose, downhillStart } from '../src/chase.ts'
+import {
+  chaseCamera,
+  chasePose,
+  downhillStart,
+  drivingPose,
+  linkStart,
+  practiceStart,
+  renderCar
+} from '../src/chase.ts'
+import { drive, spawn, step } from '../src/driving.ts'
 import { length, meters, nearby } from '../src/map.ts'
 
 const aspect = 16 / 9
@@ -20,8 +29,14 @@ test('the downhill shot frames the Skyline below Fuji at the concept aspect rati
   const right = direction.clone().cross(camera.up).normalize()
   const bumper = center.clone().addScaledVector(direction, -2.3 / meters)
   bumper.y += 0.18 / meters
-  const leftEdge = bumper.clone().addScaledVector(right, -0.89 / meters).project(camera)
-  const rightEdge = bumper.clone().addScaledVector(right, 0.89 / meters).project(camera)
+  const leftEdge = bumper
+    .clone()
+    .addScaledVector(right, -0.89 / meters)
+    .project(camera)
+  const rightEdge = bumper
+    .clone()
+    .addScaledVector(right, 0.89 / meters)
+    .project(camera)
   const width = (rightEdge.x - leftEdge.x) / 2
   assert.ok(width > 0.2 && width < 0.25)
   assert.ok(Math.abs((1 - bumper.project(camera).y) / 2 - 0.84) < 0.02)
@@ -46,4 +61,75 @@ test('camera clears the road, axle centers follow the grade, and the lap wraps c
   const last = shot(length)
   assert.ok(first.camera.position.distanceTo(last.camera.position) < 1e-6)
   assert.ok(first.camera.quaternion.angleTo(last.camera.quaternion) < 1e-6)
+})
+
+test('the driving camera pulls back, widens with speed and compresses on the brakes', () => {
+  const car = spawn(0)
+  const camera = new PerspectiveCamera(fov, aspect, 0.24, 11000)
+  const track = () => {
+    const pose = drivingPose(car)
+    chaseCamera(camera, pose, 0, 0, 0.84, fov)
+    camera.updateMatrixWorld()
+    const { x, y, z } = camera.position
+    assert.ok((y - nearby(x, z).y) * meters > 1.5)
+    assert.ok(camera.fov >= fov && camera.fov <= fov + 15)
+    const bumper = pose.center.clone().addScaledVector(pose.direction, -2.3 / meters)
+    bumper.y += 0.18 / meters
+    assert.ok(Math.abs((1 - bumper.project(camera).y) / 2 - 0.84) < 0.025)
+    return camera.position.distanceTo(pose.center) * meters
+  }
+  const rest = track()
+  for (let i = 0; i < 2.5 / step; i++) {
+    drive(car, { steer: 0, throttle: true, brake: false, handbrake: false })
+    track()
+  }
+  const fast = track()
+  assert.ok(fast > rest + 0.3 && camera.fov > fov + 8)
+  for (let i = 0; i < 0.4 / step; i++)
+    drive(car, { steer: 0, throttle: false, brake: true, handbrake: false })
+  assert.ok(track() < fast - 0.5)
+})
+
+test('in a drift the camera leads the turn and keeps the body in view', () => {
+  const car = spawn(practiceStart)
+  const camera = new PerspectiveCamera(fov, aspect, 0.24, 11000)
+  for (let i = 0; i < 3.5 / step; i++) {
+    const t = i * step - 2.2
+    drive(car, { steer: t >= 0 ? 1 : 0, throttle: true, brake: false, handbrake: t >= 0 && t < 0.25 })
+  }
+  const pose = drivingPose(car)
+  chaseCamera(camera, pose, 0, 0, 0.84, fov)
+  camera.updateMatrixWorld()
+  const right = pose.trailing.clone().cross(camera.up)
+  assert.ok(camera.getWorldDirection(new Vector3()).dot(right) > 0.03)
+  const center = pose.center.clone().project(camera)
+  assert.ok(center.x < 0 && center.x > -0.3 && center.y > -0.75 && center.y < 0)
+})
+
+test('the chase boom eases through the direction change and interpolates subframes', () => {
+  const car = spawn(linkStart)
+  const camera = new PerspectiveCamera(fov, aspect, 0.24, 11000)
+  let right = 0,
+    left = 0
+  for (let i = 0; i < 4.8 / step; i++) {
+    const t = i * step - 2
+    const previous = { ...car }
+    drive(car, {
+      throttle: 1,
+      steer: t < 0 ? 0 : t < 1.2 ? 1 : -1,
+      brake: false,
+      handbrake: t >= 0 && t < 0.25
+    })
+    const blended = renderCar(previous, car, 0.5)
+    assert.ok(Math.abs(blended.cameraYaw - (previous.cameraYaw + car.cameraYaw) / 2) < 1e-8)
+    const pose = drivingPose(blended)
+    const prior = camera.quaternion.clone()
+    chaseCamera(camera, pose, 0, 0, 0.84, fov)
+    if (i) assert.ok(camera.quaternion.angleTo(prior) < 0.02)
+    right = Math.max(right, car.cameraYawRate)
+    left = Math.min(left, car.cameraYawRate)
+  }
+  assert.ok(right > 0.3 && left < -0.3)
+  const wrapStart = renderCar(spawn(length - 0.1), spawn(0.1), 0.5)
+  assert.ok(Math.min(wrapStart.s, length - wrapStart.s) < 1e-6)
 })

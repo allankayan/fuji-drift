@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { downhillStart, drivingPose, practiceStart } from '../src/chase.ts'
+import { downhillStart, drivingPose, linkStart, practiceStart } from '../src/chase.ts'
 import { type Car, type Input, drive, slip, spawn, step } from '../src/driving.ts'
 import { at, bridges, frame, length, meters, nearby } from '../src/map.ts'
 
@@ -42,29 +42,53 @@ test('steering and momentum determine the path, with stronger braking on asphalt
   assert.ok(Math.hypot(car.x - left.x, car.z - left.z) * meters > 1)
 })
 
-test('a handbrake tap starts a sustained gravel drift and countersteer catches it', () => {
+function enterSlide() {
   const car = spawn(practiceStart)
   run(car, 2.2, { throttle: true })
   const rear = car.rearSpin
-  const corner = { throttle: true, steer: 1 }
-  run(car, 0.3, { ...corner, handbrake: true })
+  run(car, 0.25, { throttle: true, steer: 1, handbrake: true })
   assert.equal(car.rearSpin, rear)
   assert.ok(car.frontSpin < rear)
-  run(car, 0.65, corner)
-  for (let i = 0; i < 7; i++) {
-    run(car, 0.1, corner)
-    assert.ok(slip(car) > 0.24 && slip(car) < 0.5)
-    assert.ok(nearby(car.x, car.z).d < 4)
-    const { direction, trailing, normal } = drivingPose(car)
-    assert.ok(Math.abs(direction.dot(normal)) < 1e-6)
-    assert.ok(direction.angleTo(trailing) > 0.2)
-  }
-  const coasting = { ...car }
-  run(coasting, 0.4, {})
-  run(car, 0.4, { throttle: true, steer: -1 })
-  assert.ok(slip(coasting) > slip(car))
-  run(car, 0.65, { throttle: true })
-  assert.ok(Math.abs(slip(car)) < 0.05 && car.forward > 15)
+  run(car, 0.55, { throttle: true, steer: 1 })
+  assert.ok(slip(car) > 0.4)
+  return car
+}
+
+test('power opens the drift and easing off restores rear traction with the same countersteer', () => {
+  const entry = enterSlide()
+  const angles = [0, 0.7, 0.85, 1].map((throttle) => {
+    const car = { ...entry }
+    run(car, 0.9, { throttle, steer: -0.55 })
+    assert.ok(car.wheelAngle < 0 && nearby(car.x, car.z).d < 4)
+    return slip(car)
+  })
+  assert.ok(angles[0] < angles[1] && angles[1] < angles[2] && angles[2] < angles[3])
+  assert.ok(angles[3] - angles[0] > 0.25)
+})
+
+test('the driver supplies opposite lock, and lifting catches a slide', () => {
+  const car = enterSlide()
+  const neutral = { ...car }
+  run(neutral, 0.6, { throttle: true })
+  assert.equal(neutral.wheelAngle, 0)
+  run(car, 0.6, { throttle: true, steer: -1 })
+  assert.ok(car.wheelAngle < 0 && car.yawRate < 0)
+  assert.ok(slip(car) < slip(neutral) - 0.2)
+  run(neutral, 1.4, {})
+  assert.ok(Math.abs(slip(neutral)) < 0.05)
+})
+
+test('lateral position on the same road never changes the tire forces', () => {
+  const car = enterSlide()
+  const { offset } = frame(car.s)
+  const states = [-3.5, 0, 3.5].map((d) => {
+    const { x, z } = offset(d)
+    const copy = { ...car, x, z }
+    drive(copy, { steer: 1, throttle: 1, handbrake: false, brake: false })
+    return [copy.forward, copy.sideways, copy.yawRate, copy.wheelAngle]
+  })
+  assert.deepEqual(states[0], states[1])
+  assert.deepEqual(states[1], states[2])
 })
 
 test('bridge rails stop the car on both sides of both decks', () => {
@@ -80,24 +104,95 @@ test('bridge rails stop the car on both sides of both decks', () => {
   }
 })
 
-test('a complete lap using only digital controls stays inside the road and wraps', () => {
-  const car = spawn(0)
-  // Test driver looks 12 m ahead, aiming for 43 km/h with 15 inputs per second.
-  for (let i = 0; i < 15 * 320; i++) {
-    const p = at(car.s + 12 / meters)
-    const bearing = Math.atan2(p.x - car.x, car.z - p.z)
-    const error = Math.sin(bearing - car.yaw + slip(car) * 0.45 - car.yawRate * 0.105)
-    const previous = car.s
-    run(car, 1 / 15, {
-      steer: Math.abs(error) > 0.024 ? Math.sign(error) : 0,
-      throttle: car.forward < 12,
-      brake: car.forward > 13.5
-    })
-    assert.ok(nearby(car.x, car.z).d < 3, 'off line at ' + car.s * meters)
-    if (previous > length - 5 && car.s < 5) {
-      assert.ok(drivingPose(car).direction.dot(frame(0).dir) > 0.99)
-      return
+for (const target of [12, 18]) {
+  test('a full lap with digital controls at a cruising speed of ' + target + ' m/s', () => {
+    const car = spawn(0)
+    // Test driver looks 12 m ahead with 15 inputs per second.
+    for (let i = 0; i < 15 * 320; i++) {
+      const p = at(car.s + 12 / meters)
+      const bearing = Math.atan2(p.x - car.x, car.z - p.z)
+      const error = Math.sin(bearing - car.yaw + slip(car) * 0.45 - car.yawRate * 0.105)
+      const previous = car.s
+      // Ease off for hairpins, where the old line correction supplied extra grip.
+      const speed = target - (target > 12 ? 2 * Math.min(1, Math.abs(car.yawRate)) : 0)
+      run(car, 1 / 15, {
+        steer: Math.abs(error) > 0.024 ? Math.sign(error) : 0,
+        throttle: car.forward < speed,
+        brake: car.forward > speed + 1.5
+      })
+      assert.ok(nearby(car.x, car.z).d < 3, 'off line at ' + car.s * meters)
+      if (previous > length - 5 && car.s < 5) {
+        assert.ok(drivingPose(car).direction.dot(frame(0).dir) > 0.99)
+        return
+      }
     }
+    assert.fail('lap did not finish')
+  })
+}
+
+test('responsive launch and fast steering reversal', () => {
+  const car = spawn(0)
+  run(car, 2.5, { throttle: true })
+  assert.ok(car.forward * 3.6 > 80)
+  run(car, 0.17, { throttle: true, steer: 1 })
+  assert.ok(car.steering > 0.95 && car.yawRate > 0.35)
+  run(car, 0.2, { throttle: true, steer: -1 })
+  assert.ok(car.steering < -0.5 && car.yawRate < 0)
+})
+
+function checkClearance(car: Car) {
+  const sin = Math.sin(car.yaw),
+    cos = Math.cos(car.yaw)
+  for (const end of [-2.3, 2.3])
+    for (const side of [-0.89, 0.89]) {
+      const x = car.x + (end * sin + side * cos) / meters
+      const z = car.z + (side * sin - end * cos) / meters
+      assert.ok(nearby(x, z).d < 6, 'road edge at ' + car.s * meters)
+    }
+}
+
+test('both bumpers clear gravel bends under power with manual countersteer', () => {
+  for (const [station, steer, speed, catchTime] of [
+    [2355, 1, 80, 0.8],
+    [950, -1, 65, 1],
+    [2580, -1, 65, 0.8]
+  ]) {
+    const car = spawn(station / meters)
+    car.forward = speed / 3.6
+    car.gas = 1
+    let drifting = 0
+    for (let i = 0; i < 2 / step; i++) {
+      const t = i * step
+      const catchSlide = t >= catchTime
+      drive(car, {
+        steer: catchSlide ? -0.48 * steer : steer,
+        throttle: catchSlide ? 0.7 : 1,
+        brake: false,
+        handbrake: t < 0.3
+      })
+      if (slip(car) * steer > 0.22) drifting += step
+      checkClearance(car)
+    }
+    assert.ok(drifting > 1.2)
   }
-  assert.fail('lap did not finish')
+})
+
+test('one handbrake tap links right and left drifts through the S-bend', () => {
+  const car = spawn(linkStart)
+  run(car, 2, { throttle: true })
+  let right = 0,
+    left = 0,
+    transition = 0
+  for (let i = 0; i < 2.8 / step; i++) {
+    const t = i * step
+    const before = slip(car)
+    drive(car, { steer: t < 1.2 ? 1 : -1, throttle: 1, brake: false, handbrake: t < 0.25 })
+    checkClearance(car)
+    const angle = slip(car)
+    assert.ok(Math.abs(angle - before) < 0.03 && car.forward > 14)
+    if (angle > 0.3) right += step
+    if (angle < -0.3) left += step
+    if (t > 1.2 && Math.abs(angle) < 0.12) transition += step
+  }
+  assert.ok(right > 0.8 && left > 0.4 && transition < 0.2)
 })
