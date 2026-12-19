@@ -72,7 +72,7 @@ During automatic playback the [camera rig](src/chase.ts) follows the direction o
 
 In [src/map.ts](src/map.ts), the road knots are `[x, z, height]` in the 1448 × 1086 painting's coordinates. East is +X, south is +Z, and lake level is Y = 0. One unit represents 1250/1448 metres. The distance origin is the village turnoff, heading west. The loop measures about 3.56 km with additional bends between the cedar hairpins, around the farms and along Cherry Lane. The lower bridge leads into the long village straight.
 
-`at(s)` and `frame(s)` sample the road by distance in map units. Use the road height for the deck and `ground(x, z)` for the land underneath it. [src/land.ts](src/land.ts) builds the terrain, water and skyline. [src/road.ts](src/road.ts), [src/places.ts](src/places.ts) and [src/trees.ts](src/trees.ts) populate the scene.
+`at(s)` and `frame(s)` sample the route by distance in map units. Add `roadProfile(s, lateral)` to the route height to place objects on the worn gravel bed or the paved surface. The gravel center sits about 11 cm below the shoulders. Both bridges have flat cross sections. Use `ground(x, z)` for the land underneath the road. [src/land.ts](src/land.ts) builds the terrain, water and skyline. [src/road.ts](src/road.ts), [src/places.ts](src/places.ts) and [src/trees.ts](src/trees.ts) populate the scene.
 
 ## Environment artwork
 

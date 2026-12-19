@@ -9,8 +9,11 @@ import {
   meters,
   nearby,
   paddies,
+  pavementEnd,
+  pavementStart,
   rails,
   river,
+  roadProfile,
   surface,
   water,
   width
@@ -26,8 +29,26 @@ test('the route loops smoothly and the terrain clears its full width', () => {
     assert.ok(nearby(p.x, p.z).d < 0.2, 'missing road index at ' + s)
     for (const d of [-6, -3, 0, 3, 6]) {
       const q = offset(d)
-      assert.ok(ground(q.x, q.z) < q.y, 'terrain above road at ' + s)
+      assert.ok(ground(q.x, q.z) < q.y + roadProfile(s, d), 'terrain above road at ' + s)
     }
+  }
+})
+
+test('the worn middle rises gradually to the sides and meets level bridge decks', () => {
+  const { s, half } = bridges[0]
+  for (const join of [pavementEnd, s - half, s + half, pavementStart]) {
+    const intoGravel = surface(join + 1) === 'Gravel' ? 1 : -1
+    assert.ok(Math.abs(roadProfile(join, 0)) < 1e-6)
+    assert.ok(Math.abs(roadProfile(join + intoGravel, 0)) < 0.01)
+    const station = join + 12 * intoGravel
+    for (const side of [-1, 1]) {
+      const depth = roadProfile(station, side * 5.85) - roadProfile(station, 0)
+      assert.ok(depth * meters > 0.09 && depth * meters < 0.13)
+      assert.ok(Math.abs(roadProfile(station, side * 7) + 0.16) < 1e-6)
+    }
+  }
+  for (const bridge of bridges) {
+    for (const d of [-6, 0, 6]) assert.equal(roadProfile(bridge.s, d), 0)
   }
 })
 

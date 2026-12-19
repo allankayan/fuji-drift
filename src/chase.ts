@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { at, frame, length, lerp, meters, nearby, wrap } from './map.ts'
+import { at, frame, length, lerp, meters, nearby, roadProfile, wrap } from './map.ts'
 import { finishCar } from './skyline.ts'
 import { type Car, wheelbase } from './driving.ts'
 
@@ -18,6 +18,8 @@ const origin = new T.Vector3()
 export function chasePose(s: number) {
   const front = at(s + halfWheelbase / meters)
   const rear = at(s - halfWheelbase / meters)
+  front.y += roadProfile(s + halfWheelbase / meters, 0)
+  rear.y += roadProfile(s - halfWheelbase / meters, 0)
   const center = front.clone().lerp(rear, 0.5)
   const direction = front.sub(rear).normalize()
   const trailing = at(s + 1.5 / meters)
@@ -59,14 +61,27 @@ export function renderCar(previous: Car, current: Car, alpha: number) {
 // shadow to the deck, but trail the velocity so the exit stays visible.
 export function drivingPose(car: Car) {
   const { p, dir, right } = frame(car.s)
-  const normal = right.cross(dir)
+  // Fit the rendered axle to the two contact heights when one side
+  // crosses the gravel verge. Leave suspension motion and handling alone.
+  const dx = car.x - p.x,
+    dz = car.z - p.z
+  const lateral = dx * right.x + dz * right.z
+  const halfTrack = 0.74 / meters
+  const leftY = roadProfile(car.s, lateral - halfTrack)
+  const rightY = roadProfile(car.s, lateral + halfTrack)
+  // Match the longitudinal taper at the ends of the gravel as well.
+  const run = halfWheelbase / meters
+  dir.y += (roadProfile(car.s + run, lateral) - roadProfile(car.s - run, lateral)) / (2 * run)
+  right.y = (rightY - leftY) / (2 * halfTrack)
+  const normal = new T.Vector3().crossVectors(right, dir).normalize()
   const onDeck = (x: number, z: number) => -(normal.x * x + normal.z * z) / normal.y
   const heading = (yaw: number) => {
     const x = Math.sin(yaw),
       z = -Math.cos(yaw)
     return new T.Vector3(x, onDeck(x, z), z).normalize()
   }
-  const center = new T.Vector3(car.x, p.y + onDeck(car.x - p.x, car.z - p.z), car.z)
+  const grade = onDeck(dx - lateral * right.x, dz - lateral * right.z)
+  const center = new T.Vector3(car.x, p.y + grade + (leftY + rightY) * 0.5, car.z)
   const pace = T.MathUtils.smoothstep(car.cameraSpeed, 0, 36)
   const lean = car.cameraLean
   const rig = {
@@ -136,44 +151,7 @@ export function chaseCamera(
   if (pose.rig) camera.rotateZ(pose.rig.bank)
 }
 
-// The terrain shadow atlas is cached. Use a soft footprint that moves with the car.
-function footprint() {
-  const mat = new T.ShaderMaterial({
-    uniforms: { shadowOffset: { value: new T.Vector2() } },
-    transparent: true,
-    depthWrite: false,
-    vertexShader: `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
-      }`,
-    fragmentShader: `
-      varying vec2 vUv;
-      uniform vec2 shadowOffset;
-      float shape(vec2 p, vec2 extent) {
-        float d = length(max(abs(p) - extent, 0.));
-        return 1. - smoothstep(.08, .36, d);
-      }
-      void main() {
-        vec2 ground = (vUv - 0.5) * vec2(5., 8.);
-        vec2 p = abs(ground);
-        float d = length(max(p - vec2(.65, 1.84), 0.));
-        float tire = length((p - vec2(.74, 1.3325)) * vec2(1.3, 1.));
-        float body = shape(ground - .68 * shadowOffset, vec2(.66, 1.97));
-        float cabin = shape(ground - 1.25 * shadowOffset + vec2(0., .3), vec2(.52, 1.));
-        float shadow = max(.35 * max(body, cabin), .96 * (1. - smoothstep(.24, .79, d)));
-        gl_FragColor = vec4(.016, .012, .021, shadow + .14 * (1. - smoothstep(.06, .33, tire)));
-        #include <colorspace_fragment>
-      }`
-  })
-  const mesh = new T.Mesh(new T.PlaneGeometry(5, 8), mat)
-  mesh.rotation.x = -Math.PI / 2
-  mesh.position.y = 0.045
-  return mesh
-}
-
-export async function loadCar(sunDirection: T.Vector3, clouds: T.Texture) {
+export async function loadCar(clouds: T.Texture) {
   const url = new URL('../assets/r34/r34.glb', import.meta.url)
   const mask = new URL('../assets/r34/spray.webp', import.meta.url)
   const [{ scene: car }, spray] = await Promise.all([
@@ -184,9 +162,6 @@ export async function loadCar(sunDirection: T.Vector3, clouds: T.Texture) {
   spray.anisotropy = 4
   car.scale.setScalar(1 / meters)
   const brakeLights = finishCar(car, clouds, spray)
-  const shadow = footprint()
-  car.add(shadow)
-  const localSun = new T.Vector3()
   const wheels = ['FL', 'FR', 'RL', 'RR'].map((id) => car.getObjectByName('Wheel' + id)!)
   const uprights = ['FL', 'FR'].map((id) => car.getObjectByName('Upright' + id)!)
   const chassis = car.getObjectByName('Chassis')!
@@ -197,8 +172,6 @@ export async function loadCar(sunDirection: T.Vector3, clouds: T.Texture) {
       car.position.copy(center)
       align.lookAt(origin, direction, normal ?? up)
       car.quaternion.setFromRotationMatrix(align)
-      localSun.copy(sunDirection).applyQuaternion(car.quaternion.clone().invert())
-      shadow.material.uniforms.shadowOffset.value.set(-localSun.x, localSun.z).multiplyScalar(1 / localSun.y)
       const spin = (-s / length) * turns * 2 * Math.PI
       wheels.forEach((wheel, i) => {
         wheel.rotation.x = driving ? (i < 2 ? driving.frontSpin : driving.rearSpin) : spin

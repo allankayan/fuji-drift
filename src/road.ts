@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { trackMaterial, masonry, terrain } from './materials.ts'
+import { guardrail, roadMaterial, trackMaterial, masonry, terrain } from './materials.ts'
 import { Grid, Props, V, color, pick, random } from './geometry.ts'
 import {
   type Point,
@@ -10,8 +10,10 @@ import {
   length,
   nearby,
   surface,
-  pavementStart,
-  pavementEnd
+  at,
+  smooth,
+  vergeFade,
+  roadProfile
 } from './map.ts'
 
 export function lane(scene: T.Scene, props: Props, points: Point[], width: number, tint = 0xd5bc8e) {
@@ -32,57 +34,60 @@ export function lane(scene: T.Scene, props: Props, points: Point[], width: numbe
   grid.mesh(scene, trackMaterial)
 }
 
+// Look across a whole turn-in, so the worn line cuts smoothly towards
+// the apex instead of following every small change in local curvature.
+function bendAt(s: number, right: T.Vector3) {
+  const turn = at(s + 19).add(at(s - 19)).sub(at(s).multiplyScalar(2))
+  return Math.tanh(turn.dot(right) * 0.13)
+}
+
 export function roads(scene: T.Scene, props: Props) {
-  // Thin colour bands form swept tracks, the crown and ragged gravel edges.
-  const gravel = [
-    0xbd9d6c, 0xdec493, 0xf1d6a5, 0xe5c693, 0xe1bf8c, 0xf5dbac, 0xefd2a1, 0xf5dbac, 0xe1bf8c, 0xe5c693,
-    0xf1d6a5, 0xdec493, 0xbd9d6c
-  ]
-  const road = new Grid(gravel.length)
+  const sections = [0, 1.65, 2.85, 3.95, 4.95, 5.85, 6]
+  const last = sections.length - 1
+  const road = new Grid(2 * last + 1)
+  const wear: number[] = []
   const n = Math.ceil(length)
   for (let i = 0; i <= n; i++) {
     const s = (i * length) / n,
-      { offset } = frame(s),
+      { p, right, offset } = frame(s),
       type = surface(s)
-    const asphalt = type === 'Asphalt'
-    for (let k = -6; k <= 6; k++) {
-      const p = offset(k * (Math.abs(k) === 6 && type === 'Gravel' ? 1 + random() * 0.12 : 1))
-      const c = asphalt
-        ? Math.abs(k) === 6
-          ? 0x777976
-          : 0x535961
-        : type === 'Concrete'
-          ? 0xcac7b7
-          : gravel[k + 6]
-      road.add(
-        p.x,
-        p.y,
-        p.z,
-        color(c, 0.96 + random() * 0.08),
-        k / 5 + 0.5 + 0.055 * Math.sin(s * 0.072),
-        s / 6
-      )
+    const dirt = type === 'Gravel'
+    const bend = bendAt(s, right)
+    const line = 1.65 * bend + 0.34 * Math.sin(s * 0.069) + 0.17 * Math.cos(s * 0.143)
+    const apron = vergeFade(s)
+    // The cedar climb has darker earth. Open farms get paler, dustier stretches.
+    const forest = smooth(p.y, 26, 68) * (1 - smooth(p.x, 1010, 1200))
+    const dust = 0.5 + 0.28 * Math.sin(s * 0.043) + 0.22 * Math.cos(s * 0.114)
+    const grade = dirt ? color(0xfffaff).lerp(color(0xe4d8d1), forest * (1 - 0.6 * dust)) : color(0xffffff)
+    const intensity = 0.22 + 0.57 * Math.abs(bend) + 0.21 * (1 - dust)
+    for (let k = -last; k <= last; k++) {
+      const side = Math.sign(k)
+      const edge = Math.abs(k)
+      // Sink just the last row under the terrain to close the ragged margin.
+      let width = sections[edge]
+      if (edge === last) {
+        const variation = dirt ? 0.36 * random() : 0.26
+        width += apron * (0.53 + 0.19 * Math.sin(s * 0.38 + side * 2) + variation)
+      }
+      const x = side * width
+      const q = offset(x)
+      const y = roadProfile(s, x) - (edge === last ? 0.025 * apron : 0)
+      const shade = grade.clone().multiplyScalar(0.95 + 0.1 * random())
+      road.add(q.x, q.y + y, q.z, shade, x, s)
+      wear.push(line, intensity, type === 'Asphalt' ? 1 : 0, type === 'Concrete' ? 1 : 0)
     }
-    if (type === 'Gravel')
+    if (dirt)
       for (let j = 0; j < 3; j++) {
-        const p = offset(pick([-1, 1]) * (4.4 + random() * 2))
-        const r = random() * 0.18 + 0.03
-        props.place('tuft', p.x, p.y, p.z, r, 0.43 * r, r, pick([0xc3a371, 0xecd6b6, 0xb19879]))
+        const side = pick([-1, 1])
+        const x = side * (j ? 4.25 + 1.55 * Math.sqrt(random()) : 5.4 * random())
+        const q = offset(x)
+        const r = random() ** 2 * (j ? 0.115 : 0.062) + 0.035
+        const y = q.y + roadProfile(s, x)
+        props.place('tuft', q.x, y, q.z, r, 0.58 * r, r * 1.25, pick([0xb29478, 0xf6dfc3, 0x847878]), s * j)
       }
   }
-  const roadMesh = road.mesh(scene, trackMaterial)
-  // Continue the tarmac stripes through the distance origin at the village.
-  for (const lateral of [-5, 0, 5]) {
-    const stripe = new Grid(2)
-    for (let s = pavementStart; s < length + pavementEnd; s++) {
-      const { offset } = frame(s)
-      for (const side of [-1, 1]) {
-        const p = offset(lateral + 0.1 * side)
-        stripe.add(p.x, p.y + 0.04, p.z, color(lateral ? 0xfaf5e1 : 0xe9b768))
-      }
-    }
-    stripe.mesh(scene)
-  }
+  const roadMesh = road.mesh(scene, roadMaterial)
+  roadMesh.geometry.setAttribute('wear', new T.Float32BufferAttribute(wear, 4))
   for (const { s, half } of bridges) {
     const deck = new Grid(4)
     for (let i = -half; i <= half; i++) {
@@ -102,7 +107,8 @@ export function roads(scene: T.Scene, props: Props) {
       }
       if (Math.abs(i) === half - 3) {
         const { p, dir } = frame(s + i)
-        props.place('box', p.x, p.y - 7, p.z, 5, 13.8, 13, 0x99978c, Math.atan2(-dir.z, dir.x))
+        // Clear the downhill edge of the sloping deck with the full pier cap.
+        props.place('box', p.x, p.y - 7.5, p.z, 5, 13.8, 13, 0x99978c, Math.atan2(-dir.z, dir.x))
       }
     }
     deck.mesh(scene)
@@ -115,17 +121,26 @@ export function roads(scene: T.Scene, props: Props) {
       }
     }
   }
+  // Fold a continuous steel sheet around the bends, with a different
+  // painted strip for each degree of weathering (bottom row first).
+  const folds = [0.09, 0.17, 0.19, 0.13, 0.105, 0.13, 0.19, 0.17, 0.09]
   for (const { start, run, side, offset } of rails) {
-    for (let i = 0; i <= run; i += 4) {
-      const p = frame(start + i).offset(side * offset)
-      props.place('box', p.x, p.y + 0.15, p.z, 0.17, 1.8, 0.17, 0x818b8b)
-      if (i + 4 <= run) {
-        const q = frame(start + i + 4).offset(side * offset)
-        props.beam(p.clone().add(new V(0, 0.64, 0)), q.clone().add(new V(0, 0.64, 0)), 0.16, 0x858381)
-        props.beam(p.add(new V(0, 0.84, 0)), q.add(new V(0, 0.84, 0)), 0.25, 0xe9eeec)
-        if (i % 12 === 0) props.place('pole', p.x, p.y + 0.17, p.z, 0.19, 0.095, 0.19, 0xff9f28)
+    const sheet = new Grid(folds.length)
+    const row = frame(start).p.y < 60 ? 1 : offset > 8 ? 0 : side > 0 ? 2 : 3
+    for (let i = 0; i <= run; i++) {
+      const section = frame(start + i)
+      const p = section.offset(side * offset)
+      if (i % 4 === 0) {
+        props.place('box', p.x, p.y + 0.09, p.z, 0.15, 1.7, 0.15, 0x92938d)
+        if (i % 12 === 0) props.place('pole', p.x, p.y + 0.98, p.z, 0.16, 0.09, 0.16, 0xff9f28)
+      }
+      for (let k = 0; k < folds.length; k++) {
+        const t = k / (folds.length - 1)
+        const q = section.offset(side * (offset - folds[k]))
+        sheet.add(q.x, q.y + 0.54 + 0.42 * t, q.z, color(0xfffaf0), i / 6, (row + 0.025 + 0.95 * t) / 4)
       }
     }
+    sheet.mesh(scene, guardrail).castShadow = true
   }
   // The cut face leans back from the shoulder. Return its grassy cap
   // into the existing hillside without disturbing the road grade.

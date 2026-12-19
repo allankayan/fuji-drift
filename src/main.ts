@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { artworkReady, clouds } from './materials.ts'
+import { artworkReady, clouds, projectCarShadow } from './materials.ts'
 import { Props, V, windTime } from './geometry.ts'
 import { landscape, horizon } from './land.ts'
 import { at, ground, length, meters, nearby, surface, views, wrap } from './map.ts'
@@ -48,7 +48,7 @@ plant(props)
 const flutter = petals(scene)
 props.flush(scene)
 const showMeadow = props.cover.build(scene, windTime)
-const [vehicle] = await Promise.all([loadCar(sunDirection, clouds), artworkReady]).catch((error) => {
+const [vehicle] = await Promise.all([loadCar(clouds), artworkReady]).catch((error) => {
   loading.textContent = 'Could not load the scene. Reload to try again.'
   throw error
 })
@@ -513,6 +513,7 @@ renderer.setAnimationLoop((now) => {
     updateBar()
   }
   positionCamera()
+  projectCarShadow(vehicle.car, sunDirection)
   if (replay) dust(playing ? dt * rate : 0, vehicle.car, car)
   else dust(dt, vehicle.car, mode === 'drive' ? car : undefined)
   windTime.value = time.value = now / 1000

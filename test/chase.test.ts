@@ -11,7 +11,28 @@ import {
   renderCar
 } from '../src/chase.ts'
 import { drive, spawn, step } from '../src/driving.ts'
-import { length, meters, nearby } from '../src/map.ts'
+import { bridges, frame, length, meters, nearby, roadProfile } from '../src/map.ts'
+
+test('the axle follows the shallow cut without rolling over a ridge at the verge', () => {
+  for (const s of [downhillStart, 0, ...bridges.map(b => b.s)]) {
+    const { p, right, offset } = frame(s)
+    for (const side of [-1, 1]) {
+      let last = drivingPose(spawn(s))
+      for (let i = 1; i <= 69; i++) {
+        const d = side * i / 10
+        const { x, z } = offset(d)
+        const pose = drivingPose({ ...spawn(s), x, z })
+        const left = roadProfile(s, d - 0.74 / meters)
+        const rightY = roadProfile(s, d + 0.74 / meters)
+        assert.ok(Math.abs(pose.center.y - p.y - (left + rightY) / 2) < 1e-6)
+        assert.ok(Math.abs(pose.center.y - last.center.y) < 0.011)
+        assert.ok(pose.normal.angleTo(last.normal) < 0.015)
+        if (s === downhillStart) assert.ok(Math.abs(pose.normal.dot(right)) < 0.05)
+        last = pose
+      }
+    }
+  }
+})
 
 const aspect = 16 / 9
 const fov = (360 / Math.PI) * Math.atan(Math.tan((38 * Math.PI) / 180) / aspect)
@@ -49,12 +70,12 @@ test('camera clears the road, axle centers follow the grade, and the lap wraps c
     const { center, direction, camera } = shot(s)
     const { x, y, z } = camera.position
     const road = nearby(x, z)
-    assert.ok(road.d < 3 && (y - road.y) * meters > 1.5, 'camera clearance at ' + s)
+    assert.ok(road.d < 3 && (y - road.y - roadProfile(road.s, road.d)) * meters > 1.5, 'camera clearance at ' + s)
     for (const axle of [-1.3325, 1.3325]) {
       const axleBase = center.clone().addScaledVector(direction, axle / meters)
       // Measure against the deck below the rigid axle, including on tight curves.
       const deck = nearby(axleBase.x, axleBase.z)
-      assert.ok(deck.d < 0.2 && Math.abs(axleBase.y - deck.y) * meters < 0.02, 'axle at ' + s)
+      assert.ok(deck.d < 0.2 && Math.abs(axleBase.y - deck.y - roadProfile(deck.s, deck.d)) * meters < 0.02, 'axle at ' + s)
     }
   }
   const first = shot(0)

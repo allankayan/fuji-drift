@@ -163,6 +163,29 @@ export function surface(s: number) {
   return s < pavementEnd || s > pavementStart ? 'Asphalt' : 'Gravel'
 }
 
+// The route is the survey grade. Cut a shallow bed into the gravel and
+// feather it into the verge at -0.16, without a ridge at the road edge.
+export function gravelFade(s: number) {
+  const bridge = Math.abs(s - bridges[0].s) - bridges[0].half
+  return smooth(Math.min(s - pavementEnd, pavementStart - s, bridge), 0, 12)
+}
+
+// Bridge decks end flush with the rail posts. Elsewhere carry the gravel
+// margin past the pavement so the outer tires can roll onto the grass.
+export function vergeFade(s: number) {
+  const [upper, lower] = bridges
+  return smooth(Math.min(Math.abs(s - upper.s) - upper.half, Math.abs(s - lower.s) - lower.half), 0, 5)
+}
+
+export function roadProfile(s: number, x: number) {
+  const d = Math.abs(x)
+  const verge = vergeFade(s)
+  if (!verge) return 0
+  const dirt = gravelFade(s)
+  const bed = dirt * lerp(-0.25, -0.12, smooth(d, 1.65, 5.85))
+  return lerp(bed, -0.16, smooth(d, 4.95 + 0.9 * dirt, 7) * verge)
+}
+
 function profile(points: Point[]) {
   return (x: number) => {
     let i = 0
@@ -283,7 +306,9 @@ export function ground(x: number, z: number, road = nearby(x, z)) {
   )
   // Fall away sharply just beyond the lookout rim, leaving a clear line to the lake.
   h -= smooth(z, 163, 204) * (1 - smooth(z, 204, 372)) * (1 - smooth(Math.abs(x - 470), 49, 105)) * 16
-  h = lerp(h, road.y - 0.16, 1 - smooth(road.d, 8, Math.min(31, 21 + z * 0.013)))
+  // Leave clearance under the worn middle even on the coarser terrain grid.
+  const bed = 0.29 * gravelFade(road.s) * (1 - smooth(road.d, 3.8, 6.7))
+  h = lerp(h, road.y - 0.16 - bed, 1 - smooth(road.d, 8, Math.min(31, 21 + z * 0.013)))
   if (x > 998 && x < 1220 && z > 386 && z < 496)
     for (const [cx, cz, level, w, d] of paddies) {
       const edge = Math.max(Math.abs(x - cx) - w, Math.abs(z - cz) - d)

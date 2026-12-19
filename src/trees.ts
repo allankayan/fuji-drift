@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { cherryWood } from './materials.ts'
 import { Props, V, color, pick, random } from './geometry.ts'
 import { cherryRun, cherryStart, field, forest, meadows, type Tree } from './planting.ts'
-import { frame, ground, inPaddy, length, nearby, river, shore, width } from './map.ts'
+import { frame, ground, inPaddy, length, nearby, river, shore, roadProfile, width } from './map.ts'
 
 const up = new V(0, 1, 0)
 function spray(
@@ -370,9 +370,10 @@ export function petals(scene: T.Scene) {
   const petal = new T.Object3D()
   const fallen = new T.InstancedMesh(mesh.geometry, mesh.material, 4200)
   for (let i = 0; i < fallen.count; i++) {
-    const { offset } = frame(cherryStart + random() * cherryRun)
-    petal.position.copy(offset(-6 + random() ** 3 * 4.5))
-    petal.position.y += 0.028
+    const s = cherryStart + random() * cherryRun
+    const x = -5.8 + random() ** 3 * 4.3
+    petal.position.copy(frame(s).offset(x))
+    petal.position.y += roadProfile(s, x) + 0.028
     const size = 0.024 + random() * 0.046
     petal.scale.set(size, size * 0.7, 1)
     petal.rotation.set(-Math.PI / 2, 0, random() * Math.PI)
