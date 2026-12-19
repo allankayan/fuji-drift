@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { frame, ground, inPaddy, nearby, river, shore, width } from '../src/map.ts'
+import { cherryRun, cherryStart, field, forest, Planting } from '../src/planting.ts'
+
+const trees = forest(new Planting())
+
+test('trees are rooted on land outside the driving surface, fields and water', () => {
+  for (const { x, y, z, h, species } of trees) {
+    const road = nearby(x, z)
+    assert.equal(y, ground(x, z, road))
+    assert.ok(road.d >= 9)
+    assert.ok(shore(x) - z >= 8)
+    assert.ok(Math.abs(x - river(z)) >= width(z) + 7)
+    assert.ok(!inPaddy(x, z))
+    if (road.d > 14) assert.equal(field(x, z), undefined)
+    if (species === 'maple' && y + 0.27 * h < road.y + 4) assert.ok(road.d >= 7 + 0.75 * h)
+  }
+})
+
+test('blossoms follow the lake shoulder all the way through Cherry Lane', () => {
+  const stations: number[] = []
+  for (const { x, z, species, angle } of trees) {
+    if (species !== 'cherry') continue
+    const { d, s } = nearby(x, z)
+    if (d > 17.1 || s < cherryStart - 1 || s > cherryStart + cherryRun) continue
+    const { p, right } = frame(s)
+    assert.ok((x - p.x) * right.x + (z - p.z) * right.z < -9)
+    assert.ok(Math.cos(angle) * right.x + Math.sin(angle) * right.z > 0)
+    stations.push(s - cherryStart)
+  }
+  stations.sort((a, b) => a - b)
+  assert.equal(stations.length, 12)
+  assert.ok(stations[0] < 1 && stations.at(-1)! > cherryRun - 12)
+  for (let i = 1; i < stations.length; i++) assert.ok(stations[i] - stations[i - 1] < 25)
+})
+
+test('footprints override planting and raised banks supply the root elevation', () => {
+  const plan = new Planting()
+  plan.reserve(425, 560, 12)
+  const p = frame(825).offset(11)
+  const y = ground(p.x, p.z) + 3
+  plan.banks.push({ x: p.x, y, z: p.z })
+  const layout = forest(plan)
+  assert.ok(trees.some(t => t.x === 425 && t.z === 560 && t.species === 'cherry'))
+  assert.ok(layout.every(t => Math.hypot(t.x - 425, t.z - 560) >= 12))
+  assert.ok(layout.some(t => t.x === p.x && t.z === p.z && t.y === y && t.species === 'cedar'))
+})

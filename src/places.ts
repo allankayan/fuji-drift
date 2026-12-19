@@ -20,6 +20,7 @@ export function places(scene: T.Scene, props: Props) {
     roof = pick(roofs),
     open = false
   ) {
+    props.planting.reserve(x, z, Math.hypot(w, d) / 2 + 2)
     const y = ground(x, z)
     function box(
       u: number,
@@ -100,6 +101,7 @@ export function places(scene: T.Scene, props: Props) {
   }
   lane(
     scene,
+    props,
     [
       [130, 614],
       [86, 596],
@@ -111,6 +113,7 @@ export function places(scene: T.Scene, props: Props) {
   )
   lane(
     scene,
+    props,
     [
       [262, 517],
       [308, 529],
@@ -122,6 +125,7 @@ export function places(scene: T.Scene, props: Props) {
   )
   lane(
     scene,
+    props,
     [
       [398, 749],
       [396, 792],
@@ -133,6 +137,7 @@ export function places(scene: T.Scene, props: Props) {
   )
   lane(
     scene,
+    props,
     [
       [443, 755],
       [426, 819],
@@ -143,6 +148,7 @@ export function places(scene: T.Scene, props: Props) {
   )
   lane(
     scene,
+    props,
     [
       [518, 763],
       [509, 823],
@@ -152,6 +158,7 @@ export function places(scene: T.Scene, props: Props) {
   )
   lane(
     scene,
+    props,
     [
       [330, 724],
       [355, 700],
@@ -164,6 +171,7 @@ export function places(scene: T.Scene, props: Props) {
   )
   lane(
     scene,
+    props,
     [
       [969, 231],
       [948, 306],
@@ -176,6 +184,7 @@ export function places(scene: T.Scene, props: Props) {
   )
   lane(
     scene,
+    props,
     [
       [989, 412],
       [884, 437],
@@ -187,6 +196,7 @@ export function places(scene: T.Scene, props: Props) {
   )
   lane(
     scene,
+    props,
     [
       [876, 157],
       [907, 135],
@@ -482,8 +492,8 @@ export function places(scene: T.Scene, props: Props) {
     [965, 154]
   ]) {
     for (const side of [-1, 1]) {
-      props.place('bark', x + 2, ground(x, z) + 1.4, z + 3.3 + side * 4.2, 0.54, 4, 0.54, 0xf2e5c4)
-      props.place('bark', x + 15, ground(x, z) + 1.4, z + 3.3 + side * 4.2, 0.54, 4, 0.54, 0xf2e5c4)
+      props.place('stake', x + 2, ground(x, z) + 1.4, z + 3.3 + side * 4.2, 0.54, 4, 0.54, 0xf2e5c4)
+      props.place('stake', x + 15, ground(x, z) + 1.4, z + 3.3 + side * 4.2, 0.54, 4, 0.54, 0xf2e5c4)
     }
   }
   for (const x of [909, 973]) {
@@ -517,6 +527,7 @@ export function places(scene: T.Scene, props: Props) {
     let prev: T.Vector3 | undefined
     for (let i = 0; i < run; i += 44) {
       const p = frame(start + i).offset(side * (side < 0 ? 17 : 11))
+      props.planting.reserve(p.x, p.z, 2.5)
       p.y = ground(p.x, p.z) + 10
       props.place('pole', p.x, p.y - 5, p.z, 0.38, 11, 0.38, 0x53463b)
       props.place('box', p.x, p.y, p.z, 0.26, 0.23, 3, wood)

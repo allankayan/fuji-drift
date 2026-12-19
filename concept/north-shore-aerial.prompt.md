@@ -1,6 +1,6 @@
 # North shore aerial view
 
-Generated with the built-in image generation tool using the north shore sketch for layout, followed by [lake](../references/06.png), [vegetation](../references/02.png) and [shop](../references/04.png) references.
+Generated with the built-in image generation tool using the [original north shore sketch](image.png) for layout, followed by [lake](../references/06.png), [vegetation](../references/02.png) and [shop](../references/04.png) references.
 
 ## Prompt
 

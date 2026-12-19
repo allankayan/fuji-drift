@@ -14,13 +14,14 @@ import {
   pavementEnd
 } from './map.ts'
 
-export function lane(scene: T.Scene, points: Point[], width: number, tint = 0xd5bc8e) {
+export function lane(scene: T.Scene, props: Props, points: Point[], width: number, tint = 0xd5bc8e) {
   const curve = new T.CatmullRomCurve3(points.map(([x, z]) => new V(x, 0, z)))
   const grid = new Grid(5),
     steps = Math.ceil(curve.getLength())
   for (let i = 0; i <= steps; i++) {
     const p = curve.getPointAt(i / steps),
       t = curve.getTangentAt(i / steps)
+    props.planting.reserve(p.x, p.z, width / 2 + 2)
     for (let k = -2; k <= 2; k++) {
       const x = p.x - (t.z * k * width) / 4,
         z = p.z + (t.x * k * width) / 4
@@ -151,14 +152,19 @@ export function roads(scene: T.Scene, props: Props) {
         const natural = ground(q.x, q.z)
         const y = T.MathUtils.lerp(p.y + rise - 0.55, natural - 0.36, t)
         cap.add(q.x, y, q.z, color(0x86aa37))
+        // Let the understorey spill over the lip beneath the cedar trunks.
+        if (t === 0 && x === 316 && rise > 1.5) {
+          props.place('branch', q.x, y + 0.32, q.z, 3.8, 2 + Math.cos(i * 0.72), 3.7, 0xa0c09b, i)
+          props.place('fern', q.x, y - 0.04, q.z, 3.1, 2.4, 3.4, 0xeaffb0, i * 0.73)
+          if (i % 9 < 3) props.place('hydrangea', q.x, y + 0.57, q.z, 3.6, 2.8, 3, 0xffd5ec, i)
+          if (i % 3 === 0) props.place('sunLeaves', q.x, y + 0.4, q.z, 4, 2, 4, 0xffffff, i)
+        }
         if (t === 0.25 && rise > 1.5) {
           props.place('meadow', q.x, y + 0.36, q.z, 3, 1.9, 3, 0xeaffbb, i)
           if (i % 3 === 0) props.place('fern', q.x, y + 0.52, q.z, 4, 2.9, 4, 0xffffff, i)
           if (i % 5 === 0) props.place('wildflowers', q.x, y + 0.5, q.z, 2, 2, 2, 0xffffff, i)
           if (i % 8 === 0 && (x !== 316 || i % 24 === 0)) {
-            const h = 16 + random() * 11
-            props.place('bark', q.x, y + h * 0.24, q.z, 1.36, h * 0.64, 1.36, 0xbfb79e)
-            props.place('cedar', q.x, y + h * 0.65, q.z, 13, h * 0.81, 13, 0xcadcca, i)
+            props.planting.banks.push({ x: q.x, y, z: q.z })
           }
         }
       }

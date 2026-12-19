@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { at, frame, length, lerp, meters, nearby, wrap } from './map.ts'
+import { finishCar } from './skyline.ts'
 import { type Car, wheelbase } from './driving.ts'
 
 const halfWheelbase = wheelbase / 2
@@ -161,7 +162,7 @@ function footprint() {
         float tire = length((p - vec2(.74, 1.3325)) * vec2(1.3, 1.));
         float body = shape(ground - .68 * shadowOffset, vec2(.66, 1.97));
         float cabin = shape(ground - 1.25 * shadowOffset + vec2(0., .3), vec2(.52, 1.));
-        float shadow = max(.35 * max(body, cabin), .85 * (1. - smoothstep(.15, .78, d)));
+        float shadow = max(.35 * max(body, cabin), .96 * (1. - smoothstep(.24, .79, d)));
         gl_FragColor = vec4(.016, .012, .021, shadow + .14 * (1. - smoothstep(.06, .33, tire)));
         #include <colorspace_fragment>
       }`
@@ -172,41 +173,17 @@ function footprint() {
   return mesh
 }
 
-// A sky gradient gives the metallic paint and glass a bright horizon to reflect.
-function reflections() {
-  const sky = document.createElement('canvas')
-  sky.width = 512
-  sky.height = 256
-  const ctx = sky.getContext('2d')!
-  const gradient = ctx.createLinearGradient(0, 0, 0, sky.height)
-  gradient.addColorStop(0, '#3881d9')
-  gradient.addColorStop(0.39, '#a1d6ff')
-  gradient.addColorStop(0.46, '#ffffff')
-  gradient.addColorStop(0.5, '#394b60')
-  gradient.addColorStop(1, '#65523c')
-  ctx.fillStyle = gradient
-  ctx.fillRect(0, 0, sky.width, sky.height)
-  const texture = new T.CanvasTexture(sky, T.EquirectangularReflectionMapping)
-  texture.colorSpace = T.SRGBColorSpace
-  return texture
-}
-
-export async function loadCar(sunDirection: T.Vector3) {
-  const url = new URL('../assets/r34/r34-blockout.glb', import.meta.url)
-  const { scene: car } = await new GLTFLoader().loadAsync(url.href)
+export async function loadCar(sunDirection: T.Vector3, clouds: T.Texture) {
+  const url = new URL('../assets/r34/r34.glb', import.meta.url)
+  const mask = new URL('../assets/r34/spray.webp', import.meta.url)
+  const [{ scene: car }, spray] = await Promise.all([
+    new GLTFLoader().loadAsync(url.href),
+    new T.TextureLoader().loadAsync(mask.href)
+  ])
+  spray.wrapS = T.RepeatWrapping
+  spray.anisotropy = 4
   car.scale.setScalar(1 / meters)
-  const sky = reflections()
-  const stops = new Map<T.MeshStandardMaterial, number>()
-  car.traverse((o) => {
-    if (!(o instanceof T.Mesh)) return
-    o.receiveShadow = true
-    if (o.material instanceof T.MeshStandardMaterial) {
-      if (o.material.name === 'Stop • lens' || o.material.name === 'Stop • ring')
-        stops.set(o.material, o.material.emissiveIntensity)
-      o.material.envMap = sky
-      o.material.envMapIntensity = o.material.name === 'Smoked glass' ? 0.5 : 1.35
-    }
-  })
+  const brakeLights = finishCar(car, clouds, spray)
   const shadow = footprint()
   car.add(shadow)
   const localSun = new T.Vector3()
@@ -228,8 +205,7 @@ export async function loadCar(sunDirection: T.Vector3) {
       })
       chassis.position.y = driving?.heave ?? 0
       chassis.rotation.set(driving?.pitch ?? 0, 0, driving?.roll ?? 0)
-      for (const [light, intensity] of stops)
-        light.emissiveIntensity = driving?.braking ? intensity * 5 : intensity
+      brakeLights(!!driving?.braking)
       for (const upright of uprights) upright.rotation.y = steer
     }
   }

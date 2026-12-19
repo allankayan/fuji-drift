@@ -1,6 +1,20 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { flowers, foliage, bark, boulder, glass, tile, timber, tin } from './materials.ts'
+import {
+  flowers,
+  foliage,
+  canopy,
+  sugi,
+  bark,
+  forestBark,
+  branchArt,
+  boulder,
+  glass,
+  tile,
+  timber,
+  tin
+} from './materials.ts'
+import { Planting } from './planting.ts'
 
 export const V = T.Vector3
 export const random = () => T.MathUtils.seededRandom()
@@ -42,11 +56,21 @@ export class Grid {
 
 // Intersect the painted sprays at different inclinations so their crowns
 // hold up from above as well as from either side of the road.
-function sprays(x: number, y: number, w: number, h: number, crown = false) {
+function panelAt(x: number, y: number, w: number, h: number, size = 640, height = size) {
   const panel = new T.PlaneGeometry()
   const uv = panel.attributes.uv
   for (let i = 0; i < uv.count; i++)
-    uv.setXY(i, (x + uv.getX(i) * w) / 640, 1 - (y + (1 - uv.getY(i)) * h) / 640)
+    uv.setXY(i, (x + uv.getX(i) * w) / size, 1 - (y + (1 - uv.getY(i)) * h) / height)
+  return panel
+}
+
+// Pivot at the painted stem so the branch can be aimed out from a real fork.
+function spray(x: number, y: number, stemX: number, stemY: number) {
+  return panelAt(x, y, 880, 430, 1774, 887).translate(0.5 - stemX, stemY - 0.5, 0)
+}
+
+function sprays(x: number, y: number, w: number, h: number, crown = false, width = 640, height = width) {
+  const panel = panelAt(x, y, w, h, width, height)
   const lean = crown ? 0.31 : 0.045
   const planes = [
     panel.clone().rotateX(lean),
@@ -59,11 +83,63 @@ function sprays(x: number, y: number, w: number, h: number, crown = false) {
   return mergeGeometries(planes)
 }
 
+// Two silhouettes share a slender leader. Break up the outline below it
+// with off-centre boughs and fill the gap visible from the aerial camera.
+function cedarCrown() {
+  const narrow = panelAt(59, 2, 529, 626, 1254)
+  const broad = panelAt(634, 2, 619, 626, 1254)
+  const fan = panelAt(6, 656, 614, 534, 1254)
+  return mergeGeometries([
+    narrow.rotateX(0.07),
+    broad.clone().scale(0.93, 0.92, 1).rotateX(-0.09).rotateY(1.57).translate(0, 0.02, 0),
+    fan.clone().scale(0.56, 0.43, 1).rotateZ(-0.37).translate(0.18, -0.22, 0).rotateY(0.79),
+    fan.scale(0.6, 0.42, 1).rotateZ(-0.28).translate(0.2, -0.29, 0).rotateY(-2.2),
+    broad.scale(0.85, 0.81, 1).rotateX(-1.36).translate(0, -0.12, 0)
+  ])
+}
+
+// The cherry stops at the fork. Straight trunks taper into the foliage
+// above the fork, so gaps in the canopy never expose a flat cut end.
+function trunk(cherry: boolean) {
+  const heights = cherry ? [1, 0.71, 0.42, 0.1, 0, -0.19] : [1.18, 0.86, 0.42, 0.1, 0, -0.19]
+  const radii = cherry ? [0.41, 0.35, 0.4, 0.49, 0.72, 0.77] : [0.015, 0.29, 0.4, 0.49, 0.72, 0.77]
+  const g = new T.CylinderGeometry(1, 1, 1, 16, heights.length - 1, true)
+  const { position, uv } = g.attributes
+  for (let i = 0; i < position.count; i++) {
+    const row = Math.floor(i / 17)
+    const y = heights[row]
+    const theta = uv.getX(i) * Math.PI * 2
+    const r = radii[row] * (1 + (row >= 4 ? 0.35 : 0.085) * Math.sin(theta * 5 + 0.4 * y))
+    const lean = cherry ? [1.14, 0.68, 0.43, 0.09, 0, 0][row] : 0
+    position.setXYZ(
+      i,
+      position.getX(i) * r + lean,
+      y,
+      position.getZ(i) * r + (cherry ? 0.1 * Math.sin(y * 6.28) : 0)
+    )
+    uv.setXY(i, uv.getX(i), y * (cherry ? 1.1 : 4.5))
+  }
+  g.computeVertexNormals()
+  return g
+}
+
+function limb() {
+  const g = new T.CylinderGeometry(0.19, 0.52, 1, 7, 4)
+  const { position } = g.attributes
+  for (let i = 0; i < position.count; i++) {
+    const y = position.getY(i)
+    position.setX(i, position.getX(i) + 0.42 * Math.cos(Math.PI * y))
+    position.setZ(i, position.getZ(i) + 0.19 * Math.sin(2 * Math.PI * y))
+  }
+  g.computeVertexNormals()
+  return g
+}
+
 export const windTime = { value: 0 }
 const leaves = new T.MeshLambertMaterial({ map: foliage, alphaTest: 0.39, side: T.DoubleSide })
 // Shading is painted into the foliage. Light both sides like a canopy to
 // avoid the dark cross visible where two vertical planes meet.
-leaves.onBeforeCompile = (shader) => {
+leaves.onBeforeCompile = shader => {
   shader.uniforms.windTime = windTime
   shader.vertexShader =
     'uniform float windTime;\n' +
@@ -88,22 +164,80 @@ const beds = leaves.clone()
 beds.map = flowers
 beds.onBeforeCompile = leaves.onBeforeCompile
 
+const crowns = leaves.clone()
+crowns.map = canopy
+crowns.onBeforeCompile = leaves.onBeforeCompile
+
+const cedarLeaves = leaves.clone()
+cedarLeaves.map = cedarLeaves.emissiveMap = sugi
+cedarLeaves.emissive.setRGB(0.33, 0.32, 0.29)
+cedarLeaves.alphaTest = 0.64
+cedarLeaves.onBeforeCompile = leaves.onBeforeCompile
+
+const tips = leaves.clone()
+tips.map = tips.emissiveMap = branchArt
+tips.emissive.setRGB(0.68, 0.58, 0.52)
+tips.alphaTest = 0.81
+tips.onBeforeCompile = leaves.onBeforeCompile
+const blooms = tips.clone()
+blooms.emissive.setRGB(0.42, 0.17, 0.22)
+blooms.onBeforeCompile = leaves.onBeforeCompile
+
+// A dense crown represents hundreds of leaves. Break up its shadow using
+// the gaps in the smaller painted twigs, fixed to the bough's own UVs.
+const canopyDepth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking })
+canopyDepth.onBeforeCompile = shader => {
+  shader.uniforms.branchArt = { value: branchArt }
+  shader.fragmentShader =
+    'uniform sampler2D branchArt;\n' +
+    shader.fragmentShader.replace(
+      '#include <alphatest_fragment>',
+      `#include <alphatest_fragment>
+     // Keep the leaf pattern at the same scale on rectangular crown sheets.
+     vec2 atlas = vec2(textureSize(map, 0));
+     vec2 leaf = fract(vMapUv * vec2(5.3, 7.8 * atlas.y / atlas.x));
+     if(texture2D(branchArt, vec2(.01,.52) + leaf * vec2(.48,.47)).a < .85) discard;`
+    )
+}
+
+// Thin pink petals transmit warm light even underneath the crown.
+function petals(map: T.Texture) {
+  const m = leaves.clone()
+  m.map = m.emissiveMap = map
+  m.emissive.setRGB(0.52, 0.26, 0.21)
+  m.onBeforeCompile = leaves.onBeforeCompile
+  return m
+}
+
 const box = new T.BoxGeometry()
 const shapes = {
+  sunLeaves: spray(0, 0, 0.14, 0.88),
+  shadeLeaves: spray(890, 0, 0.09, 0.9),
+  sakuraTip: spray(0, 449, 0.37, 0.88),
+  sakuraFan: spray(890, 449, 0.21, 0.835),
   sunflower: sprays(0, 1, 306, 316),
   hydrangea: sprays(312, 39, 327, 270),
   fern: sprays(1, 330, 316, 308),
   wildflowers: sprays(322, 321, 316, 317),
   branch: sprays(1, 10, 314, 278, true),
-  blossom: sprays(321, 6, 317, 280, true),
-  cedar: sprays(15, 292, 274, 294),
+  flowers: sprays(321, 6, 317, 280, true),
+  blossom: sprays(630, 13, 623, 565, true, 1254, 627),
+  maple: sprays(1, 21, 619, 548, true, 1254, 627),
+  // Align the woody bases of the two painted boughs to the trunk.
+  cedarBough: panelAt(6, 656, 614, 534, 1254).translate(0.42, 0.48, 0),
+  cedarTip: panelAt(631, 656, 622, 534, 1254).translate(0.45, 0.46, 0),
+  cedar: cedarCrown(),
+  trunk: trunk(false),
+  distantTrunk: new T.CylinderGeometry(0.035, 0.57, 1.36, 6, 1, true).translate(0, 0.5, 0),
+  fork: trunk(true),
+  limb: limb(),
   meadow: sprays(320, 318, 318, 287),
   box,
   timber: box,
   tile: box,
   glass: box,
   tin: box,
-  bark: new T.CylinderGeometry(0.32, 0.6, 1, 9),
+  stake: new T.CylinderGeometry(0.32, 0.6, 1, 9),
   boulder: new T.DodecahedronGeometry(0.5),
   pole: new T.CylinderGeometry(0.5, 0.5, 1, 8),
   tuft: new T.IcosahedronGeometry(0.5)
@@ -116,21 +250,35 @@ const finishes: Partial<Record<Shape, T.Material>> = {
   glass,
   tile,
   tin,
-  bark,
+  stake: timber,
+  sunLeaves: tips,
+  shadeLeaves: tips,
+  sakuraTip: blooms,
+  sakuraFan: blooms,
+  trunk: forestBark,
+  distantTrunk: bark,
+  fork: forestBark,
+  limb: bark,
   boulder,
   sunflower: beds,
   hydrangea: beds,
   fern: beds,
   wildflowers: beds,
   branch: leaves,
-  blossom: leaves,
-  cedar: leaves,
+  blossom: petals(canopy),
+  flowers: petals(foliage),
+  cedar: cedarLeaves,
+  cedarBough: cedarLeaves,
+  cedarTip: cedarLeaves,
+  maple: crowns,
   meadow: leaves
 }
 const up = new V(0, 1, 0)
 
 // Batch repeated props by region so a road camera can cull whole groves.
 export class Props {
+  readonly planting = new Planting()
+  readonly details = new T.Group()
   private batches = new Map<string, Batch>()
   private object = new T.Object3D()
   place(
@@ -172,6 +320,7 @@ export class Props {
     )
   }
   flush(parent: T.Object3D) {
+    parent.add(this.details)
     for (const { shape, matrices, colors } of this.batches.values()) {
       const mesh = new T.InstancedMesh(shapes[shape], finishes[shape] ?? material, matrices.length)
       matrices.forEach((m, i) => {
@@ -179,6 +328,8 @@ export class Props {
         mesh.setColorAt(i, colors[i])
       })
       mesh.castShadow = shape !== 'meadow' && finishes[shape] !== beds
+      if (finishes[shape] === crowns || shape === 'cedar' || shape === 'blossom' || shape === 'flowers')
+        mesh.customDepthMaterial = canopyDepth
       mesh.receiveShadow = true
       parent.add(mesh)
     }

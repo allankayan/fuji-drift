@@ -1,162 +1,222 @@
 import * as T from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { cherryWood } from './materials.ts'
 import { Props, V, color, pick, random } from './geometry.ts'
-import { field } from './land.ts'
+import { cherryRun, cherryStart, field, forest, type Tree } from './planting.ts'
 import { frame, ground, inPaddy, length, nearby, river, shore, width } from './map.ts'
 
-const cherryStart = nearby(975, 715).s
+const up = new V(0, 1, 0)
+function spray(
+  props: Props,
+  shape: 'sunLeaves' | 'shadeLeaves' | 'sakuraTip' | 'sakuraFan' | 'cedarBough' | 'cedarTip',
+  base: T.Vector3,
+  angle: number,
+  size: number,
+  tilt: number,
+  droop = 0
+) {
+  // Clip the reach of low sprays on the downhill side of the road.
+  const road = nearby(base.x, base.z)
+  if (base.y - 0.48 * size < road.y + 3.8) size = Math.min(size, road.d - 6.85)
+  if (size < 0.75) return
+  const rotation = new T.Quaternion().setFromEuler(
+    new T.Euler(tilt, -angle, 0.11 * Math.sin(angle * 5) - droop, 'YXZ')
+  )
+  // The cedar boughs occupy nearly square panels. Preserve their fuller
+  // profile alongside the long, low maple and blossom sprays.
+  const aspect = shape === 'cedarBough' || shape === 'cedarTip' ? 0.81 : 0.49
+  props.place(shape, base.x, base.y, base.z, size, size * aspect, size, 0xffffff, rotation)
+}
+
+function limb(props: Props, a: T.Vector3, b: T.Vector3, diameter: number, tint: number) {
+  const axis = b.clone().sub(a)
+  const mid = a.clone().lerp(b, 0.5)
+  props.place(
+    'limb',
+    mid.x,
+    mid.y,
+    mid.z,
+    diameter,
+    axis.length() + diameter * 0.26,
+    diameter,
+    tint,
+    new T.Quaternion().setFromUnitVectors(up, axis.normalize())
+  )
+}
+
+// Continuous tapered wood from the fork to each flowering tip.
+function cherryLimb(path: T.Vector3[], radius: number) {
+  const curve = new T.CatmullRomCurve3(path)
+  const segments = 4 * (path.length - 1)
+  const tube = new T.TubeGeometry(curve, segments, 1, 7)
+  const { position, normal, uv } = tube.attributes
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments
+    const p = curve.getPointAt(t)
+    const r = radius * (0.045 + 0.955 * (1 - t) ** 1.25)
+    for (let j = 0; j <= 7; j++) {
+      const k = i * 8 + j
+      position.setXYZ(k, p.x + r * normal.getX(k), p.y + r * normal.getY(k), p.z + r * normal.getZ(k))
+      uv.setXY(k, j / 7, t * 2)
+    }
+  }
+  return tube
+}
+
+// Split each main limb again out towards the tips. Keep the centre high
+// and break up the denser flower masses with finer sprays on the fringe.
+function sakura(props: Props, tree: Tree, stem: T.Vector3, diameter: number) {
+  const { angle, h, y } = tree
+  const tint = color(0xfff3fd, 0.98 + random() * 0.18)
+  const wood: T.BufferGeometry[] = []
+  for (let j = 0; j < 5; j++) {
+    const a = angle + j * 2.4 + (random() - 0.5) * 0.42
+    const dir = new V(Math.cos(a), 0, Math.sin(a))
+    const across = new V(-dir.z, 0, dir.x)
+    const base = stem.clone().addScaledVector(dir, diameter * 0.07)
+    base.y -= diameter * 0.24
+    const joint = base.clone().addScaledVector(dir, h * (0.08 + random() * 0.105))
+    joint.y += h * (0.075 + 0.08 * random())
+    const elbow = joint.clone().addScaledVector(dir, h * (0.12 + 0.085 * random()))
+    elbow.addScaledVector(across, h * (0.16 * random() - 0.08))
+    elbow.y += h * (0.1 * random() - 0.018)
+    const radius = diameter * (0.16 + random() * 0.1)
+    for (let k = 0; k < 3; k++) {
+      spray(props, 'sakuraFan', joint, a + k * 1.24 - 0.7, h * (0.3 + 0.055 * k), k === 1 ? -0.78 : 0.36)
+      spray(props, 'sakuraTip', joint, a + k * 1.8, h * 0.264, 0.86 * Math.sin(a + k), 0.44)
+    }
+    spray(props, 'sakuraTip', stem, a, h * 0.224, 0.25)
+    spray(props, 'sakuraFan', joint, a + 0.34, h * 0.29, 0.83, 0.47)
+    spray(props, 'sakuraTip', elbow, a + 1.26, h * 0.245, 0.1, 0.51)
+    spray(props, 'sakuraTip', elbow, a - 1.26, h * 0.2, -0.26, 0.38)
+    for (const side of [-1, 1]) {
+      const tip = elbow.clone().addScaledVector(dir, h * (0.08 + 0.15 * random()))
+      tip.addScaledVector(across, side * h * (0.06 + random() * 0.135))
+      tip.y += h * (0.12 + 0.1 * random())
+      const w = h * (0.24 + random() * 0.145)
+      tip.y = Math.max(tip.y, y + 4.4 + w * 0.51)
+      const kink = elbow
+        .clone()
+        .lerp(tip, 0.48)
+        .addScaledVector(dir, h * 0.04)
+        .addScaledVector(across, side * h * 0.024)
+      wood.push(
+        side < 0
+          ? cherryLimb([base, joint, elbow, kink, tip], radius)
+          : cherryLimb([elbow, kink, tip], radius * 0.44)
+      )
+      spray(props, 'sakuraFan', elbow, a + side * 0.8, h * 0.28, side * 0.95)
+      spray(props, 'sakuraFan', kink, a + side * 1.52, h * 0.255, side * 0.51, 0.64)
+      spray(props, 'sakuraTip', kink, a + side * 0.15, h * 0.215, -side * 0.62)
+      const rotation = new T.Quaternion().setFromEuler(
+        new T.Euler(0.6 * random() - 0.3, a, 0.65 * random() - 0.32, 'YXZ')
+      )
+      props.place('blossom', tip.x, tip.y, tip.z, w, w * 0.68, w, tint, rotation)
+      const fringe = elbow.clone().lerp(tip, 0.34)
+      spray(props, 'sakuraFan', fringe, a + side * 0.53, h * 0.36, -0.54 * side)
+      spray(props, 'sakuraTip', fringe, a - side * 0.35, h * 0.18, 0.62 * side)
+      spray(props, 'sakuraFan', tip, a + side * 0.34, h * 0.27, 0.33 * side)
+    }
+    const crown = joint.clone().addScaledVector(dir, h * 0.09)
+    crown.y = y + h * (0.69 + random() * 0.16)
+    const midway = joint
+      .clone()
+      .lerp(crown, 0.45)
+      .addScaledVector(across, 0.055 * h)
+    wood.push(cherryLimb([joint, midway, crown], radius * 0.54))
+    spray(props, 'sakuraFan', midway, a - 1.6, h * 0.36, 0.48)
+    props.place('flowers', crown.x, crown.y, crown.z, 0.51 * h, 0.35 * h, 0.51 * h, tint, a)
+  }
+  const mesh = new T.Mesh(mergeGeometries(wood), cherryWood)
+  mesh.castShadow = mesh.receiveShadow = true
+  props.details.add(mesh)
+}
+
+function grow(props: Props, tree: Tree) {
+  const { x, y, z, h, species, angle, detail } = tree
+  const cedar = species === 'cedar',
+    cherry = species === 'cherry'
+  const diameter = h * (cedar ? (detail ? 0.064 : 0.054) : cherry ? 0.095 + 0.02 * random() : 0.068)
+  const fork = h * (cedar ? 0.72 : cherry ? 0.275 + random() * 0.055 : 0.46)
+  const bark = cherry ? 0xc4c0db : 0xc3cbdf
+  props.place(
+    cherry ? 'fork' : detail ? 'trunk' : 'distantTrunk',
+    x,
+    y,
+    z,
+    diameter,
+    fork,
+    diameter,
+    bark,
+    -angle
+  )
+  const stem = new V(x, y + fork, z)
+  // Ferns and small maples beneath the canopy, leaving openings to the lake.
+  if (detail && (cedar || cherry)) {
+    const height = cherry ? 0.8 : 1.8
+    for (let i = 0; i < 5; i++) {
+      const a = angle + i * 2.4
+      const u = x + diameter * Math.cos(a),
+        v = z + diameter * Math.sin(a)
+      if (nearby(u, v).d < 8.4) continue
+      const base = ground(u, v)
+      if (Math.abs(y - base) > 1.5) continue
+      props.place('fern', u, base + 0.24, v, 2.8, height * 1.25, 2.6, 0xc0e899, a)
+      if (i % 2 === 0) props.place('wildflowers', u, base + 0.33, v, 2.4, height, 2.6, 0xfffce0, a)
+      if (!cherry) spray(props, 'sunLeaves', new V(u, base + 0.14, v), a, 3.5, 0.3)
+    }
+  }
+  if (cherry) {
+    stem.addScaledVector(new V(Math.cos(angle), 0, Math.sin(angle)), diameter * 1.14)
+    return sakura(props, tree, stem, diameter)
+  }
+  if (detail && !cedar) {
+    // The lower limbs extend beyond the crown over the field margins.
+    for (let i = 0; i < 3; i++) {
+      const a = angle + i * 2.4
+      const base = new V(x, y + h * 0.32, z)
+      spray(props, 'shadeLeaves', base, a, h * 0.43, 0.56)
+      spray(props, 'sunLeaves', base, a + 0.17, h * 0.48, -0.77)
+    }
+  }
+  const tint = color(pick([0xbbecdb, 0x98c9bc, 0xf3ffd9, 0xc6f4ff]), 0.88 + random() * 0.42)
+  if (cedar) {
+    const w = h * (0.37 + random() * 0.16)
+    const crownHeight = h * (0.53 + 0.055 * Math.sin(angle))
+    props.place('cedar', x, y + h - crownHeight / 2, z, w, crownHeight, w, tint, angle)
+    if (!detail) return
+    // The cedar boughs include the whole branch, from bark to sunlit tips.
+    // Keep an open stretch of trunk between the undergrowth and the crown.
+    for (let j = 0; j < 4; j++) {
+      const a = angle + j * 2.4
+      const base = new V(x, y + h * (0.245 + 0.072 * j + 0.06 * random()), z)
+      const reach = w * (0.48 + 0.22 * random())
+      spray(props, 'cedarBough', base, a, reach, 0.35 + 0.21 * Math.sin(a), 0.29)
+      spray(props, 'cedarTip', base, a + 0.6, reach * 0.94, -0.68, 0.38)
+      base.y += h * 0.04
+      spray(props, 'cedarTip', base, a + 2.99, reach * 0.81, -0.35, 0.24)
+    }
+    return
+  }
+  const count = detail ? 5 : 3
+  for (let j = 0; j < count; j++) {
+    const a = angle + j * 2.4
+    const top = j === count - 1
+    const reach = top ? 0 : h * (0.21 + random() * 0.12)
+    const tip = new V(
+      stem.x + reach * Math.cos(a),
+      y + h * (top ? 0.84 : 0.57 + random() * 0.2),
+      stem.z + reach * Math.sin(a)
+    )
+    if (detail) limb(props, stem, tip, diameter * 0.54, bark)
+    const w = h * (0.57 + random() * 0.21)
+    props.place('maple', tip.x, tip.y, tip.z, w, w * 0.73, w, tint, a)
+    if (detail) spray(props, 'sunLeaves', tip, a, w * 0.73, -0.45)
+  }
+}
 
 export function plant(props: Props) {
-  function tree(x: number, z: number, h: number, cherry = false) {
-    if (nearby(x, z).d < 9 || inPaddy(x, z)) return
-    const y = ground(x, z)
-    const angle = random() * Math.PI
-    const broad = cherry || random() < 0.32
-    const tint = color(
-      cherry ? 0xfffaff : pick([0xbbecdb, 0x98c9bc, 0xf3ffd9, 0xc6f4ff]),
-      0.84 + random() * 0.45
-    )
-    if (!broad) {
-      // Keep the understory open below the cedar boughs.
-      const w = h * (0.38 + random() * 0.19)
-      props.place('bark', x, y + h * 0.26, z, h * 0.047, h * 0.69, h * 0.047, 0x988474)
-      props.place('cedar', x, y + h * 0.68, z, w, h * 0.82, w, tint, angle)
-      return
-    }
-    props.place('bark', x, y + h * 0.22, z, h * 0.078, h * 0.65, h * 0.078, 0x997d6b)
-    const size = h * (cherry ? 0.9 : 0.77)
-    const count = cherry ? 6 : 3
-    for (let j = 0; j < count; j++) {
-      const a = angle + j * 2.4
-      const top = j === count - 1
-      const r = top ? 0 : size * (cherry ? 0.44 : 0.29)
-      const u = x + r * Math.cos(a),
-        v = z + r * Math.sin(a)
-      const height = y + h * (top ? 0.84 : 0.55 + random() * 0.16)
-      const w = size * (0.83 + random() * 0.23)
-      if (cherry && !top) {
-        props.beam(new V(x, y + h * 0.32, z), new V(u, height, v), h * 0.032, 0x483133, true)
-      }
-      props.place(cherry ? 'blossom' : 'branch', u, height, v, w, w * 0.73, w, tint, a)
-    }
-  }
-  for (let i = 0; i < 29000; i++) {
-    const x = random() * 1920 - 235,
-      z = random() * 1150 - 230
-    if (shore(x) - z < 19 || Math.abs(x - river(z)) < width(z) + 8) continue
-    if (x > 75 && x < 754 && z > 557 + 39 * Math.cos(x * 0.033) && (x < 540 || z > 639)) continue
-    if (z > 557 && Math.abs(x - river(z)) < 35) continue
-    if (x >= 754 && z > 225 + 50 * Math.cos(x * 0.023) && x < 1360 + 40 * Math.sin(z * 0.023)) continue
-    if (z > 490 && z < 569 && x > 257 && x < 475 && Math.abs(z - 539) < 20) continue
-    if (x > 414 && x < 535 && z > 120 && z < 277) continue
-    if (x > 831 && x < 1057 && z > 74 && z < 183) continue
-    const { d } = nearby(x, z)
-    if (d < 14 || (d < 22 && random() < 0.72)) continue
-    if (x > 338 && x < 398 && z > 275 && z < 327) continue
-    tree(x, z, (16 + random() * 19 + 3 * Math.sin(x * 0.1)) * (d < 23 ? 0.8 : 1))
-  }
-  for (let i = 0; i < 1900; i++) {
-    const x = random() * 1450,
-      z = random() * 820
-    if (shore(x) - z < 12 || nearby(x, z).d < 12) continue
-    if (
-      Math.abs(Math.abs(x - river(z)) - width(z) - 16) < 11 ||
-      (x > 741 && z > 270 && !field(x, z) && random() < 0.36)
-    )
-      tree(x, z, 7 + random() * 9)
-  }
-  for (const [x, z] of [
-    [289, 601],
-    [410, 781],
-    [587, 719],
-    [535, 627],
-    [399, 602],
-    [781, 764],
-    [790, 813],
-    [849, 802],
-    [742, 831],
-    [904, 783],
-    [307, 600],
-    [320, 874],
-    [1092, 767],
-    [1248, 736],
-    [375, 758],
-    [308, 690],
-    [443, 737],
-    [533, 792],
-    [293, 731],
-    [563, 780],
-    [417, 559],
-    [315, 846],
-    [491, 875],
-    [151, 734],
-    [550, 847],
-    [489, 520],
-    [439, 564],
-    [219, 586],
-    [317, 891],
-    [198, 746],
-    [548, 787],
-    [572, 874],
-    [553, 684],
-    [1251, 732],
-    [1291, 742],
-    [380, 178],
-    [421, 162]
-  ])
-    tree(x, z, 16 + random() * 6, true)
-  for (const [x, z] of [
-    [142, 733],
-    [205, 764],
-    [234, 828],
-    [271, 819],
-    [290, 745],
-    [225, 674],
-    [313, 618],
-    [409, 600],
-    [365, 640],
-    [527, 641],
-    [460, 628],
-    [559, 671],
-    [461, 684],
-    [492, 790],
-    [381, 810],
-    [535, 892],
-    [304, 841],
-    [405, 808],
-    [510, 853],
-    [373, 868],
-    [762, 752],
-    [715, 820],
-    [878, 829],
-    [1092, 807],
-    [1161, 780],
-    [1179, 754],
-    [1068, 675],
-    [987, 567],
-    [965, 496],
-    [981, 390],
-    [455, 510],
-    [371, 521],
-    [392, 556],
-    [330, 547],
-    [315, 516],
-    [350, 554],
-    [408, 516],
-    [431, 565]
-  ]) {
-    for (let i = 0; i < 4; i++) tree(x + random() * 11 - 5, z + random() * 10 - 5, 8 + random() * 8)
-  }
-  for (let i = 0; i < 16; i++) {
-    const p = frame(cherryStart + i * 15).offset(-12 - random() * 9)
-    tree(p.x, p.z, 13 + random() * 7, true)
-  }
-  for (const [x, z] of [
-    [1283, 500],
-    [1266, 510],
-    [1312, 488],
-    [1290, 518]
-  ])
-    tree(x, z, 9, true)
+  for (const tree of forest(props.planting)) grow(props, tree)
   // Seed the sunny side of the S-bend right up to the shoulder.
   const farm = nearby(1212, 491).s
   for (let i = -12; i < 114; i += 1.3) {
@@ -266,20 +326,37 @@ export function plant(props: Props) {
   }
 }
 
-// One batch of small, tumbling petals along the lakeside cherry row.
+// Petals collect along the edge of the gravel, thinning towards the wheel tracks.
+// Keep them separate from the falling petals so only moving instances need updates.
 export function petals(scene: T.Scene) {
+  const outline = new T.Shape()
+  outline.moveTo(-1, 0)
+  outline.bezierCurveTo(0.1, 1.45, 1.4, 0.76, 0.78, 0)
+  outline.bezierCurveTo(1.4, -0.76, 0.1, -1.45, -1, 0)
   const mesh = new T.InstancedMesh(
-    new T.CircleGeometry(1, 5),
+    new T.ShapeGeometry(outline, 5),
     new T.MeshBasicMaterial({ color: 0xffd9e3, side: T.DoubleSide }),
     460
   )
-  const center = frame(cherryStart + 115).p
+  const center = frame(cherryStart + cherryRun / 2).p
   const drops = Array.from({ length: mesh.count }, () => {
-    const p = frame(cherryStart + random() * 230).offset(-4 - random() * 13)
+    const p = frame(cherryStart + random() * cherryRun).offset(-4 - random() * 13)
     return { p, phase: random() * 10, rate: 0.54 + random() * 0.59 }
   })
   const petal = new T.Object3D()
-  petal.scale.set(0.068, 0.042, 1)
+  const fallen = new T.InstancedMesh(mesh.geometry, mesh.material, 4200)
+  for (let i = 0; i < fallen.count; i++) {
+    const { offset } = frame(cherryStart + random() * cherryRun)
+    petal.position.copy(offset(-6 + random() ** 3 * 4.5))
+    petal.position.y += 0.028
+    const size = 0.024 + random() * 0.046
+    petal.scale.set(size, size * 0.7, 1)
+    petal.rotation.set(-Math.PI / 2, 0, random() * Math.PI)
+    petal.updateMatrix()
+    fallen.setMatrixAt(i, petal.matrix)
+    fallen.setColorAt(i, color(pick([0xffadd3, 0xffe6f4, 0xffffff])))
+  }
+  scene.add(fallen)
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
   mesh.boundingSphere = new T.Sphere(center, 150)
   scene.add(mesh)
@@ -290,6 +367,9 @@ export function petals(scene: T.Scene) {
       const fall = (phase + time * rate) % 10
       const t = time * 2.7 + phase
       petal.position.set(p.x + Math.sin(t), p.y + 9.4 - fall, p.z - fall * 0.86 + 0.48 * Math.cos(t))
+      // Avoid covering the driver's view when a petal drifts past the lens.
+      const size = 0.039 * T.MathUtils.smoothstep(petal.position.distanceTo(eye), 0.4, 3.5)
+      petal.scale.set(size, size * 0.77, 1)
       petal.rotation.set(t, t * rate, phase)
       petal.updateMatrix()
       mesh.setMatrixAt(i, petal.matrix)

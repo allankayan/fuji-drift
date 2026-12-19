@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { artworkReady } from './materials.ts'
+import { artworkReady, clouds } from './materials.ts'
 import { Props, V, windTime } from './geometry.ts'
 import { landscape, horizon } from './land.ts'
 import { at, ground, length, meters, nearby, surface, views, wrap } from './map.ts'
@@ -33,6 +33,7 @@ const sunDirection = new V(924, 1160, 884)
 const sun = new T.DirectionalLight(0xfff1d0, 3.04)
 sun.castShadow = true
 sun.shadow.mapSize.set(4096, 4096)
+sun.shadow.radius = 0.58
 sun.shadow.bias = -0.00015
 sun.shadow.normalBias = 0.14
 scene.add(sun, sun.target, new T.HemisphereLight(0xc0e0ff, 0xe7d2c8, 1.52))
@@ -46,7 +47,7 @@ places(scene, props)
 plant(props)
 const flutter = petals(scene)
 props.flush(scene)
-const [vehicle] = await Promise.all([loadCar(sunDirection), artworkReady]).catch((error) => {
+const [vehicle] = await Promise.all([loadCar(sunDirection, clouds), artworkReady]).catch((error) => {
   loading.textContent = 'Could not load the scene. Reload to try again.'
   throw error
 })
@@ -97,7 +98,7 @@ let shadowSize = 0
 function lights() {
   const big = mode === 'map' && controls.getDistance() > 660
   const p = mode === 'map' ? controls.target : camera.position
-  const span = big ? 1010 : 225
+  const span = big ? 1010 : 155
   if (span === shadowSize && sun.target.position.distanceTo(p) < span * 0.32) return
   shadowSize = span
   sun.target.position.copy(p)

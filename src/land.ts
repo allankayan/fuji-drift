@@ -2,26 +2,7 @@ import * as T from 'three'
 import { clouds, panorama, terrain, masonry } from './materials.ts'
 import { Grid, Props, color, pick, random } from './geometry.ts'
 import { paddies, ground, nearby, river, shore, smooth, water, width } from './map.ts'
-
-export function field(x: number, z: number) {
-  const u = x + 0.35 * z + 13 * Math.sin(0.024 * z),
-    v = z - 0.31 * x + 12 * Math.sin(0.026 * x)
-  const i = Math.floor(u / 95),
-    j = Math.floor(v / 66)
-  const crop = (i * 13 + j * 23 + 100) % 7
-  if (
-    x > 736 + 22 * Math.sin(z * 0.03) &&
-    x < 1370 + 35 * Math.cos(z * 0.047) &&
-    z > 260 + 40 * Math.cos(x * 0.023) &&
-    z < 736 + 23 * Math.sin(0.04 * x) &&
-    u - i * 95 > 6 &&
-    v - j * 66 > 6
-  ) {
-    if ((x > 984 && x < 1125 && z < 356) || (x > 965 && x < 1060 && z > 542 && z < 625) || crop === 0)
-      return 0xffc526
-    return [0, 0x68b79c, 0x9fc63c, 0x80ae2e, 0x629838, 0xb8ce41, 0x81b750][crop]
-  }
-}
+import { field, woodland } from './planting.ts'
 
 function landShade(x: number, z: number, h: number, d: number) {
   const bank = Math.abs(x - river(z)) - width(z),
@@ -47,11 +28,7 @@ function landShade(x: number, z: number, h: number, d: number) {
     const row = Math.sin((x + 0.35 * z + 13 * Math.sin(0.024 * z)) * 0.89)
     return color(crop, 0.91 + 0.29 * row + random() * 0.08)
   }
-  const woods =
-    (x < 755 && z < 570 + Math.cos(x * 0.03) * 30) ||
-    z < 239 + 30 * Math.cos(x * 0.023) ||
-    x > 1360 + 40 * Math.sin(z * 0.023)
-  return color(woods ? 0x639439 : 0x96bf40, noise * (0.87 + 0.13 * Math.cos(x * 0.02 + h * 0.12)))
+  return color(woodland(x, z) ? 0x639439 : 0x96bf40, noise * (0.87 + 0.13 * Math.cos(x * 0.02 + h * 0.12)))
 }
 
 export function landscape(scene: T.Scene, props: Props) {

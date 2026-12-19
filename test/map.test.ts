@@ -31,6 +31,12 @@ test('the route loops smoothly and the terrain clears its full width', () => {
   }
 })
 
+test('tarmac ends at 230 m, before the first uphill bend', () => {
+  assert.equal(surface(229 / meters), 'Asphalt')
+  assert.equal(surface(231 / meters), 'Gravel')
+  assert.equal(surface(nearby(126, 637).s), 'Gravel')
+})
+
 test('gravel bends take the centerline more than 3 m off a straight heading within 100 m', () => {
   for (let s = 0; s < length; s += 2 / meters) {
     if (surface(s) !== 'Gravel') continue

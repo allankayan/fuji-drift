@@ -29,7 +29,32 @@ export const masonry = new T.MeshLambertMaterial({ map: stone, side: T.DoubleSid
 export const tile = new T.MeshLambertMaterial({ map: paint('tile', 3) })
 export const tin = new T.MeshLambertMaterial({ map: paint('tin', 2) })
 export const glass = new T.MeshLambertMaterial({ map: paint('glass') })
-export const bark = new T.MeshLambertMaterial({ map: cedar })
+export const bark = new T.MeshLambertMaterial({ map: paint('bark') })
+export const branchArt = paint('sprays', 1, 2)
+const sunflecks = paint('sunflecks')
+export const forestBark = new T.MeshLambertMaterial({
+  map: sunflecks,
+  emissiveMap: sunflecks,
+  emissive: 0xb9a893
+})
+export const cherryWood = new T.MeshLambertMaterial({
+  map: sunflecks,
+  color: 0xbcb4c6,
+  emissiveMap: sunflecks,
+  emissive: 0x765844
+})
+// Shift the painted pools of sunlight between adjacent trunks.
+forestBark.onBeforeCompile = (shader) => {
+  shader.vertexShader = shader.vertexShader.replace(
+    '#include <uv_vertex>',
+    `#include <uv_vertex>
+    vec2 shift = fract(instanceMatrix[3].xz * vec2(.337,.671));
+    vMapUv += shift;
+    vEmissiveMapUv += shift;`
+  )
+}
+export const canopy = paint('canopy', 1, 2)
+export const sugi = paint('sugi', 1, 2)
 export const boulder = new T.MeshLambertMaterial({ map: stone, flatShading: true })
 export const flowers = paint('flowers', 1, 1)
 export const foliage = paint('foliage', 1, 1)
@@ -48,24 +73,33 @@ function terrainMaterial(road: boolean) {
     shader.uniforms.detail = { value: road ? asphalt : grass }
     shader.fragmentShader =
       'uniform sampler2D detail;\n' +
-      shader.fragmentShader.replace(
-        '#include <map_fragment>',
-        road
-          ? `
+      shader.fragmentShader
+        .replace(
+          '#include <map_fragment>',
+          road
+            ? `
         vec3 dirt = texture2D(map, vMapUv).rgb;
         vec3 tar = texture2D(detail, vMapUv * 1.65).rgb;
         float paved = 1. - smoothstep(.21, .46, vColor.r);
         vec3 grit = mix(vec3(1.), dirt * vec3(1.7,2.4,3.8), .82);
-        diffuseColor.rgb *= mix(grit, .38 + tar * 7., paved);
+        diffuseColor.rgb *= mix(grit * vec3(1.05,1.,1.16), .38 + tar * 7., paved);
       `
-          : `
+            : `
         vec3 turf = texture2D(detail, vMapUv).rgb;
         vec3 dirt = texture2D(map, vMapUv * .74).rgb;
         float lawn = smoothstep(-.05, .09, vColor.g - vColor.r);
         vec3 blade = .32 + turf * vec3(4.,2.15,5.5);
         diffuseColor.rgb *= mix(.29 + dirt * vec3(1.2,1.8,2.9), blade, lawn);
       `
-      )
+        )
+        .replace(
+          '#include <lights_fragment_end>',
+          `#include <lights_fragment_end>
+        // Warm shafts of sun against cool open-sky fill under the trees.
+        reflectedLight.directDiffuse *= vec3(1.48,1.36,1.23);
+        reflectedLight.indirectDiffuse *= vec3(.66,.77,1.45);
+      `
+        )
   }
   return material
 }

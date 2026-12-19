@@ -155,7 +155,7 @@ export const bridges = [
   { s: nearby(673, 214).s, half: 42 },
   { s: nearby(646, 776).s, half: 50 }
 ]
-export const pavementEnd = nearby(251, 532).s,
+export const pavementEnd = 230 / meters,
   pavementStart = nearby(722, 783).s
 export function surface(s: number) {
   s = wrap(s)
