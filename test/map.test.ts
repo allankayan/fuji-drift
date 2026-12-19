@@ -31,6 +31,20 @@ test('the route loops smoothly and the terrain clears its full width', () => {
   }
 })
 
+test('gravel bends take the centerline more than 3 m off a straight heading within 100 m', () => {
+  for (let s = 0; s < length; s += 2 / meters) {
+    if (surface(s) !== 'Gravel') continue
+    const { p, right } = frame(s)
+    for (let d = 5; d <= 100; d += 5) {
+      const ahead = s + d / meters
+      if (surface(ahead) !== 'Gravel') break
+      const lateral = at(ahead).sub(p).dot(right) * meters
+      if (Math.abs(lateral) > 3) break
+      if (d === 100) assert.fail('long gravel straight at ' + s * meters)
+    }
+  }
+})
+
 test('there are two river crossings and each has a deck above water', () => {
   let inStream = false,
     crossings = 0

@@ -7,9 +7,9 @@ const halfWheelbase = wheelbase / 2
 // A whole number of turns keeps the spokes continuous across the lap boundary.
 const turns = Math.round((length * meters) / (2 * Math.PI * 0.3266))
 export const downhillStart = nearby(1312.5, 447.3).s
-// Straight run-up to the uphill right, with room to build speed before turn-in.
-export const practiceStart = 1130 / meters
-export const linkStart = 1485 / meters
+// Anchor each run-up to its bend so earlier route edits don't move turn-in.
+export const practiceStart = nearby(236, 273).s
+export const linkStart = nearby(477.4, 138).s
 const up = new T.Vector3(0, 1, 0)
 const origin = new T.Vector3()
 

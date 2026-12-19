@@ -152,12 +152,12 @@ function checkClearance(car: Car) {
 }
 
 test('both bumpers clear gravel bends under power with manual countersteer', () => {
-  for (const [station, steer, speed, catchTime] of [
-    [2355, 1, 80, 0.8],
-    [950, -1, 65, 1],
-    [2580, -1, 65, 0.8]
+  for (const [x, z, steer, speed, catchTime] of [
+    [1306.6, 403.6, 1, 80, 0.8],
+    [393.4, 312.5, -1, 65, 1],
+    [1118.7, 514.7, -1, 65, 0.8]
   ]) {
-    const car = spawn(station / meters)
+    const car = spawn(nearby(x, z).s)
     car.forward = speed / 3.6
     car.gas = 1
     let drifting = 0
@@ -177,22 +177,40 @@ test('both bumpers clear gravel bends under power with manual countersteer', () 
   }
 })
 
+function checkLinkedDrift(car: Car, direction: number, switchTime: number, duration: number) {
+  let first = 0,
+    second = 0,
+    transition = 0
+  for (let i = 0; i < duration / step; i++) {
+    const t = i * step
+    const before = direction * slip(car)
+    const steer = t < switchTime ? direction : -direction
+    drive(car, { steer, throttle: 1, brake: false, handbrake: t < 0.25 })
+    checkClearance(car)
+    const angle = direction * slip(car)
+    assert.ok(Math.abs(angle - before) < 0.03 && car.forward > 14)
+    if (angle > 0.3) first += step
+    if (angle < -0.3) second += step
+    if (t > switchTime && Math.abs(angle) < 0.12) transition += step
+  }
+  assert.ok(first > 0.8 && second > 0.4 && transition < 0.2)
+}
+
 test('one handbrake tap links right and left drifts through the S-bend', () => {
   const car = spawn(linkStart)
   run(car, 2, { throttle: true })
-  let right = 0,
-    left = 0,
-    transition = 0
-  for (let i = 0; i < 2.8 / step; i++) {
-    const t = i * step
-    const before = slip(car)
-    drive(car, { steer: t < 1.2 ? 1 : -1, throttle: 1, brake: false, handbrake: t < 0.25 })
-    checkClearance(car)
-    const angle = slip(car)
-    assert.ok(Math.abs(angle - before) < 0.03 && car.forward > 14)
-    if (angle > 0.3) right += step
-    if (angle < -0.3) left += step
-    if (t > 1.2 && Math.abs(angle) < 0.12) transition += step
-  }
-  assert.ok(right > 0.8 && left > 0.4 && transition < 0.2)
+  checkLinkedDrift(car, 1, 1.2, 2.8)
 })
+
+for (const [section, x, z, speed, direction, switchTime] of [
+  ['cedar climb', 266, 338, 90, 1, 1.1],
+  ['farm bends', 1264, 492, 80, 1, 1],
+  ['Cherry Lane', 951, 710, 70, -1, 1.1]
+] as const) {
+  test(section + ' supports linked slides with one steering reversal', () => {
+    const car = spawn(nearby(x, z).s)
+    car.forward = speed / 3.6
+    car.gas = 1
+    checkLinkedDrift(car, direction, switchTime, 3.1)
+  })
+}

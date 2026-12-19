@@ -1,6 +1,6 @@
 # Fuji Dirt Rally — North Shore
 
-Drive the [Skyline GT-R](assets/r34/README.md) around a 3.49 km Three.js circuit based on the [aerial painting](concept/north-shore-aerial.png) and [camera studies](concept/north-shore-spots.html).
+Drive the [Skyline GT-R](assets/r34/README.md) around a 3.56 km Three.js circuit based on the [aerial painting](concept/north-shore-aerial.png) and [camera studies](concept/north-shore-spots.html).
 
 Use Node 22.18+ and run `npm ci`, then `npm run dev`. Run `npm test` for the route, camera, driving and full-lap tests. Run `npm run build` to type-check and create the static site in `dist/`.
 
@@ -30,6 +30,8 @@ Choose **Views → R34 · Drift practice** from the map, or open `#drift`. Appro
 
 To link drifts, choose **Views → R34 · Linked drifts** or open `#link`. Hold **W** for about two seconds. At about 70 km/h, hold **D** and tap **Space** once. After about 1.2 seconds of turning right, switch from **D** to **A**. Stay on the throttle as the car swings through straight into the left. Release **A** as the second slide develops and use a short **D** input to catch it. **H** shows the direction and angle. **Shift + R** restarts the approach.
 
+On a flying lap, try the right–left on the cedar climb at 0.85 km (90 km/h), the right–left by the rice terraces at 2.50 km (80 km/h) and the left–right under the cherries at 3.11 km (70 km/h). Tap the handbrake once on entry and reverse steering about a second later.
+
 The [driving model](src/driving.ts) runs at 120 Hz. Both axles share tire grip between drive and cornering forces. The R34 sends 72% of requested drive to the rear, with spare torque going to the front when rear grip runs out. The driver supplies all steering and countersteering. Surface, grade, loose shoulders and physical boundaries still matter. There is no prediction of the road ahead or grip correction toward the centreline.
 
 ## Map and automatic preview
@@ -45,11 +47,11 @@ The [driving model](src/driving.ts) runs at 120 Hz. Both axles share tire grip b
 
 A damped chase camera follows the direction of travel through drifts, with a small amount of body rotation. It lowers and widens its view at speed, pulls back under acceleration and closes up on the brakes. The car and camera interpolate between the same physics ticks so that uneven render timing doesn't put them out of step.
 
-During automatic playback the [camera rig](src/chase.ts) follows the direction of a longer stretch of road than the wheelbase so the rear quarter comes into view on bends. The eye is 7.15 m behind the axle midpoint and about 1.72 m above the road. At 16:9 the horizontal field of view is 76°. The rear bumper sits near 84% of the image height with the controls hidden. The downhill preset uses the eastern descent around 2.40 km, where the clockwise lap faces the lake and Fuji.
+During automatic playback the [camera rig](src/chase.ts) follows the direction of a longer stretch of road than the wheelbase so the rear quarter comes into view on bends. The eye is 7.15 m behind the axle midpoint and about 1.72 m above the road. At 16:9 the horizontal field of view is 76°. The rear bumper sits near 84% of the image height with the controls hidden. The downhill preset uses the eastern descent around 2.44 km, where the clockwise lap faces the lake and Fuji.
 
 ## Editing the layout
 
-In [src/map.ts](src/map.ts), the road knots are `[x, z, height]` in the 1448 × 1086 painting's coordinates. East is +X, south is +Z, and lake level is Y = 0. One unit represents 1250/1448 metres. The distance origin is the village turnoff, heading west. The loop measures about 3.49 km using the traced bends and approximate grades.
+In [src/map.ts](src/map.ts), the road knots are `[x, z, height]` in the 1448 × 1086 painting's coordinates. East is +X, south is +Z, and lake level is Y = 0. One unit represents 1250/1448 metres. The distance origin is the village turnoff, heading west. The loop measures about 3.56 km with additional bends between the cedar hairpins, around the farms and along Cherry Lane. The lower bridge leads into the long village straight.
 
 `at(s)` and `frame(s)` sample the road by distance in map units. Use the road height for the deck and `ground(x, z)` for the land underneath it. [src/land.ts](src/land.ts) builds the terrain, water and skyline. [src/road.ts](src/road.ts), [src/places.ts](src/places.ts) and [src/trees.ts](src/trees.ts) populate the scene.
 
@@ -57,4 +59,4 @@ In [src/map.ts](src/map.ts), the road knots are `[x, z, height]` in the 1448 × 
 
 The [world texture directory](assets/world/README.md) contains the WebP files and generation prompts. The game loads these locally. The two panoramas share a horizon with the lake shader. The bearing of Fuji changes with the camera position. The roadside mirrors share one small render target, updated for a nearby bend.
 
-The [aerial painting](concept/north-shore-aerial.png) remains the reference for the road trace. The ten in-game cameras use [views](src/map.ts), with some positions moved closer to the landmarks to match their framing in the [painted studies](concept/targets/prompts.md). The rice terraces and guardrail offsets in the same file drive both the rendered geometry and clearance checks.
+The [aerial painting](concept/north-shore-aerial.png) remains the reference for the overall layout. The ten in-game cameras use [views](src/map.ts), with some positions moved closer to the landmarks to match their framing in the [painted studies](concept/targets/prompts.md). The rice terraces and guardrail offsets in the same file drive both the rendered geometry and clearance checks.

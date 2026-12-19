@@ -3,6 +3,8 @@ import { Props, V, color, pick, random } from './geometry.ts'
 import { field } from './land.ts'
 import { frame, ground, inPaddy, length, nearby, river, shore, width } from './map.ts'
 
+const cherryStart = nearby(975, 715).s
+
 export function plant(props: Props) {
   function tree(x: number, z: number, h: number, cherry = false) {
     if (nearby(x, z).d < 9 || inPaddy(x, z)) return
@@ -145,7 +147,7 @@ export function plant(props: Props) {
     for (let i = 0; i < 4; i++) tree(x + random() * 11 - 5, z + random() * 10 - 5, 8 + random() * 8)
   }
   for (let i = 0; i < 16; i++) {
-    const p = frame(nearby(975, 728).s + i * 15).offset(-12 - random() * 9)
+    const p = frame(cherryStart + i * 15).offset(-12 - random() * 9)
     tree(p.x, p.z, 13 + random() * 7, true)
   }
   for (const [x, z] of [
@@ -156,7 +158,7 @@ export function plant(props: Props) {
   ])
     tree(x, z, 9, true)
   // Seed the sunny side of the S-bend right up to the shoulder.
-  const farm = nearby(1212, 487).s
+  const farm = nearby(1212, 491).s
   for (let i = -12; i < 114; i += 1.3) {
     const { offset } = frame(farm + i)
     for (let d = 7.6; d < 25; d += 1.55) {
@@ -271,10 +273,9 @@ export function petals(scene: T.Scene) {
     new T.MeshBasicMaterial({ color: 0xffd9e3, side: T.DoubleSide }),
     460
   )
-  const start = nearby(975, 728).s
-  const center = frame(start + 115).p
+  const center = frame(cherryStart + 115).p
   const drops = Array.from({ length: mesh.count }, () => {
-    const p = frame(start + random() * 230).offset(-4 - random() * 13)
+    const p = frame(cherryStart + random() * 230).offset(-4 - random() * 13)
     return { p, phase: random() * 10, rate: 0.54 + random() * 0.59 }
   })
   const petal = new T.Object3D()
