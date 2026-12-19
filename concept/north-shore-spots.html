@@ -35,6 +35,15 @@
   .readout { padding:12px 7px; border-top:1px solid #354952; margin-top:12px }
   p { margin:6px 0 0; color:#d5e0e1 }
   strong { font-weight:550; color:#ffcf61 }
+  a { color:#ffcf61; text-underline-offset:3px }
+  #targets { margin-top:28px; padding-top:14px; border-top:1px solid #354952 }
+  h2 { font-size:20px; font-weight:550; margin:0 }
+  .frames { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:22px 18px }
+  .frames a,.readout a { text-decoration:none; display:block }
+  .frames a:hover img,.readout a:hover img { outline:2px solid #ffcf61 }
+  .frames span,.readout span { display:flex; align-items:center; justify-content:space-between; margin-top:7px }
+  .readout a { margin-top:12px }
+  @media(max-width:640px) { .frames { grid-template-columns:1fr } }
   @media(max-width:980px) {
     section { grid-template-columns:1fr; gap:10px }
     ol { grid-template-columns:1fr 1fr; grid-auto-flow:column; grid-template-rows:repeat(5,auto) }
@@ -50,12 +59,13 @@
 </style>
 <main>
   <header>
-    <h1>North shore · Camera positions</h1>
+    <h1 id="cameras">North shore · Camera positions</h1>
     <div class="legend">
       <span><i class="camera"></i>Camera</span>
       <span><i class="angle"></i>76° horizontal view</span>
       <span><i></i>Subject</span>
       <span>↑ North</span>
+      <a href="#targets">View all 10 targets ↓</a>
     </div>
   </header>
   <section>
@@ -68,6 +78,13 @@
       <div class="readout" aria-live="polite"></div>
     </aside>
   </section>
+  <div id="targets">
+    <header>
+      <h2>North shore · Visual targets</h2>
+      <a href="#cameras">Camera map ↑</a>
+    </header>
+    <div class="frames"></div>
+  </div>
 </main>
 <script>
 // Camera and subject coordinates are native pixels in the north-up aerial painting.
@@ -99,6 +116,16 @@ const readout=document.querySelector('.readout'), map=document.querySelector('fi
 const rad=Math.PI/180, half=38*rad;
 const compass=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
 const bearing=h=>String(h).padStart(3,'0')+'° '+compass[Math.round(h/22.5)%16];
+function frameLink(shot,i,preview=false) {
+  const number=String(i+1).padStart(2,'0');
+  const path='targets/'+number+'-'+shot.name.toLowerCase().replaceAll(' ','-')+'.png';
+  const caption=preview ? 'Open full size ↗' : number+' · '+shot.name;
+  const detail=preview ? '1672 × 941' : bearing(shot.heading);
+  return `<a href="${path}" aria-label="Open full-size ${shot.name}">
+    <img src="${path}" alt="${shot.name}" width="1672" height="941" loading="${preview?'eager':'lazy'}">
+    <span>${caption}<small>${detail}</small></span></a>`;
+}
+document.querySelector('.frames').innerHTML=shots.map((shot,i)=>frameLink(shot,i)).join('');
 let selected=-1;
 function select(index) {
   selected=index===selected ? -1 : index;
@@ -108,7 +135,7 @@ function select(index) {
     svg.children[i].classList.toggle('muted',selected!==-1 && i!==selected);
   }
   const shot=shots[selected];
-  readout.innerHTML=shot ? '<strong>'+(selected+1)+' · '+shot.name+' · '+bearing(shot.heading)+'</strong><p>'+shot.note+'</p>'
+  readout.innerHTML=shot ? '<strong>'+(selected+1)+' · '+shot.name+' · '+bearing(shot.heading)+'</strong>'+frameLink(shot,selected,true)+'<p>'+shot.note+'</p>'
     : '<small>Approximate headings measured clockwise from north</small><p>Select a shot to isolate its view. Select it again to see all ten.</p>';
 }
 shots.forEach(({name,heading},i)=>{
