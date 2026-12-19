@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { clouds, panorama, terrain, masonry } from './materials.ts'
 import { Grid, Props, color, pick, random } from './geometry.ts'
-import { paddies, ground, nearby, river, shore, smooth, water, width } from './map.ts'
+import { paddies, ground, nearby, piers, river, shore, smooth, water, width } from './map.ts'
 import { landStep } from './grass.ts'
 import { field, woodland } from './planting.ts'
 
@@ -82,8 +82,18 @@ export function landscape(scene: T.Scene, props: Props) {
       const tint = color(Math.abs(j) > 2 ? 0x77e0d1 : 0x31aaba, 0.85 + random() * 0.3)
       stream.add(x, water(z) + 0.04, z, tint.lerp(color(0x72e7d2), smooth(z, 917, 945)))
     }
+  // The main shadow camera doesn't reach the landings from the road.
+  // Keep the hulls and decking grounded even in the distant chase views.
+  const contacts = piers.flatMap(({ x, z, end, boats }) => [
+    new T.Vector4(x, (z + end) / 2, 2.5, (end - z) / 2),
+    new T.Vector4(x + 4, end + 2, 6.5, 2),
+    ...boats.map(boat => new T.Vector4(boat.x, boat.z, 1.65, 4.7))
+  ])
   const waterMat = new T.ShaderMaterial({
-    uniforms: { time: { value: 0 }, skyMap: { value: panorama }, clouds: { value: clouds } },
+    uniforms: {
+      time: { value: 0 }, skyMap: { value: panorama }, clouds: { value: clouds },
+      contacts: { value: contacts }
+    },
     vertexColors: true,
     side: T.DoubleSide,
     vertexShader: `
@@ -95,6 +105,7 @@ export function landscape(scene: T.Scene, props: Props) {
     fragmentShader: `
       ${skyShader}
       uniform float time;
+      uniform vec4 contacts[${contacts.length}];
       varying vec3 pos,tint;
       void main(){
         vec2 p=pos.xz;
@@ -107,7 +118,7 @@ export function landscape(scene: T.Scene, props: Props) {
         vec3 reflected = vec3(ray.x, -ray.y, ray.z);
         reflected.y += .027*(a+b);
         reflected.x += .011*a;
-        float lake = max(step(990.,p.x)*step(1.,pos.y),smoothstep(900.,980.,p.y));
+        float lake = pos.y == 0.0 ? 1.0 : step(990.,p.x)*step(1.,pos.y);
         float glint = pow(max(0.,dot(ray.xz,normalize(vec2(.26,1.)))),40.);
         float far = smoothstep(90.,570.,distance(cameraPosition,pos)) * (1.-smoothstep(200.,1200.,cameraPosition.y));
         float waves=sin(p.y*1.8+sin(p.x*.35+p.y*.34+time)*2.-time);
@@ -117,7 +128,17 @@ export function landscape(scene: T.Scene, props: Props) {
                       + smoothstep(1.92,2.,broad)*(.1+glint*.85)*(1.-smoothstep(3.,7.,footprint));
         float chop = sin(p.y*.54+sin(p.x*.44+p.y*.23-time))*cos(p.x*.17+p.y*.45+time);
         chop = mix(chop,sin(p.y*.08+time)*cos(p.x*.04+p.y*.13+time),far);
-        gl_FragColor=vec4(blue*(1.+.065*chop+(.085*waves+.045*a)*detail)+glitter,1.);
+        float shade = 0.;
+        if (pos.y == 0. && p.y < ${Math.ceil(Math.max(...piers.map(p => p.end)) + 9)}.) {
+          vec2 ripple = p + .28 * vec2(a,b);
+          for(int i=0; i<${contacts.length}; i++){
+            vec4 contact = contacts[i];
+            vec2 edge = abs(ripple - contact.xy) - contact.zw;
+            shade = max(shade, 1. - smoothstep(-.6, 2.4, max(edge.x,edge.y)));
+          }
+        }
+        vec3 surface = blue*(1.+.065*chop+(.085*waves+.045*a)*detail)+glitter;
+        gl_FragColor=vec4(surface*(1.-.78*shade),1.);
         #include <colorspace_fragment>
       }`
   })
@@ -170,7 +191,7 @@ export function landscape(scene: T.Scene, props: Props) {
       x0 = random() * 1750 - 159
     const z = lakeSide ? shore(x0) + random() * 12 - 10 : z0
     const x = lakeSide ? x0 : river(z) + pick([-1, 1]) * width(z) * (0.52 + random() * 0.91)
-    if (lakeSide && [463, 347, 529].some((pier) => Math.abs(pier - x) < (pier === 463 ? 13 : 8))) continue
+    if (lakeSide && piers.some(pier => Math.abs(pier.x - x) < 13)) continue
     const r = 0.5 + random() ** 3 * (lakeSide ? 3 : 6)
     props.place(
       'boulder',

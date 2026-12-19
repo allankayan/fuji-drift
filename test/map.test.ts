@@ -11,9 +11,11 @@ import {
   paddies,
   pavementEnd,
   pavementStart,
+  piers,
   rails,
   river,
   roadProfile,
+  shore,
   surface,
   water,
   width
@@ -52,10 +54,24 @@ test('the worn middle rises gradually to the sides and meets level bridge decks'
   }
 })
 
-test('tarmac ends at 230 m, before the first uphill bend', () => {
+test('tarmac ends after the lower bridge and resumes beyond the western gravel fork', () => {
+  assert.equal(surface(length - 235 / meters), 'Asphalt')
+  assert.equal(surface(length - 237 / meters), 'Gravel')
   assert.equal(surface(229 / meters), 'Asphalt')
   assert.equal(surface(231 / meters), 'Gravel')
   assert.equal(surface(nearby(126, 637).s), 'Gravel')
+})
+
+test('each pier meets its path on land and both boats clear the shoreline', () => {
+  for (const { x, z, end, path, boats } of piers) {
+    assert.deepEqual(path.at(-1), [x, z - 1])
+    assert.ok(ground(x, z) > 0)
+    assert.ok(ground(x, end) < 0)
+    for (const boat of boats) {
+      assert.ok(boat.z - 5 > shore(boat.x) && boat.z + 5 < end)
+      assert.ok(Math.abs(boat.x - x) > 2.5 + 1.84)
+    }
+  }
 })
 
 test('gravel bends take the centerline more than 3 m off a straight heading within 100 m', () => {

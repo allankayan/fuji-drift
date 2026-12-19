@@ -1,6 +1,6 @@
 # Nissan Skyline GT-R · BNR34
 
-[Game model](r34.glb) · [Model sheet](../../concept/r34-model-sheet.png) · [Texture sources and prompts](textures.md)
+[Game model](r34.glb) · [Original model sheet](../../concept/original/r34-model-sheet.png) · [Photorealistic study](../../concept/r34-model-sheet.png) · [Texture sources and prompts](textures.md)
 
 The [Three.js materials](../../src/skyline.ts) draw the windows as transparent tinted glass. The seats, dashboard, steering wheel, mirror and parcel shelf are 3D meshes. The cabin is designed for exterior views. The bodywork reflects the course's cloud painting. A [spray mask](spray.webp) adds a light, fixed layer of road dust to the sills, arches, bumpers and wheels. The GLB embeds only the [lamp clusters](optics.webp) and [tire sidewalls](rubber.webp).
 

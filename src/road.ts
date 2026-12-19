@@ -55,10 +55,10 @@ export function roads(scene: T.Scene, props: Props) {
     const bend = bendAt(s, right)
     const line = 1.65 * bend + 0.34 * Math.sin(s * 0.069) + 0.17 * Math.cos(s * 0.143)
     const apron = vergeFade(s)
-    // The cedar climb has darker earth. Open farms get paler, dustier stretches.
+    // The cedar descent has darker earth. Open farms get paler, dustier stretches.
     const forest = smooth(p.y, 26, 68) * (1 - smooth(p.x, 1010, 1200))
     const dust = 0.5 + 0.28 * Math.sin(s * 0.043) + 0.22 * Math.cos(s * 0.114)
-    const grade = dirt ? color(0xfffaff).lerp(color(0xe4d8d1), forest * (1 - 0.6 * dust)) : color(0xffffff)
+    const grade = dirt ? color(0xe2e1e5).lerp(color(0xa6a4a8), forest * (1 - 0.4 * dust)) : color(0xffffff)
     const intensity = 0.22 + 0.57 * Math.abs(bend) + 0.21 * (1 - dust)
     for (let k = -last; k <= last; k++) {
       const side = Math.sign(k)
@@ -227,7 +227,7 @@ export function mirrors(scene: T.Scene, props: Props) {
     [102, 388, -1],
     [389, 317, 1],
     [176, 226, -1],
-    [124, 623, -1],
+    [138, 595, -1],
     [1310, 453, -1],
     [1106, 531, 1]
   ]) {
@@ -235,7 +235,7 @@ export function mirrors(scene: T.Scene, props: Props) {
     const p = frame(s).offset(side * (x === 1310 ? 8.65 : 7.6))
     props.place('pole', p.x, p.y + 1.6, p.z, 0.15, 4, 0.15, 0xff6824)
     p.y += 3.4
-    const aim = frame(s - 14).p
+    const aim = frame(s + 14).p
     aim.y += 1
     const housing = new T.Mesh(
       new T.CylinderGeometry(0.73, 0.73, 0.19, 32).rotateX(Math.PI / 2),
@@ -249,13 +249,24 @@ export function mirrors(scene: T.Scene, props: Props) {
     scene.add(housing)
     mirrors.push({ housing, aim })
   }
-  const forward = new V(),
-    toMirror = new V()
+  const frustum = new T.Frustum()
+  const projection = new T.Matrix4()
+  const bounds = new T.Sphere(new V(), 0.75)
   return (renderer: T.WebGLRenderer, camera: T.Camera) => {
-    camera.getWorldDirection(forward)
-    for (const { housing, aim } of mirrors) {
-      toMirror.subVectors(housing.position, camera.position)
-      if (toMirror.lengthSq() > 65 ** 2 || toMirror.dot(forward) < 0) continue
+    // Include the first view of the shrine bend, but don't render mirrors off screen.
+    camera.updateMatrixWorld()
+    frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    let nearest = 100 ** 2
+    let active
+    for (const mirror of mirrors) {
+      bounds.center.copy(mirror.housing.position)
+      const d = bounds.center.distanceToSquared(camera.position)
+      if (d >= nearest || !frustum.intersectsSphere(bounds)) continue
+      nearest = d
+      active = mirror
+    }
+    if (active) {
+      const { housing, aim } = active
       eye.position.copy(housing.position)
       eye.lookAt(aim)
       glass.visible = false
@@ -265,7 +276,6 @@ export function mirrors(scene: T.Scene, props: Props) {
       renderer.setRenderTarget(null)
       glass.visible = true
       housing.visible = true
-      break
     }
   }
 }

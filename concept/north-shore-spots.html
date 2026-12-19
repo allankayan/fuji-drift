@@ -36,9 +36,15 @@
   p { margin:6px 0 0; color:#d5e0e1 }
   strong { font-weight:550; color:#ffcf61 }
   a { color:#ffcf61; text-underline-offset:3px }
-  #targets { margin-top:28px; padding-top:14px; border-top:1px solid #354952 }
+  #targets,#driving,#lap { margin-top:28px; padding-top:14px; border-top:1px solid #354952 }
+  label { color:#ffcf61; cursor:pointer }
+  input { vertical-align:middle; accent-color:#ffcf61 }
   h2 { font-size:20px; font-weight:550; margin:0 }
   .frames { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:22px 18px }
+  #driving .frames,#lap .frames { grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)) }
+  #lap .frames img { aspect-ratio:16/9; object-fit:cover }
+  #lap .legend { gap:8px 14px }
+  #lap header { scroll-margin-top:12px }
   .frames a,.readout a { text-decoration:none; display:block }
   .frames a:hover img,.readout a:hover img { outline:2px solid #ffcf61 }
   .frames span,.readout span { display:flex; align-items:center; justify-content:space-between; margin-top:7px }
@@ -65,12 +71,15 @@
       <span><i class="angle"></i>76° horizontal view</span>
       <span><i></i>Subject</span>
       <span>↑ North</span>
-      <a href="#targets">View all 10 targets ↓</a>
+      <label><input id="original" type="checkbox"> Original artwork</label>
+      <a href="#lap">New lap ↓</a>
+      <a href="#targets">10 locations ↓</a>
+      <a href="#driving">R34 ↓</a>
     </div>
   </header>
   <section>
     <figure>
-      <img src="north-shore-aerial.png" width="1448" height="1086" alt="The village and fishing pier are south of the cedar switchbacks, below the two river crossings. Farm terraces meet the lake on the east side.">
+      <img width="1448" height="1086" alt="The village and fishing pier are south of the cedar switchbacks, below the two river crossings. Farm terraces meet the lake on the east side.">
       <svg aria-hidden="true" style="--gold:#ffca44"></svg>
     </figure>
     <aside>
@@ -78,6 +87,16 @@
       <div class="readout" aria-live="polite"></div>
     </aside>
   </section>
+  <div id="lap">
+    <header>
+      <h2>Counterclockwise lap · Chase views</h2>
+      <div class="legend">
+        <label><input id="game" type="checkbox"> Show in-game screenshots</label>
+        <a href="#cameras">Camera map ↑</a>
+      </div>
+    </header>
+    <div class="frames"></div>
+  </div>
   <div id="targets">
     <header>
       <h2>North shore · Visual targets</h2>
@@ -85,15 +104,23 @@
     </header>
     <div class="frames"></div>
   </div>
+  <div id="driving">
+    <header>
+      <h2>Skyline GT-R · Earlier chase studies</h2>
+      <a id="sheet" href="r34-model-sheet.png">R34 model sheet ↗</a>
+      <a href="#cameras">Camera map ↑</a>
+    </header>
+    <div class="frames"></div>
+  </div>
 </main>
 <script>
-// Camera and subject coordinates are native pixels in the north-up aerial painting.
+// Coordinates mark the visible subjects on each 1448 × 1086 aerial.
 // Azimuth runs clockwise from north. The fan length only indicates composition.
 const shots = [
   {name:'Village shop',camera:[393,848],subject:[340,825],heading:292,
    note:'From the waterfront lane, look across the forecourt to the striped awning. Leave the flower pots and entrance clear.'},
-  {name:'Shrine approach',camera:[313,532],subject:[417,545],heading:92,
-   note:'From the short lane beyond the turnoff, follow the path to the red gate. Keep the stone steps and cedar trunks in frame.'},
+  {name:'Shrine approach',camera:[202,177],subject:[143,157],heading:289,
+   note:'Look west from the highest cedar hairpin, up the steps through the torii.'},
   {name:'Cedar hairpin',camera:[308,344],subject:[400,305],heading:65,
    note:'Start on the climbing straight. Frame the inside of the left turn with the higher road visible beyond it.'},
   {name:'Fuji lookout',camera:[444,136],subject:[466,153],heading:158,
@@ -108,24 +135,70 @@ const shots = [
    note:'Before the shoreline curve, follow the blossoms toward the river. Leave a glimpse of the lake on the left.'},
   {name:'Lower bridge',camera:[763,786],subject:[647,771],heading:277,
    note:'From the dirt approach, frame the change to asphalt, the railings and the first village roofs across the water.'},
-  {name:'Fishing pier',camera:[449,878],subject:[477,949],heading:161,
-   note:'Look down the gap between the houses to the jetty, with the moored boats against open water.'}
+  {name:'Fishing pier',camera:[98,754],subject:[75,817],heading:200,
+   note:'Look past the sunflower field west of the village to the small jetty and its two skiffs.'}
 ];
 const svg=document.querySelector('svg'), list=document.querySelector('ol');
 const readout=document.querySelector('.readout'), map=document.querySelector('figure');
+const original=document.querySelector('#original');
+original.checked=new URLSearchParams(location.search).has('original');
+const game=document.querySelector('#game');
+const lapViews=[
+  ['04-eastern-piers','Eastern piers','0.50','Two piers to the right as the road climbs left along Cherry Lane'],
+  ['05-upper-shrine','Upper shrine','2.28','Stone steps and a vermilion gate above the left hairpin'],
+  ['06-western-pier','Western pier','3.25','A single jetty under Mount Fuji at the gravel fork']
+];
+function showLap(){
+  const mode=game.checked?'In-game screenshot':'Photorealistic concept';
+  document.querySelector('#lap .frames').innerHTML=lapViews.map(([file,name,km,alt])=>{
+    const path=game.checked?'gameplay/'+file+'.jpg':'photoreal/'+file+'.png';
+    return `<a href="${path}" aria-label="Open ${name} · ${mode}">
+      <img src="${path}" alt="${alt}" loading="lazy">
+      <span>${name}<small>${km} km</small></span></a>`;
+  }).join('');
+}
+game.onchange=showLap;
+showLap();
+const westShrine=shots[1], westPier=shots[9];
+const originalPier={name:'Fishing pier',camera:[449,878],subject:[477,949],heading:161,
+  note:'Look down the gap between the houses to the jetty, with the moored boats against open water.'};
+const originalShrine={name:'Shrine approach',camera:[313,532],subject:[417,545],heading:92,
+  note:'From the original eastern path, look through the cedars towards the gate.'};
+const directory=()=>original.checked?'original/':'';
 const rad=Math.PI/180, half=38*rad;
 const compass=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
 const bearing=h=>String(h).padStart(3,'0')+'° '+compass[Math.round(h/22.5)%16];
 function frameLink(shot,i,preview=false) {
   const number=String(i+1).padStart(2,'0');
-  const path='targets/'+number+'-'+shot.name.toLowerCase().replaceAll(' ','-')+'.png';
+  const path=directory()+'targets/'+number+'-'+shot.name.toLowerCase().replaceAll(' ','-')+'.png';
   const caption=preview ? 'Open full size ↗' : number+' · '+shot.name;
   const detail=preview ? '1672 × 941' : bearing(shot.heading);
   return `<a href="${path}" aria-label="Open full-size ${shot.name}">
     <img src="${path}" alt="${shot.name}" width="1672" height="941" loading="${preview?'eager':'lazy'}">
     <span>${caption}<small>${detail}</small></span></a>`;
 }
-document.querySelector('.frames').innerHTML=shots.map((shot,i)=>frameLink(shot,i)).join('');
+function showArtwork(){
+  document.querySelector('#lap').hidden=original.checked;
+  document.querySelector('a[href="#lap"]').hidden=original.checked;
+  shots[1]=original.checked?originalShrine:westShrine;
+  shots[9]=original.checked?originalPier:westPier;
+  for(const i of [1,9]) list.children[i].querySelector('span').textContent=bearing(shots[i].heading);
+  map.querySelector('img').alt=original.checked
+    ? 'Village piers below the cedar switchbacks, with farm terraces to the east.'
+    : 'Shrine at the upper western hairpin. One pier west of the village and two below the eastern farms.';
+  map.querySelector('img').src=directory()+'north-shore-aerial.png';
+  document.querySelector('#sheet').href=directory()+'r34-model-sheet.png';
+  document.querySelector('#targets .frames').innerHTML=shots.map((shot,i)=>frameLink(shot,i)).join('');
+  const chase=[[directory()+'switchbacks-chase.png','Fuji descent']];
+  if(!original.checked) chase.push(
+    ['photoreal/02-cedar-hairpin.png','Cedar hairpin'],
+    ['photoreal/03-cherry-lane.png','Cherry Lane']
+  );
+  document.querySelector('#driving .frames').innerHTML=chase.map(([path,name])=>
+    `<a href="${path}"><img src="${path}" alt="" width="1672" height="941" loading="lazy"><span>${name}</span></a>`
+  ).join('');
+  draw();
+}
 let selected=-1;
 function select(index) {
   selected=index===selected ? -1 : index;
@@ -182,7 +255,8 @@ svg.onclick=e=>{
   if(shot)select(Number(shot.dataset.index));
 };
 document.addEventListener('keydown',e=>{if(e.key==='Escape')select(-1)});
-draw();
+original.onchange=showArtwork;
+showArtwork();
 new ResizeObserver(draw).observe(map);
 </script>
 </html>

@@ -1,4 +1,4 @@
-import { at, bridges, length, frame, ground, inPaddy, nearby, river, shore, width } from './map.ts'
+import { at, bridges, length, frame, ground, inPaddy, nearby, river, shore, shrine, shrinePoint, width } from './map.ts'
 
 export function field(x: number, z: number) {
   const u = x + 0.35 * z + 13 * Math.sin(0.024 * z),
@@ -23,6 +23,7 @@ export function field(x: number, z: number) {
 // Forest limits follow the north-shore painting. Leave the eastern terraces,
 // village gardens, lookout and logging apron open.
 export function woodland(x: number, z: number) {
+  if (x > 75 && x < 121 && z > 520 && z < 580) return true
   if (x > 75 && x < 754 && z > 557 + 39 * Math.cos(x * 0.033) && (x < 540 || z > 639)) return false
   if (z > 557 && Math.abs(x - river(z)) < 35) return false
   if (x >= 754 && z > 225 + 50 * Math.cos(x * 0.023) && x < 1360 + 40 * Math.sin(z * 0.023)) return false
@@ -81,7 +82,7 @@ export function forest(plan: Planting) {
     // On the downhill side, wide maple crowns can reach back across the road
     // at car height even with the roots well clear of the shoulder.
     if (species === 'maple' && road.d < 7 + 0.75 * h && y + 0.27 * h < road.y + 4) return
-    const detail = road.d < 42 || (x > 270 && x < 500 && z > 490 && z < 565) || species === 'cherry'
+    const detail = road.d < 42 || (Math.abs(x - shrine.x) < 60 && Math.abs(z - shrine.z) < 45) || species === 'cherry'
     trees.push({ x, z, y, h, species, angle, detail })
     plan.reserve(x, z, species === 'cherry' ? 8 : Math.max(3, h * 0.15))
   }
@@ -106,26 +107,14 @@ export function forest(plan: Planting) {
     add(p.x, p.z, h, 'cherry', Math.atan2(right.z, right.x) + 1.35 * (random() - 0.5))
   }
   for (const { x, y, z } of plan.banks) add(x, z, 22 + random() * 9, 'cedar', undefined, y)
-  // Frame the shrine gate, leaving the steps and the view through it clear.
-  for (const [x, z] of [
-    [377, 533],
-    [383, 533],
-    [395, 535],
-    [413, 529],
-    [429, 528],
-    [385, 554],
-    [388, 528],
-    [391, 524],
-    [401, 530],
-    [428, 534],
-    [454, 531],
-    [462, 543],
-    [464, 557],
-    [454, 561],
-    [439, 568],
-    [431, 574]
+  // Keep the gate clear on the descent from the lookout.
+  add(...shrinePoint(18, -4), 18, 'cherry')
+  for (const [across, downhill] of [
+    [-16, 16], [-19, 9], [-15, 2], [-19, -10], [-12, -16],
+    [-17, -29], [-11, -41], [0, -46], [12, -43], [18, -32],
+    [16, -18], [24, -12], [27, -4]
   ])
-    add(x, z, 29 + random() * 6, 'cedar')
+    add(...shrinePoint(across, downhill), 29 + random() * 6, 'cedar')
 
   for (const [x, z] of [
     [289, 601],
@@ -139,7 +128,7 @@ export function forest(plan: Planting) {
     [742, 831],
     [307, 600],
     [320, 874],
-    [1092, 767],
+    [1102, 748],
     [1248, 736],
     [375, 758],
     [308, 690],
@@ -150,7 +139,7 @@ export function forest(plan: Planting) {
     [425, 560],
     [315, 846],
     [491, 875],
-    [151, 734],
+    [165, 739],
     [550, 847],
     [219, 586],
     [317, 891],
@@ -167,7 +156,7 @@ export function forest(plan: Planting) {
   ])
     add(x, z, 16 + random() * 6, 'cherry')
   for (const [x, z] of [
-    [142, 733],
+    [104, 729],
     [205, 764],
     [234, 828],
     [271, 819],
@@ -190,8 +179,8 @@ export function forest(plan: Planting) {
     [762, 752],
     [715, 820],
     [878, 829],
-    [1092, 807],
-    [1161, 780],
+    [1076, 815],
+    [1161, 756],
     [1179, 754],
     [1068, 675],
     [987, 567],
@@ -278,7 +267,7 @@ export function forest(plan: Planting) {
     const x = random() * 1920 - 235,
       z = random() * 1150 - 230
     if (!woodland(x, z) || shore(x) - z < 19) continue
-    if (x > 257 && x < 475 && Math.abs(z - 539) < 20) continue
+    if (Math.abs(x - shrine.x) < 48 && Math.abs(z - shrine.z) < 32) continue
     const { d, s } = nearby(x, z)
     if (d < 12 || (d < 20 && random() < 0.56)) continue
     const cedar = random() < (x < 755 ? 0.83 : 0.71)
@@ -389,8 +378,10 @@ export function meadows(plan: Planting, add: (x: number, z: number, kind: Cover,
       if (x > 457 && x < 469) continue
       scatter(x, 165.2 + j * 0.51 + random() + 0.68 * Math.sin(x * 1.1), 1.14)
     }
-  for (let x = 309; x < 401; x += 0.38)
+  for (let d = -16; d < 26; d += 0.38)
     for (const sign of [-1, 1])
-      for (let j = 0; j < 5; j++)
-        scatter(x, 537 + (x - 355) * 0.13 + sign * (3.28 + j * 0.52 + random() * 0.45), 0.87 + j * 0.14)
+      for (let j = 0; j < 5; j++) {
+        const [x, z] = shrinePoint(sign * (5.6 + j * 0.52 + random() * 0.45), d)
+        if (!plan.occupied(x, z) && nearby(x, z).d >= 9) scatter(x, z, 0.87 + j * 0.14)
+      }
 }

@@ -4,9 +4,16 @@ import { CatmullRomCurve3, MathUtils, Vector3 } from 'three'
 export const meters = 1250 / 1448
 export const { clamp, lerp, smoothstep: smooth } = MathUtils
 export type Point = [number, number]
+// Local +Z runs down the shrine steps to the upper cedar hairpin.
+export const shrine = { x: 156, z: 185, yaw: Math.atan2(3, 1) }
+const sin = Math.sin(shrine.yaw), cos = Math.cos(shrine.yaw)
+export function shrinePoint(across: number, downhill: number): Point {
+  return [shrine.x + across * cos + downhill * sin, shrine.z - across * sin + downhill * cos]
+}
+const [approachX, approachZ] = shrinePoint(0, 32)
 export const views: [string, number, number, number][] = [
   ['Village shop', 372, 849, 299],
-  ['Shrine approach', 370, 539, 97],
+  ['Shrine approach', approachX, approachZ, 360 - MathUtils.radToDeg(shrine.yaw)],
   ['Cedar hairpin', 365, 330, 57],
   ['Fuji lookout', 444, 136, 158],
   ['Upper bridge', 617, 211, 93],
@@ -14,7 +21,7 @@ export const views: [string, number, number, number][] = [
   ['Farm bends', 1212, 491, 263],
   ['Cherry lane', 955, 710, 250],
   ['Lower bridge', 734, 785, 276],
-  ['Fishing pier', 457, 895, 164]
+  ['Fishing pier', 147, 830, 173]
 ]
 
 // Clockwise from the shop turnoff. Heights above lake level are in map units.
@@ -29,7 +36,7 @@ const knots = [
   [194, 562, 25],
   [244, 538, 29],
   [261, 509, 32],
-  // Carry the shrine exit into alternating arcs between the cedar hairpins.
+  // Alternate arcs between the cedar hairpins.
   [246, 472, 36],
   [211, 452, 40],
   [163, 453, 44],
@@ -84,11 +91,11 @@ const knots = [
   [1210, 605, 32],
   [1238, 656, 29],
   [1210, 696, 26],
-  // Sweep along Cherry Lane, then unwind early for the lower bridge.
-  [1144, 701, 22],
-  [1056, 750, 18],
-  [950, 710, 13],
-  [888, 756, 10],
+  // Crest at x=950 so the eastbound view clears the next bend and reaches both piers.
+  [1144, 701, 20],
+  [1056, 750, 10.5],
+  [950, 710, 19],
+  [888, 756, 11],
   [811, 777, 8],
   [749, 786, 6],
   [699, 781, 6],
@@ -218,6 +225,19 @@ export const shore = profile([
   [1448, 804],
   [2350, 800]
 ])
+// The approach, planks, moorings and their shadows share one shoreline anchor.
+function pier(x: number, run: number, approach: Point[]) {
+  const z = shore(x) - 5
+  const end = z + run
+  const path: Point[] = [...approach, [x, z - 1]]
+  const boats = [-1, 1].map(side => ({ side, x: x + side * 6.5, z: end - 26 + side * 5 }))
+  return { x, z, end, path, boats }
+}
+export const piers = [
+  pier(150, 52, [[129, 648], [114, 704], [138, 795]]),
+  pier(1176, 70, [[1180, 699], [1191, 765]]),
+  pier(1216, 52, [[1191, 765]])
+]
 export const river = profile([
   [-600, 718],
   [-100, 815],
@@ -299,11 +319,14 @@ export function ground(x: number, z: number, road = nearby(x, z)) {
   // Grade the turnout and the two clearings.
   h = lerp(h, 131.7, 1 - smooth(Math.hypot(x - 463, z - 149), 27, 64))
   h = lerp(h, 117, 1 - smooth(Math.hypot((x - 936) * 0.55, z - 128), 32, 58))
-  h = lerp(
-    h,
-    29 + (x - 315) * 0.019 + 2.8 * smooth(x, 399, 411),
-    1 - smooth(Math.hypot((x - 378) * 0.36, z - 540), 26, 49)
-  )
+  if (Math.abs(x - shrine.x) < 60 && Math.abs(z - shrine.z) < 55) {
+    const across = (x - shrine.x) * cos - (z - shrine.z) * sin
+    const downhill = (x - shrine.x) * sin + (z - shrine.z) * cos
+    // Level the courtyard, then descend the stone steps to the hairpin.
+    const edge = Math.hypot(across, downhill - clamp(downhill, -31, 16))
+    const grade = 111.5 + 3.25 * clamp((18 - downhill) / 13, 0, 1)
+    h = lerp(h, grade, 1 - smooth(edge, 11, 24))
+  }
   // Fall away sharply just beyond the lookout rim, leaving a clear line to the lake.
   h -= smooth(z, 163, 204) * (1 - smooth(z, 204, 372)) * (1 - smooth(Math.abs(x - 470), 49, 105)) * 16
   // Leave clearance under the worn middle even on the coarser terrain grid.
@@ -322,12 +345,12 @@ export function ground(x: number, z: number, road = nearby(x, z)) {
   return lerp(cut, h, Math.max(smooth(bank, -1, 16 + canyon * 13), smooth(z, 946, 968)))
 }
 
-// Outer rails on the hillside drop-offs, with breaks for the shrine and lookout.
+// Outer rails on the hillside drop-offs, with a break for the lookout.
 export const rails = [
   [114, 430, 119, -1],
   [273, 347, 171, 1],
   [224, 273, 104, -1],
-  [195, 204, 190, 1],
+  [204, 198, 180, 1],
   [514, 144, 82, 1],
   [1050, 202, 99, 1],
   [1316, 422, 95, -1, 8.2]

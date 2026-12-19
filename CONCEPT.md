@@ -2,7 +2,9 @@
 
 A blue **Nissan Skyline GT-R (R34)** swings sideways on pale dirt. Four round taillights glow through the dust. Close to the road, grass and cherry blossoms rush past in a blur. On the horizon, snowcapped Fuji barely moves.
 
-An anime-style rally game built in **Three.js**, with one car and one map in the foothills of Mount Fuji. The pleasure is in finding a rhythm through the bends and noticing something new each time you drive them.
+The visual goal for this **Three.js** rally game is photorealism. One car, one circuit in the foothills of Mount Fuji. The pleasure is in finding a rhythm through the bends and noticing something new each time you drive them.
+
+Explore the [North Shore camera map and concept gallery](concept/north-shore-spots.html) or open the [R34 model sheet](concept/r34-model-sheet.png).
 
 ## Behind the wheel
 
@@ -11,6 +13,14 @@ An anime-style rally game built in **Three.js**, with one car and one map in the
 Lift to bring the rear around, balance the slide with the throttle, then feel all four wheels pull the Skyline out. Gravel rattles against the wheel arches. On tarmac the chatter falls away, the tires bite and the steering feels more direct.
 
 Use a [chase camera](references/viewport.jpg) with the car low in the frame and room to read the road ahead. As the rear swings out, let the camera follow the direction of travel so the driver can see the exit throughout the slide.
+
+## Counterclockwise lap
+
+The [chase gallery](concept/north-shore-spots.html#lap) pairs the current build with three photorealistic studies. The key to each shot is what the player can see before turning in.
+
+- **0.50 km · [Eastern piers](concept/photoreal/04-eastern-piers.png)**. As Cherry Lane drops away, two cream canopies catch the morning sun to the right of the racing line. The gravel sweeps left past the utility poles.
+- **2.28 km · [Upper shrine](concept/photoreal/05-upper-shrine.png)**. The gate faces the car on the descent from the lookout. White paper streamers stand out against the dark hall. Keep the mirror and the line around the left hairpin clear.
+- **3.25 km · [Western pier](concept/photoreal/06-western-pier.png)**. The trees open onto a single jetty below Fuji. The village comes in from the left. Both the bend and the spur are still gravel here.
 
 ## A lived-in landscape
 
@@ -22,8 +32,8 @@ Road bridges span clear rivers and [rocky streams](references/03.png). As the Sk
 
 Give each place a small sign of everyday life. A faded timetable hangs in a [bus shelter](references/01.png). A bicycle leans among pots of hydrangeas outside a [wooden shop](references/04.png).
 
-## Light and line
+## Earlier lighting studies
 
-Take the fine, slightly uneven contours and crisp blocks of shadow from [Abeto’s Messenger](https://messenger.abeto.co/) ([video reference](references/messenger.mp4)). Use stepped shading on the Skyline so a bright ribbon of sky slides across the blue fenders as the car turns.
+On the [Fuji descent](concept/switchbacks-chase.png), bright sky slides across the Skyline’s metallic blue fenders. The lower panels carry a fine coat of road dust. Clear morning light picks out loose stones in the wheel tracks, while haze softens the foothills across the lake.
 
-Give the landscape the depth of a hand-painted anime background. Pick out individual leaves where sunlight catches a branch, group the rest into broad shapes of green, and let distant ridges dissolve into haze. At speed, the silhouette of the next bend should read as clearly as the car.
+After rain at the [cedar hairpin](concept/photoreal/02-cedar-hairpin.png), the brake lights catch in shallow ruts. Damp gravel sprays outward as the rear tires slide. On [Cherry Lane](concept/photoreal/03-cherry-lane.png), the low sun shines through the blossoms and lights the dust from behind. Keep the next bend clear through the spray, glare and shifting shadows.

@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { cherryWood } from './materials.ts'
 import { Props, V, color, pick, random } from './geometry.ts'
 import { cherryRun, cherryStart, field, forest, meadows, type Tree } from './planting.ts'
-import { frame, ground, inPaddy, length, nearby, river, shore, roadProfile, width } from './map.ts'
+import { frame, ground, inPaddy, length, nearby, river, shore, shrinePoint, roadProfile, width } from './map.ts'
 
 const up = new V(0, 1, 0)
 function spray(
@@ -280,10 +280,8 @@ export function plant(props: Props) {
   sunflowerFields(props)
   // Fill the shaded paths and shoreline gardens without closing the lanes.
   for (const [x, z, r] of [
-    [322, 552, 22],
-    [382, 525, 28],
-    [411, 556, 19],
-    [416, 535, 13],
+    [145, 169, 14],
+    [133, 190, 16],
     [464, 167, 11],
     [358, 828, 13],
     [320, 851, 17],
@@ -299,7 +297,7 @@ export function plant(props: Props) {
       const u = x + (random() - 0.5) * r * 2,
         v = z + (random() - 0.5) * r
       if (nearby(u, v).d < 7 || (z > 890 && Math.abs(u - 460) < 5)) continue
-      if (z < 600 && Math.abs(v - (540 + 0.13 * (u - 379))) < 4) continue
+      if (z < 600 && props.planting.occupied(u, v)) continue
       props.place(
         pick(['fern', 'meadow', 'branch'] as const),
         u,
@@ -312,9 +310,10 @@ export function plant(props: Props) {
         i
       )
     }
-  for (let x = 306; x < 426; x += 1.25)
+  for (let d = -18; d < 25; d += 1.25)
     for (const side of [-1, 1]) {
-      const z = 530 + (x - 306) * 0.135 + side * (4.7 + random() * 3)
+      const [x, z] = shrinePoint(side * (6.7 + random() * 3), d)
+      if (props.planting.occupied(x, z) || nearby(x, z).d < 8) continue
       props.place(
         pick(['fern', 'meadow', 'wildflowers'] as const),
         x,
@@ -326,7 +325,7 @@ export function plant(props: Props) {
         0xf5ffd9,
         x
       )
-      if (x % 10 === 6) props.place('boulder', x, ground(x, z), z, 3.2, 2.4, 3, 0xb5c990, x)
+      if ((d + 18) % 10 === 0) props.place('boulder', x, ground(x, z), z, 3.2, 2.4, 3, 0xb5c990, x)
     }
   // Larger plants sit behind the low flowering fringe.
   for (let s = 0; s < length; s += 1.8) {
@@ -336,6 +335,7 @@ export function plant(props: Props) {
       if (random() > 0.32) continue
       const { x, z } = offset(side * (8.5 + random() * 5))
       if (inPaddy(x, z) || Math.abs(x - river(z)) < width(z) + 24) continue
+      if (x < 205 && z < 225 && props.planting.occupied(x, z)) continue
       const shrub = pick(['fern', 'branch', 'wildflowers'] as const)
       props.place(shrub, x, ground(x, z) + 0.38, z, 2.4, 1.9, 2, 0xb8dc85, s)
     }

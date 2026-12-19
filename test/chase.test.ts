@@ -4,6 +4,7 @@ import { PerspectiveCamera, Vector3 } from 'three'
 import {
   chaseCamera,
   chasePose,
+  chaseViews,
   downhillStart,
   drivingPose,
   linkStart,
@@ -11,7 +12,40 @@ import {
   renderCar
 } from '../src/chase.ts'
 import { drive, spawn, step } from '../src/driving.ts'
-import { bridges, frame, length, meters, nearby, roadProfile } from '../src/map.ts'
+import { bridges, frame, ground, length, meters, nearby, piers, roadProfile, shore, shrine, surface, views } from '../src/map.ts'
+
+test('the three new chase presets follow the counterclockwise lap on gravel', () => {
+  for (const [id, distance] of [['east-piers', 500], ['shrine', 2280], ['west-pier', 3250]] as const) {
+    const preset = chaseViews.find(view => view.id === id)
+    assert.ok(preset)
+    assert.ok(Math.abs((length - preset.s) * meters - distance) < 1)
+    assert.equal(surface(preset.s), 'Gravel')
+    const car = spawn(preset.s)
+    const heading = new Vector3(Math.sin(car.yaw), 0, -Math.cos(car.yaw))
+    assert.ok(heading.dot(chasePose(preset.s).direction) > 0.99)
+  }
+})
+
+test('the torii faces the approach and stays in the chase view above the upper hairpin', () => {
+  const { x, z, yaw } = shrine
+  const gate = new Vector3(x, ground(x, z) + 6, z)
+  const camera = new PerspectiveCamera(47.5, 16 / 9, 0.24, 11000)
+  for (const distance of [2230, 2260, 2280]) {
+    chaseCamera(camera, chasePose(length - distance / meters), 0, 0, 0.84)
+    camera.updateMatrixWorld()
+    const ndc = gate.clone().project(camera)
+    assert.ok(Math.abs(ndc.x) < (distance === 2260 ? 0.15 : 0.6))
+    assert.ok(ndc.y > 0 && ndc.y < 0.6 && ndc.z < 1)
+    const approach = camera.position.clone().sub(gate)
+    assert.ok(Math.abs(Math.atan2(approach.x, approach.z) - yaw) < 0.3)
+    for (let i = 1; i < 50; i++) {
+      const p = camera.position.clone().lerp(gate, i / 50)
+      assert.ok(p.y > ground(p.x, p.z))
+    }
+  }
+  const [, u, v, heading] = views[1]
+  assert.ok(Math.abs(Math.atan2(x - u, v - z) - (heading - 360) * Math.PI / 180) < 0.01)
+})
 
 test('the axle follows the shallow cut without rolling over a ridge at the verge', () => {
   for (const s of [downhillStart, 0, ...bridges.map(b => b.s)]) {
@@ -44,6 +78,20 @@ function shot(s: number) {
   camera.updateMatrixWorld()
   return { ...pose, camera }
 }
+
+test('the chase view clears the shoreline on both approaches to the piers', () => {
+  for (const { x } of piers) {
+    const distance = x < 450 ? 3250 : 500
+    const { camera } = shot(length - distance / meters)
+    const deck = new Vector3(x, 1, shore(x) + 27)
+    const ndc = deck.clone().project(camera)
+    assert.ok(Math.abs(ndc.x) < 0.6 && Math.abs(ndc.y) < 0.3 && Math.abs(ndc.z) < 1, 'pier at ' + x)
+    for (let i = 1; i < 100; i++) {
+      const p = camera.position.clone().lerp(deck, i / 100)
+      assert.ok(p.y > ground(p.x, p.z), 'blocked view to pier at ' + x)
+    }
+  }
+})
 
 test('the downhill shot frames the Skyline below Fuji at the concept aspect ratio', () => {
   const { center, direction, camera } = shot(downhillStart)
@@ -112,7 +160,7 @@ test('the driving camera pulls back, widens with speed and compresses on the bra
 })
 
 test('in a drift the camera leads the turn and keeps the body in view', () => {
-  const car = spawn(practiceStart)
+  const car = spawn(practiceStart, 'clockwise')
   const camera = new PerspectiveCamera(fov, aspect, 0.24, 11000)
   for (let i = 0; i < 3.5 / step; i++) {
     const t = i * step - 2.2
@@ -128,7 +176,7 @@ test('in a drift the camera leads the turn and keeps the body in view', () => {
 })
 
 test('the chase boom eases through the direction change and interpolates subframes', () => {
-  const car = spawn(linkStart)
+  const car = spawn(linkStart, 'clockwise')
   const camera = new PerspectiveCamera(fov, aspect, 0.24, 11000)
   let lastView: Vector3 | undefined, lastRate: Vector3 | undefined
   let right = 0,

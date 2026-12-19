@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { downhillStart, drivingPose, linkStart, practiceStart } from '../src/chase.ts'
+import { drivingPose, linkStart, practiceStart } from '../src/chase.ts'
 import { type Car, type Input, drive, slip, spawn, step } from '../src/driving.ts'
 import { at, bridges, frame, length, meters, nearby } from '../src/map.ts'
 
@@ -14,7 +14,7 @@ function run(car: Car, seconds: number, controls: Partial<Input>) {
 }
 
 test('at rest on a grade, braking to a stop, reversing and driving away', () => {
-  const car = spawn(downhillStart)
+  const car = spawn(nearby(1312.5, 447.3).s, 'clockwise')
   run(car, 1, { steer: 1 })
   assert.equal(car.forward, 0)
   assert.equal(car.roll, 0)
@@ -47,7 +47,7 @@ test('steering and momentum determine the path, with stronger braking on asphalt
 })
 
 function enterSlide() {
-  const car = spawn(practiceStart)
+  const car = spawn(practiceStart, 'clockwise')
   // The slide must come from the handbrake alone, without a rail impact.
   assert.equal(run(car, 2.2, { throttle: true }), false)
   const rear = car.rearSpin
@@ -60,7 +60,7 @@ function enterSlide() {
 }
 
 test('a short correction under hard braking settles without opposite lock at 144 km/h', () => {
-  const car = spawn(nearby(484, 138).s)
+  const car = spawn(nearby(484, 138).s, 'clockwise')
   car.forward = 40
   car.gas = 1
   assert.equal(run(car, 0.3, { steer: 1, brake: true }), false)
@@ -124,7 +124,7 @@ for (const target of [12, 18]) {
     const car = spawn(0)
     // Test driver looks 12 m ahead with 15 inputs per second.
     for (let i = 0; i < 15 * 320; i++) {
-      const p = at(car.s + 12 / meters)
+      const p = at(car.s - 12 / meters)
       const bearing = Math.atan2(p.x - car.x, car.z - p.z)
       const error = Math.sin(bearing - car.yaw + slip(car) * 0.45 - car.yawRate * 0.105)
       const previous = car.s
@@ -136,8 +136,8 @@ for (const target of [12, 18]) {
         brake: car.forward > speed + 1.5
       })
       assert.ok(nearby(car.x, car.z).d < 3, 'off line at ' + car.s * meters)
-      if (previous > length - 5 && car.s < 5) {
-        assert.ok(drivingPose(car).direction.dot(frame(0).dir) > 0.99)
+      if (previous > 0 && previous < 5 && car.s > length - 5) {
+        assert.ok(drivingPose(car).direction.dot(frame(0).dir) < -0.99)
         return
       }
     }
@@ -172,7 +172,7 @@ test('both bumpers clear gravel bends under power with manual countersteer', () 
     [393.4, 312.5, -1, 65, 1],
     [1118.7, 514.7, -1, 65, 0.8]
   ]) {
-    const car = spawn(nearby(x, z).s)
+    const car = spawn(nearby(x, z).s, 'clockwise')
     car.forward = speed / 3.6
     car.gas = 1
     let drifting = 0
@@ -212,7 +212,7 @@ function checkLinkedDrift(car: Car, direction: number, switchTime: number, durat
 }
 
 test('full throttle and steering through the gravel S-bend do not force a drift', () => {
-  const car = spawn(linkStart)
+  const car = spawn(linkStart, 'clockwise')
   function hold(seconds: number, steer: number) {
     for (let i = 0; i < Math.round(seconds / step); i++) {
       assert.equal(drive(car, { steer, throttle: true, brake: false, handbrake: false }), false)
@@ -228,7 +228,7 @@ test('full throttle and steering through the gravel S-bend do not force a drift'
 })
 
 test('a sharp lift in a fast gravel turn rotates the rear, then unwinding restores grip', () => {
-  const entry = spawn(linkStart)
+  const entry = spawn(linkStart, 'clockwise')
   entry.forward = 32
   entry.gas = 1
   assert.equal(run(entry, 0.3, { steer: 1, throttle: 1 }), false)
@@ -245,7 +245,7 @@ test('a sharp lift in a fast gravel turn rotates the rear, then unwinding restor
 
 test('progressive braking slows the car and leaves more steering grip at light pressure', () => {
   const speeds = [0, 0.25, 0.5, 1].map(brake => {
-    const car = spawn(linkStart)
+    const car = spawn(linkStart, 'clockwise')
     car.forward = 27
     assert.equal(run(car, 0.7, { steer: 1, brake }), false)
     return { speed: Math.hypot(car.forward, car.sideways), yawRate: car.yawRate }
@@ -255,7 +255,7 @@ test('progressive braking slows the car and leaves more steering grip at light p
 })
 
 test('one handbrake tap links right and left drifts through the S-bend', () => {
-  const car = spawn(linkStart)
+  const car = spawn(linkStart, 'clockwise')
   run(car, 2, { throttle: true })
   checkLinkedDrift(car, 1, 1.2, 2.8)
 })
@@ -266,7 +266,7 @@ for (const [section, x, z, speed, direction, switchTime] of [
   ['Cherry Lane', 951, 710, 70, -1, 1.1]
 ] as const) {
   test(section + ' supports linked slides with one steering reversal', () => {
-    const car = spawn(nearby(x, z).s)
+    const car = spawn(nearby(x, z).s, 'clockwise')
     car.forward = speed / 3.6
     car.gas = 1
     checkLinkedDrift(car, direction, switchTime, 3.1)

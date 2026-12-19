@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { drive, spawn, step } from '../src/driving.ts'
-import { meters } from '../src/map.ts'
+import { meters, wrap } from '../src/map.ts'
 import { recordLap, replays } from '../src/replay.ts'
 
 for (const profile of replays) {
@@ -19,7 +19,7 @@ for (const profile of replays) {
       assert.ok(Math.abs(frame.car.cameraYaw - car.cameraYaw) < 1e-6)
     }
     assert.equal(braked, profile.id !== 'lift-only')
-    assert.ok(lap.sample(lap.seconds + 1).car.s * meters < 1)
+    assert.ok(wrap(-lap.sample(lap.seconds + 1).car.s) * meters < 1)
     assert.deepEqual(lap.sample(37.25), corner)
   })
 }
