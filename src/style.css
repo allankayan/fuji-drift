@@ -268,7 +268,10 @@ header #hint {
 #drive:hover {
   background: #ffd26e;
 }
-body:not(.driving) :is(#speed, #status, #reset),
+body:not(.driving) :is(#status, #reset),
+body:not(.driving, .replay) #speed,
+body:not(.replay) :is(#inputs, #rate),
+.replay #drive,
 .driving :is(#play, #drive, .select, input, h1, #subtitle),
 #pedals {
   display: none;
@@ -307,6 +310,80 @@ body:not(.driving) :is(#speed, #status, #reset),
   font-weight: 750;
   margin-top: 3px;
   min-height: 15px;
+}
+.replay footer {
+  width: min(760px, 96vw);
+}
+.replay .progress {
+  white-space: nowrap;
+}
+.replay h1 {
+  font-size: clamp(24px, 3vw, 38px);
+}
+#inputs {
+  display: flex;
+  gap: 3px;
+}
+#inputs kbd {
+  width: 25px;
+  border-radius: 6px;
+  background: #ffffff19;
+  color: #d3dfe4;
+  font: 700 16px/29px system-ui, sans-serif;
+}
+#inputs .pressed {
+  background: #ffbe38;
+  color: #0b1a21;
+  text-shadow: none;
+}
+#inputs [data-input='gas'].pressed {
+  background: #6de6a8;
+}
+#inputs [data-input='brake'].pressed {
+  background: #ff8078;
+}
+#rate {
+  width: 46px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 750px) {
+  .replay nav {
+    gap: 6px;
+    padding: 8px;
+  }
+  .replay .select span,
+  .replay .select svg:last-of-type,
+  .replay #surface {
+    display: none;
+  }
+  .replay #speed {
+    min-width: 75px;
+    font-size: 11px;
+  }
+  .replay #speed strong {
+    font-size: 25px;
+  }
+}
+@media (max-width: 560px) {
+  .replay #inputs {
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: #0b1a21e8;
+    border-radius: 10px;
+    padding: 5px;
+  }
+  .replay .progress {
+    padding-right: 0;
+    border-right: 0;
+  }
+}
+@media (max-width: 359px) {
+  .replay #map {
+    display: none;
+  }
 }
 @media (any-pointer: coarse) {
   .driving:not(.clean) #pedals {

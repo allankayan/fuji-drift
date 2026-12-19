@@ -20,6 +20,7 @@ import {
 import { drive, slip, spawn, step } from './driving.ts'
 import { driveKeys, drivingInput } from './input.ts'
 import { gravelDust } from './dust.ts'
+import { recordLap, replays } from './replay.ts'
 
 const canvas = document.querySelector('canvas')!
 const loading = document.querySelector('#loading')!
@@ -76,13 +77,18 @@ marker.title = 'Preview route from here'
 marker.setAttribute('aria-label', marker.title)
 document.body.append(marker)
 const speed = document.querySelector('#speed strong')!
+const rateButton = document.querySelector<HTMLButtonElement>('#rate')!
+const indicators = document.querySelectorAll('#inputs kbd')
+let replay: ReturnType<typeof recordLap> | undefined
+let replayTime = 0
+let rate = 1
 const status = document.querySelector('#status')!
 const keys = new Set<string>()
 let car = spawn(0)
 const previous = { ...car }
 let elapsed = 0
 let startStation = 0
-let mode: 'map' | 'route' | 'view' | 'drive' = 'map',
+let mode: 'map' | 'route' | 'view' | 'drive' | 'replay' = 'map',
   s = 0,
   playing = false,
   heading = 0,
@@ -118,17 +124,30 @@ function fit() {
       innerWidth < 600
         ? 'Drag to orbit · Double-tap to reset'
         : 'W to drive · Space to play or pause · Drag to orbit · C to recenter · H to hide'
+  } else if (mode === 'replay') {
+    hint.textContent = innerWidth < 600
+      ? 'Drag to orbit · Tap the road to hide controls'
+      : 'Space to pause or play · ← → to seek · R to restart · H to hide'
   }
 }
 function resize() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65))
   renderer.setSize(innerWidth, innerHeight, false)
   fit()
+  if (replay) updateBar()
 }
 function updateBar() {
   if (mode !== 'drive') {
-    slider.value = String(s / length)
-    slider.style.setProperty('--pct', (s / length) * 100 + '%')
+    const fraction = replay ? replayTime / replay.seconds : s / length
+    slider.value = String(fraction)
+    slider.style.setProperty('--pct', fraction * 100 + '%')
+  }
+  if (replay) {
+    const timeLabel = clock(replayTime) + ' / ' + clock(replay.seconds)
+    distance.textContent = innerWidth < 410 ? clock(replayTime) : timeLabel
+    material.textContent = ((s * meters) / 1000).toFixed(2) + ' km'
+    slider.setAttribute('aria-valuetext', timeLabel)
+    return
   }
   distance.textContent =
     ((s * meters) / 1000).toFixed(2) + ' / ' + ((length * meters) / 1000).toFixed(2) + ' km'
@@ -136,18 +155,23 @@ function updateBar() {
 }
 function playback(active: boolean) {
   playing = active
-  play.title = (active ? 'Pause' : 'Play') + ' route (Space)'
+  play.title = (active ? 'Pause' : 'Play') + (replay ? ' lap' : ' route') + ' (Space)'
   play.setAttribute('aria-label', play.title)
   symbol.setAttribute('d', active ? 'M6 5H10V19H6Z M14 5H18V19H14Z' : 'M7 4 20 12 7 20Z')
 }
 function change(next: typeof mode) {
+  if (next !== 'replay') replay = undefined
+  if (next === 'replay' || mode === 'replay') document.body.classList.remove('clean')
+  slider.setAttribute('aria-label', replay ? 'Lap replay time' : 'Position on route')
+  slider.removeAttribute('aria-valuetext')
   if (next !== mode && (mode === 'drive' || next === 'drive')) {
     document.body.classList.toggle('clean', next === 'drive')
   }
   mode = next
   keys.clear()
-  vehicle.car.visible = mode === 'route' || mode === 'drive'
+  vehicle.car.visible = mode === 'route' || mode === 'drive' || mode === 'replay'
   document.body.classList.toggle('driving', mode === 'drive')
+  document.body.classList.toggle('replay', mode === 'replay')
   document.body.classList.toggle('chase', vehicle.car.visible)
   if (vehicle.car.visible) document.querySelector('header')!.append(hint)
   else document.querySelector('footer')!.prepend(hint)
@@ -176,7 +200,7 @@ function overview() {
   subtitle.textContent = 'Mount Fuji  ·  ' + ((length * meters) / 1000).toFixed(2) + ' km loop'
   hint.textContent = portrait
     ? 'Drag to orbit · Pinch to zoom · Tap the road to explore'
-    : 'W to drive · Click the road to choose a start · C for downhill chase'
+    : 'W to drive · Click the road to choose a start · L to watch a lap'
 }
 function preview(position: number, animate = false) {
   if (mode !== 'route') {
@@ -188,6 +212,52 @@ function preview(position: number, animate = false) {
   playback(animate)
   updateBar()
 }
+function clock(seconds: number) {
+  const tenths = Math.floor(seconds * 10)
+  const whole = String(Math.floor(tenths / 10) % 60).padStart(2, '0')
+  return Math.floor(tenths / 600) + ':' + whole + '.' + tenths % 10
+}
+function driftLabel() {
+  const angle = Math.round((slip(car) * 180) / Math.PI)
+  if (Math.abs(angle) < 9 || car.forward <= 6) return ''
+  return (angle > 0 ? 'Right' : 'Left') + ' drift · ' + Math.abs(angle) + '°'
+}
+function showReplay(seconds: number) {
+  if (!replay) return
+  replayTime = T.MathUtils.clamp(seconds, 0, replay.seconds)
+  const finished = replayTime === replay.seconds
+  if (finished) playback(false)
+  const frame = replay.sample(replayTime)
+  car = frame.car
+  s = finished ? length : car.s
+  const { steer, throttle, brake } = frame.input
+  const pressed = [steer < 0, !!throttle, brake, steer > 0]
+  indicators.forEach((key, i) => key.classList.toggle('pressed', pressed[i]))
+  speed.textContent = String(Math.round(Math.hypot(car.forward, car.sideways) * 3.6))
+  subtitle.textContent = finished
+    ? 'Lap complete  ·  ' + clock(replay.seconds) + '  ·  ' + replay.average.toFixed(1) + ' km/h average'
+    : 'Lap replay  ·  ' + (driftLabel() || surface(s))
+  updateBar()
+}
+function seekReplay(seconds: number) {
+  dust(0, vehicle.car)
+  playback(false)
+  showReplay(seconds)
+}
+function watchLap(profile = replays[0], start = 0) {
+  replay = recordLap(profile)
+  change('replay')
+  title.textContent = profile.name
+  rate = 1
+  rateButton.textContent = '1×'
+  seekReplay(start)
+  playback(replayTime < replay.seconds)
+}
+function togglePlayback() {
+  if (!replay) return preview(s, !playing)
+  if (replayTime === replay.seconds) seekReplay(0)
+  playback(!playing)
+}
 function startDriving() {
   if (mode !== 'drive') startStation = s
   change('drive')
@@ -195,7 +265,7 @@ function startDriving() {
   Object.assign(previous, car)
   dust(0, vehicle.car)
   elapsed = 0
-  hint.textContent = 'WASD · Shift + W for 70% · Space to slide · Shift + R to retry · H to hide'
+  hint.textContent = 'WASD · Shift + W for 70% · Space for handbrake · Shift + R to retry · H to hide'
   canvas.focus({ preventScroll: true })
   simulate(0)
 }
@@ -222,10 +292,9 @@ function simulate(dt: number) {
   if (document.body.classList.contains('clean')) return
   updateBar()
   speed.textContent = String(Math.round(Math.hypot(car.forward, car.sideways) * 3.6))
-  const angle = Math.round((slip(car) * 180) / Math.PI)
+  const drift = driftLabel()
   if (car.forward < -0.1) status.textContent = 'Reverse'
-  else if (Math.abs(angle) >= 9 && car.forward > 6)
-    status.textContent = (angle > 0 ? 'Right' : 'Left') + ' drift · ' + Math.abs(angle) + '°'
+  else if (drift) status.textContent = drift
   else if (input.handbrake) status.textContent = 'Handbrake'
   else status.textContent = car.braking ? 'Braking' : 'Skyline GT-R'
 }
@@ -249,6 +318,10 @@ function viewpoint(index: number) {
   pitch = index === 3 ? -0.1 : -0.035
   updateBar()
 }
+const lapGroup = document.createElement('optgroup')
+lapGroup.label = 'Watch a lap'
+for (const profile of replays) lapGroup.append(new Option(profile.name, profile.id))
+select.add(lapGroup)
 views.forEach(([name], i) => select.add(new Option(i + 1 + ' · ' + name, String(i))))
 select.add(new Option('R34 · Downhill chase', 'chase'))
 select.add(new Option('R34 · Drift practice', 'drift'))
@@ -264,7 +337,9 @@ function downhill() {
   select.selectedIndex = 0
 }
 select.onchange = () => {
-  if (select.value === 'chase') downhill()
+  const profile = replays.find(p => p.id === select.value)
+  if (profile) watchLap(profile)
+  else if (select.value === 'chase') downhill()
   else if (select.value === 'drift') practice()
   else if (select.value === 'link') practice(true)
   else viewpoint(Number(select.value))
@@ -273,8 +348,15 @@ select.onchange = () => {
 mapButton.addEventListener('click', overview)
 document.querySelector('#north')!.addEventListener('click', overview)
 marker.onclick = () => preview(s)
-play.addEventListener('click', () => preview(s, !playing))
-slider.oninput = () => preview(Number(slider.value) * length)
+play.addEventListener('click', togglePlayback)
+slider.oninput = () => {
+  if (replay) seekReplay(Number(slider.value) * replay.seconds)
+  else preview(Number(slider.value) * length)
+}
+rateButton.onclick = () => {
+  rate = rate === 1 ? 0.5 : rate === 0.5 ? 0.25 : 1
+  rateButton.textContent = rate + '×'
+}
 document.querySelector('#drive')!.addEventListener('click', startDriving)
 document.querySelector('#reset')!.addEventListener('click', startDriving)
 for (const button of document.querySelectorAll<HTMLButtonElement>('#pedals button')) {
@@ -290,6 +372,11 @@ window.onblur = () => keys.clear()
 window.onkeyup = (e) => keys.delete(e.code)
 window.onkeydown = (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.target === select) return
+  if (e.code === 'KeyL' && !e.repeat) watchLap()
+  if (replay && e.code === 'KeyR' && !e.repeat) {
+    seekReplay(0)
+    playback(true)
+  }
   if (mode !== 'drive' && !e.repeat && (e.code === 'KeyW' || e.code === 'ArrowUp')) startDriving()
   if (mode === 'drive') {
     if (e.code === 'KeyR' && !e.repeat) {
@@ -307,20 +394,22 @@ window.onkeydown = (e) => {
     e.code === 'Space' &&
     e.target instanceof HTMLButtonElement &&
     e.target.matches(':focus-visible') &&
-    mode !== 'route'
+    mode !== 'route' && !replay
   )
     return
   if (e.code === 'Space') {
     e.preventDefault()
-    if (!e.repeat) preview(s, !playing)
+    if (!e.repeat) togglePlayback()
   }
   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
     e.preventDefault()
-    preview(s + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 50 : 5))
+    const direction = e.key === 'ArrowRight' ? 1 : -1
+    if (replay) seekReplay(replayTime + direction * (e.shiftKey ? 0.1 : 5))
+    else preview(s + direction * (e.shiftKey ? 50 : 5))
   }
   if (e.code === 'KeyM' || e.key === 'Escape') overview()
   if (e.code === 'KeyC') {
-    if (mode === 'route') heading = pitch = 0
+    if (mode === 'route' || replay) heading = pitch = 0
     else downhill()
   }
   if (e.code === 'KeyH' && !e.repeat) document.body.classList.toggle('clean')
@@ -336,14 +425,14 @@ canvas.addEventListener('pointermove', (e) => {
   heading += e.movementX * 0.004
   const dy = e.movementY * 0.004
   pitch =
-    mode === 'route' ? T.MathUtils.clamp(pitch - dy, -0.1, 1.1) : T.MathUtils.clamp(pitch - dy, -1.35, 1.35)
+    mode === 'route' || replay ? T.MathUtils.clamp(pitch - dy, -0.1, 1.1) : T.MathUtils.clamp(pitch - dy, -1.35, 1.35)
 })
 canvas.addEventListener('dblclick', () => {
-  if (mode === 'route') heading = pitch = 0
+  if (mode === 'route' || replay) heading = pitch = 0
 })
 canvas.addEventListener('pointerup', (e) => {
   if (pointer.distanceTo(new T.Vector2(e.clientX, e.clientY)) > 5) return
-  if (mode === 'drive' && e.pointerType === 'touch') document.body.classList.toggle('clean')
+  if ((mode === 'drive' || replay) && e.pointerType === 'touch') document.body.classList.toggle('clean')
   if (mode !== 'map') return
   const raycaster = new T.Raycaster()
   raycaster.setFromCamera(
@@ -376,7 +465,7 @@ function positionCamera() {
     fit()
   } else {
     if (vehicle.car.visible) {
-      const driving = mode === 'drive' ? renderCar(previous, car, elapsed / step) : undefined
+      const driving = replay ? car : mode === 'drive' ? renderCar(previous, car, elapsed / step) : undefined
       const pose = driving ? drivingPose(driving) : chasePose(s)
       vehicle.update(s, pose, driving)
       const inset = document.body.classList.contains('clean') ? 0 : innerHeight <= 540 ? 80 : 112
@@ -392,7 +481,10 @@ function positionCamera() {
 }
 
 function launch() {
-  if (location.hash === '#map') overview()
+  const [id, seconds] = location.hash.slice(1).split('/')
+  const profile = replays.find(p => p.id === id)
+  if (profile) watchLap(profile, Number(seconds) || 0)
+  else if (location.hash === '#map') overview()
   else if (location.hash === '#drift') practice()
   else if (location.hash === '#link') practice(true)
   else if (location.hash === '#chase') downhill()
@@ -413,12 +505,14 @@ renderer.setAnimationLoop((now) => {
   const dt = T.MathUtils.clamp((now - last) / 1000, 0, 0.1)
   last = now
   if (mode === 'drive') simulate(dt)
+  else if (replay && playing) showReplay(replayTime + dt * rate)
   else if (playing) {
     s = wrap(s + (dt * 22) / meters)
     updateBar()
   }
   positionCamera()
-  dust(dt, vehicle.car, mode === 'drive' ? car : undefined)
+  if (replay) dust(playing ? dt * rate : 0, vehicle.car, car)
+  else dust(dt, vehicle.car, mode === 'drive' ? car : undefined)
   windTime.value = time.value = now / 1000
   flutter(time.value, camera.position)
   if (mode !== 'map') updateMirrors(renderer, camera)

@@ -8,7 +8,7 @@ const halfWheelbase = wheelbase / 2
 const turns = Math.round((length * meters) / (2 * Math.PI * 0.3266))
 export const downhillStart = nearby(1312.5, 447.3).s
 // Anchor each run-up to its bend so earlier route edits don't move turn-in.
-export const practiceStart = nearby(236, 273).s
+export const practiceStart = nearby(231, 273).s
 export const linkStart = nearby(477.4, 138).s
 const up = new T.Vector3(0, 1, 0)
 const origin = new T.Vector3()
@@ -66,14 +66,14 @@ export function drivingPose(car: Car) {
     return new T.Vector3(x, onDeck(x, z), z).normalize()
   }
   const center = new T.Vector3(car.x, p.y + onDeck(car.x - p.x, car.z - p.z), car.z)
-  const pace = T.MathUtils.smoothstep(car.cameraSpeed, 0, 38)
+  const pace = T.MathUtils.smoothstep(car.cameraSpeed, 0, 36)
   const lean = car.cameraLean
   const rig = {
-    behind: 6.35 + 0.25 * pace + 0.5 * car.cameraSurge,
-    height: 2.02 - 0.19 * pace + 0.38 * lean * lean + car.heave * 0.4,
-    fovBoost: 13 * pace + 2 * car.cameraSurge,
-    look: 0.17 * lean,
-    bank: -0.024 * lean
+    behind: 6.35 + 0.25 * pace + 0.41 * car.cameraSurge,
+    height: 2.02 - 0.19 * pace + 0.23 * lean * lean + car.heave * 0.15,
+    fovBoost: 12.5 * pace + 0.65 * car.cameraSurge,
+    look: 0.15 * lean,
+    bank: -0.015 * lean
   }
   const trailing = new T.Vector3(
     Math.sin(car.cameraYaw),

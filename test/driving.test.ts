@@ -6,7 +6,11 @@ import { at, bridges, frame, length, meters, nearby } from '../src/map.ts'
 
 function run(car: Car, seconds: number, controls: Partial<Input>) {
   const input = { throttle: false, brake: false, steer: 0, handbrake: false, ...controls }
-  for (let i = 0; i < Math.round(seconds / step); i++) drive(car, input)
+  let hit = false
+  for (let i = 0; i < Math.round(seconds / step); i++) {
+    if (drive(car, input)) hit = true
+  }
+  return hit
 }
 
 test('at rest on a grade, braking to a stop, reversing and driving away', () => {
@@ -44,15 +48,26 @@ test('steering and momentum determine the path, with stronger braking on asphalt
 
 function enterSlide() {
   const car = spawn(practiceStart)
-  run(car, 2.2, { throttle: true })
+  // The slide must come from the handbrake alone, without a rail impact.
+  assert.equal(run(car, 2.2, { throttle: true }), false)
   const rear = car.rearSpin
-  run(car, 0.25, { throttle: true, steer: 1, handbrake: true })
+  assert.equal(run(car, 0.25, { throttle: true, steer: 1, handbrake: true }), false)
   assert.equal(car.rearSpin, rear)
   assert.ok(car.frontSpin < rear)
-  run(car, 0.55, { throttle: true, steer: 1 })
+  assert.equal(run(car, 0.55, { throttle: true, steer: 1 }), false)
   assert.ok(slip(car) > 0.4)
   return car
 }
+
+test('a short correction under hard braking settles without opposite lock at 144 km/h', () => {
+  const car = spawn(nearby(484, 138).s)
+  car.forward = 40
+  car.gas = 1
+  assert.equal(run(car, 0.3, { steer: 1, brake: true }), false)
+  assert.ok(car.yawRate > 0.35 && Math.abs(slip(car)) < 0.15)
+  assert.equal(run(car, 0.5, { brake: true }), false)
+  assert.ok(Math.abs(car.yawRate) < 0.08 && Math.abs(slip(car)) < 0.05)
+})
 
 test('power opens the drift and easing off restores rear traction with the same countersteer', () => {
   const entry = enterSlide()
@@ -195,6 +210,23 @@ function checkLinkedDrift(car: Car, direction: number, switchTime: number, durat
   }
   assert.ok(first > 0.8 && second > 0.4 && transition < 0.2)
 }
+
+test('held steering links two power slides on gravel without the handbrake', () => {
+  const car = spawn(linkStart)
+  function hold(seconds: number, steer: number, throttle = true) {
+    for (let i = 0; i < Math.round(seconds / step); i++) {
+      assert.equal(drive(car, { steer, throttle, brake: false, handbrake: false }), false)
+      checkClearance(car)
+    }
+  }
+  hold(2, 0)
+  hold(1.4, 1)
+  assert.ok(slip(car) > 0.26)
+  hold(0.9, -1)
+  assert.ok(slip(car) < -0.26)
+  hold(1.3, 0, false)
+  assert.ok(Math.abs(slip(car)) < 0.08 && car.forward > 18)
+})
 
 test('one handbrake tap links right and left drifts through the S-bend', () => {
   const car = spawn(linkStart)

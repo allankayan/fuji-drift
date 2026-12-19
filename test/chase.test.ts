@@ -109,6 +109,7 @@ test('in a drift the camera leads the turn and keeps the body in view', () => {
 test('the chase boom eases through the direction change and interpolates subframes', () => {
   const car = spawn(linkStart)
   const camera = new PerspectiveCamera(fov, aspect, 0.24, 11000)
+  let lastView: Vector3 | undefined, lastRate: Vector3 | undefined
   let right = 0,
     left = 0
   for (let i = 0; i < 4.8 / step; i++) {
@@ -126,6 +127,15 @@ test('the chase boom eases through the direction change and interpolates subfram
     const prior = camera.quaternion.clone()
     chaseCamera(camera, pose, 0, 0, 0.84, fov)
     if (i) assert.ok(camera.quaternion.angleTo(prior) < 0.02)
+    // Bound abrupt changes in pan and tilt even when each frame moves
+    // only a little. Measure the final view, including turn lead and grade.
+    const view = camera.getWorldDirection(new Vector3())
+    if (lastView) {
+      const rate = view.clone().sub(lastView).multiplyScalar(1 / step)
+      if (lastRate) assert.ok(rate.distanceTo(lastRate) / step < 3.5)
+      lastRate = rate
+    }
+    lastView = view
     right = Math.max(right, car.cameraYawRate)
     left = Math.min(left, car.cameraYawRate)
   }

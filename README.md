@@ -24,7 +24,13 @@ Press **M** or open `#map` to choose another start. Click the road or seek in th
 
 On a standard gamepad, use the left stick for steering, the right trigger for analog throttle, the left trigger for brake/reverse and the bottom face button for the handbrake. Touchscreens have steering, Slide, Brake and Gas buttons.
 
+For a first lap, ease off the throttle before a bend and use short steering taps. Release the key as the car points toward the exit. For tight hairpins, brake on approach and get back on the throttle as you unwind the steering. Holding full lock scrubs speed, so a smooth line pays off.
+
 ### Drifting
+
+On gravel, hold the throttle and steer into a bend at speed to start a power slide. A short tap makes a smaller correction. Unwind the wheel and ease off to straighten up. The handbrake gives a sharper entry when you want more rotation.
+
+Try `#link` without the handbrake. Hold **W** for two seconds, add **D** for 1.4 seconds, switch to **A** for about 0.9 seconds, then release both keys to let the car settle.
 
 Choose **Views → R34 · Drift practice** from the map, or open `#drift`. Approach the uphill right at 65–70 km/h, steer right and tap **Space** for about a quarter second. Release the handbrake. Use short left inputs to catch the slide. More throttle pushes the rear out. Ease back to 70% or lift to bring the car in line. Holding the handbrake keeps the rear wheels locked.
 
@@ -32,7 +38,22 @@ To link drifts, choose **Views → R34 · Linked drifts** or open `#link`. Hold 
 
 On a flying lap, try the right–left on the cedar climb at 0.85 km (90 km/h), the right–left by the rice terraces at 2.50 km (80 km/h) and the left–right under the cherries at 3.11 km (70 km/h). Tap the handbrake once on entry and reverse steering about a second later.
 
-The [driving model](src/driving.ts) runs at 120 Hz. Both axles share tire grip between drive and cornering forces. The R34 sends 72% of requested drive to the rear, with spare torque going to the front when rear grip runs out. The driver supplies all steering and countersteering. Surface, grade, loose shoulders and physical boundaries still matter. There is no prediction of the road ahead or grip correction toward the centreline.
+The [driving model](src/driving.ts) runs at 120 Hz. Each axle shares tire grip between acceleration and cornering. The R34 requests 62% rear drive while gripping and up to 72% in a slide. Excess torque goes to the front when rear grip runs out. Grip builds back gradually through a drift transition. The driver supplies all steering, countersteering and braking. The physics responds to surface, grade, shoulders and physical boundaries without reading upcoming turns or steering toward the centerline.
+
+### Testing the handling
+
+Run `node --experimental-strip-types test/laps.ts` for 20 seeded laps per [simulated driver](src/laps.ts). The drivers use analog steering and judge their line by the direction of travel through each slide. They estimate corner speeds from the map and vary their aim, timing and speed estimates. The lift-only driver uses beginner timing with a shorter preview and no brakes. The tests also cover digital steering separately.
+
+All start from rest with no resets. A clean lap has no boundary contacts. Repeated contact within half a second counts as one encounter. Wide time measures seconds with the car center more than 4 m from the road centerline. These runs compare handling changes under repeatable conditions. They don't measure how real players read the road from the chase camera.
+
+## Watch a simulated lap
+
+Press **L** for the experienced driver, or use **Views → Watch a lap** to choose a driver. The chase camera follows the first seeded run from the handling tests. The arrows show steering direction in yellow, throttle in green and braking in red. The subtitle shows drift direction and angle from 9° onward.
+
+- **Space** pauses or resumes. **R** restarts the lap. Playback stops at the finish.
+- Drag the timeline or use **← / →** to seek five seconds. Hold **Shift** to step by a tenth of a second.
+- Click **1×** to cycle through half speed, quarter speed and normal speed. Drag to orbit, **C** to recenter and **H** to hide the controls.
+- Open `#experienced`, `#regular`, `#beginner` or `#lift-only` directly. Append a start time in seconds, such as `#experienced/33` for the cedar hairpin or `#experienced/86` for the farm descent.
 
 ## Map and automatic preview
 
