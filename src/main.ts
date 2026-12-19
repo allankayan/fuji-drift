@@ -1,11 +1,12 @@
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { Props, V } from './geometry.ts'
+import { artworkReady } from './materials.ts'
+import { Props, V, windTime } from './geometry.ts'
 import { landscape, horizon } from './land.ts'
 import { at, ground, length, meters, nearby, surface, views, wrap } from './map.ts'
-import { roads } from './road.ts'
+import { mirrors, roads } from './road.ts'
 import { places } from './places.ts'
-import { plant } from './trees.ts'
+import { petals, plant } from './trees.ts'
 import {
   chaseCamera,
   chasePose,
@@ -27,23 +28,25 @@ renderer.shadowMap.enabled = true
 renderer.shadowMap.type = T.PCFShadowMap
 renderer.shadowMap.autoUpdate = false
 const scene = new T.Scene()
-const sunDirection = new V(-924, 1160, 884)
+const sunDirection = new V(924, 1160, 884)
 const sun = new T.DirectionalLight(0xfff1d0, 3.04)
 sun.castShadow = true
 sun.shadow.mapSize.set(4096, 4096)
 sun.shadow.bias = -0.00015
 sun.shadow.normalBias = 0.14
-scene.add(sun, sun.target, new T.HemisphereLight(0xe0f3ff, 0xd4c19e, 1.48))
+scene.add(sun, sun.target, new T.HemisphereLight(0xc0e0ff, 0xe7d2c8, 1.52))
 const sky = horizon(scene)
 T.MathUtils.seededRandom(34)
 const props = new Props()
 const time = landscape(scene, props)
 const roadMesh = roads(scene, props)
+const updateMirrors = mirrors(scene, props)
 places(scene, props)
 plant(props)
+const flutter = petals(scene)
 props.flush(scene)
-const vehicle = await loadCar(sunDirection).catch((error) => {
-  loading.textContent = 'Could not load the Skyline. Reload to try again.'
+const [vehicle] = await Promise.all([loadCar(sunDirection), artworkReady]).catch((error) => {
+  loading.textContent = 'Could not load the scene. Reload to try again.'
   throw error
 })
 scene.add(vehicle.car)
@@ -162,10 +165,10 @@ function overview() {
   updateBar()
   // Align the long side of the loop with the screen in portrait.
   const portrait = camera.aspect < 0.82
-  const zoom = portrait ? Math.max(3070, 2100 / camera.aspect) : Math.max(2090, 2890 / camera.aspect)
+  const zoom = portrait ? Math.max(3070, 1900 / camera.aspect) : Math.max(1880, 2890 / camera.aspect)
   controls.maxDistance = Math.max(3900, zoom)
   controls.target.set(709, 52, 551)
-  const direction = portrait ? new V(-0.574, 0.819, 0) : new V(0, 0.819, 0.574)
+  const direction = portrait ? new V(-0.38, 0.925, 0) : new V(0, 0.89, 0.456)
   camera.position.copy(controls.target).addScaledVector(direction, zoom)
   controls.update()
   fit()
@@ -236,7 +239,8 @@ function viewpoint(index: number) {
       ? 'Drag to look around · Tap the camera for more views'
       : 'Drag to look around · 1–9, 0 to switch views · M for map'
   const road = nearby(x, z)
-  s = Number.isFinite(road.d) ? road.s : nearby(x, 755).s
+  // Beyond the spatial index, Drive starts at the corresponding turnoff.
+  s = Number.isFinite(road.d) ? road.s : index === 1 ? nearby(262, 517).s : nearby(x, 755).s
   const y = road.d < 6 ? road.y : ground(x, z)
   camera.position.set(x, y + 2.3 / meters, z)
   // Step out onto the raised lookout to see over the lip of the ridge.
@@ -415,7 +419,9 @@ renderer.setAnimationLoop((now) => {
   }
   positionCamera()
   dust(dt, vehicle.car, mode === 'drive' ? car : undefined)
-  time.value = now / 1000
+  windTime.value = time.value = now / 1000
+  flutter(time.value, camera.position)
+  if (mode !== 'map') updateMirrors(renderer, camera)
   renderer.render(scene, camera)
   if (loading.isConnected) loading.remove()
 })

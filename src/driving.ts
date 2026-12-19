@@ -74,8 +74,8 @@ function contact(car: Car) {
   const along = nx * sin - nz * cos,
     across = nx * cos + nz * sin
   const bridge = bridges.some((b) => Math.abs(car.s - b.s) < b.half + 2.5)
-  const rail = rails.some((r) => r.side === side && car.s >= r.start - 2 && car.s <= r.start + r.run + 2)
-  const edge = bridge ? 5.85 : rail ? 6.8 : 8
+  const rail = rails.find((r) => r.side === side && car.s >= r.start - 2 && car.s <= r.start + r.run + 2)
+  const edge = bridge ? 5.85 : rail ? rail.offset - 0.2 : 8
   const extent = (0.9 * Math.abs(across) + 2.3 * Math.abs(along)) / meters
   const penetration = (car.x - p.x) * nx + (car.z - p.z) * nz + extent - edge
   if (penetration <= 0) return

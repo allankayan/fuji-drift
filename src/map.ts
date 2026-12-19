@@ -5,16 +5,16 @@ export const meters = 1250 / 1448
 export const { clamp, lerp, smoothstep: smooth } = MathUtils
 export type Point = [number, number]
 export const views: [string, number, number, number][] = [
-  ['Village shop', 393, 848, 292],
-  ['Shrine approach', 313, 532, 92],
-  ['Cedar hairpin', 308, 344, 65],
+  ['Village shop', 372, 849, 299],
+  ['Shrine approach', 370, 539, 97],
+  ['Cedar hairpin', 365, 330, 57],
   ['Fuji lookout', 444, 136, 158],
-  ['Upper bridge', 588, 206, 96],
-  ['Timber yard', 810, 165, 80],
+  ['Upper bridge', 617, 211, 93],
+  ['Timber yard', 856, 154, 83],
   ['Farm bends', 1212, 487, 247],
   ['Cherry lane', 955, 728, 250],
-  ['Lower bridge', 763, 786, 277],
-  ['Fishing pier', 449, 878, 161]
+  ['Lower bridge', 734, 785, 276],
+  ['Fishing pier', 457, 895, 164]
 ]
 
 // Clockwise from the shop turnoff. Heights above lake level are in map units.
@@ -213,7 +213,7 @@ export const water = profile([
   [916, 0],
   [960, 0]
 ])
-export const width = (z: number) => 11 + 3 * Math.sin(z * 0.054) + 5 * smooth(z, 540, 770)
+export const width = (z: number) => 14 + 3 * Math.sin(z * 0.054) + 5 * smooth(z, 540, 770)
 const west = profile([
   [-600, 245],
   [0, 161],
@@ -237,6 +237,22 @@ const east = profile([
   [732, 13],
   [896, 0]
 ])
+// Eastern rice terraces [center X, center Z, water level, half width, half depth].
+export const paddies = [
+  [1128, 448, 49, 17, 12],
+  [1128, 475, 46, 17, 10],
+  [1166, 456, 50, 16, 11],
+  [1166, 475, 49.5, 16, 4],
+  [1200, 438, 60, 14, 14],
+  [1200, 466, 53, 14, 9],
+  [1034, 420, 53, 28, 17],
+  [1034, 462, 48, 28, 18],
+  [1089, 414, 56, 17, 18],
+  [1089, 456, 53, 17, 19]
+]
+export function inPaddy(x: number, z: number) {
+  return paddies.some(([cx, cz, , w, d]) => Math.abs(x - cx) < w + 2 && Math.abs(z - cz) < d + 2)
+}
 export function ground(x: number, z: number, road = nearby(x, z)) {
   const bank = Math.abs(x - river(z)) - width(z),
     coast = shore(x) - z
@@ -249,21 +265,34 @@ export function ground(x: number, z: number, road = nearby(x, z)) {
   // Grade the turnout and the two clearings.
   h = lerp(h, 131.7, 1 - smooth(Math.hypot(x - 463, z - 149), 27, 64))
   h = lerp(h, 117, 1 - smooth(Math.hypot((x - 936) * 0.55, z - 128), 32, 58))
-  h = lerp(h, 29 + (x - 315) * 0.019, 1 - smooth(Math.hypot((x - 378) * 0.36, z - 540), 26, 49))
+  h = lerp(
+    h,
+    29 + (x - 315) * 0.019 + 2.8 * smooth(x, 399, 411),
+    1 - smooth(Math.hypot((x - 378) * 0.36, z - 540), 26, 49)
+  )
   // Fall away sharply just beyond the lookout rim, leaving a clear line to the lake.
   h -= smooth(z, 163, 204) * (1 - smooth(z, 204, 372)) * (1 - smooth(Math.abs(x - 470), 49, 105)) * 16
   h = lerp(h, road.y - 0.16, 1 - smooth(road.d, 8, Math.min(31, 21 + z * 0.013)))
+  if (x > 998 && x < 1220 && z > 386 && z < 496)
+    for (const [cx, cz, level, w, d] of paddies) {
+      const edge = Math.max(Math.abs(x - cx) - w, Math.abs(z - cz) - d)
+      h = lerp(h, level - 0.38, (1 - smooth(edge, 0, 4)) * smooth(road.d, 8, 11))
+    }
+  // Level the log loading apron beside the rising road.
+  const yard = Math.hypot((x - 891) * 0.5, z - 133)
+  h = lerp(h, 116.9, (1 - smooth(yard, 23, 40)) * smooth(road.d, 8, 17))
   const canyon = 1 - smooth(z, 500, 745)
   const cut = water(z) + Math.min(0.5, bank * 0.52)
   return lerp(cut, h, Math.max(smooth(bank, -1, 16 + canyon * 13), smooth(z, 946, 968)))
 }
 
-// Outer rails on the western drop-offs, with breaks for the shrine and lookout.
+// Outer rails on the hillside drop-offs, with breaks for the shrine and lookout.
 export const rails = [
   [114, 430, 119, -1],
   [273, 347, 171, 1],
   [224, 273, 104, -1],
   [195, 204, 190, 1],
   [514, 144, 82, 1],
-  [1050, 202, 99, 1]
-].map(([x, z, run, side]) => ({ start: nearby(x, z).s, run, side }))
+  [1050, 202, 99, 1],
+  [1316, 422, 95, -1, 8.2]
+].map(([x, z, run, side, offset = 7]) => ({ start: nearby(x, z).s, run, side, offset }))

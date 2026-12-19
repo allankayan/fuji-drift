@@ -52,3 +52,9 @@ During automatic playback the [camera rig](src/chase.ts) follows the direction o
 In [src/map.ts](src/map.ts), the road knots are `[x, z, height]` in the 1448 × 1086 painting's coordinates. East is +X, south is +Z, and lake level is Y = 0. One unit represents 1250/1448 metres. The distance origin is the village turnoff, heading west. The loop measures about 3.49 km using the traced bends and approximate grades.
 
 `at(s)` and `frame(s)` sample the road by distance in map units. Use the road height for the deck and `ground(x, z)` for the land underneath it. [src/land.ts](src/land.ts) builds the terrain, water and skyline. [src/road.ts](src/road.ts), [src/places.ts](src/places.ts) and [src/trees.ts](src/trees.ts) populate the scene.
+
+## Environment artwork
+
+The [world texture directory](assets/world/README.md) contains the WebP files and generation prompts. The game loads these locally. The two panoramas share a horizon with the lake shader. The bearing of Fuji changes with the camera position. The roadside mirrors share one small render target, updated for a nearby bend.
+
+The [aerial painting](concept/north-shore-aerial.png) remains the reference for the road trace. The ten in-game cameras use [views](src/map.ts), with some positions moved closer to the landmarks to match their framing in the [painted studies](concept/targets/prompts.md). The rice terraces and guardrail offsets in the same file drive both the rendered geometry and clearance checks.

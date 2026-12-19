@@ -8,6 +8,8 @@ import {
   length,
   meters,
   nearby,
+  paddies,
+  rails,
   river,
   surface,
   water,
@@ -47,4 +49,25 @@ test('there are two river crossings and each has a deck above water', () => {
   assert.equal(surface(bridges[1].s), 'Asphalt')
   assert.equal(surface(nearby(1212, 487).s), 'Gravel')
   assert.equal(surface(0), 'Asphalt')
+})
+
+test('rice terraces stay flooded and their banks clear the shoulder', () => {
+  for (const [x, z, level, w, d] of paddies) {
+    for (let i = -w; i <= w; i += 2)
+      for (let j = -d; j <= d; j += 2) {
+        assert.ok(nearby(x + i, z + j).d > 11, 'bank on road at ' + [x + i, z + j])
+        assert.ok(ground(x + i, z + j) < level, 'dry bed at ' + [x + i, z + j])
+      }
+  }
+})
+
+test('guardrails keep the full driving surface open through bends', () => {
+  for (const { start, run, side, offset } of rails) {
+    for (let i = 0; i + 4 <= run; i += 4) {
+      const a = frame(start + i).offset(side * offset)
+      const b = frame(start + i + 4).offset(side * offset)
+      const mid = a.lerp(b, 0.5)
+      assert.ok(nearby(mid.x, mid.z).d >= offset - 0.2)
+    }
+  }
 })
