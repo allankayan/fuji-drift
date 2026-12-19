@@ -1,0 +1,259 @@
+import { CatmullRomCurve3, MathUtils, Vector3 } from 'three'
+
+// Keep the north-up painting's pixels as plan coordinates. +x east, +z south.
+export const meters = 1250 / 1448
+export const { clamp, lerp, smoothstep: smooth } = MathUtils
+export type Point = [number, number]
+export const views: [string, number, number, number][] = [
+  ['Village shop', 393, 848, 292],
+  ['Shrine approach', 313, 532, 92],
+  ['Cedar hairpin', 308, 344, 65],
+  ['Fuji lookout', 444, 136, 158],
+  ['Upper bridge', 588, 206, 96],
+  ['Timber yard', 810, 165, 80],
+  ['Farm bends', 1212, 487, 247],
+  ['Cherry lane', 955, 728, 250],
+  ['Lower bridge', 763, 786, 277],
+  ['Fishing pier', 449, 878, 161]
+]
+
+// Clockwise from the shop turnoff. Heights above lake level are in map units.
+const knots = [
+  [450, 754, 6],
+  [389, 745, 6.6],
+  [308, 716, 8],
+  [217, 703, 10],
+  [148, 677, 13],
+  [126, 637, 16],
+  [138, 595, 20],
+  [194, 562, 25],
+  [244, 538, 29],
+  [261, 509, 32],
+  [244, 479, 36],
+  [183, 459, 42],
+  [122, 436, 48],
+  [99, 400, 52],
+  [113, 368, 56],
+  [156, 354, 60],
+  [254, 348, 69],
+  [334, 339, 76],
+  [387, 319, 81],
+  [402, 292, 84],
+  [382, 271, 87],
+  [337, 266, 91],
+  [231, 273, 100],
+  [185, 264, 104],
+  [172, 235, 107],
+  [192, 204, 111],
+  [240, 188, 115],
+  [327, 176, 122],
+  [412, 148, 129],
+  [472, 138, 132],
+  [519, 145, 130],
+  [584, 202, 119],
+  [620, 212, 114],
+  [672, 214, 109],
+  [724, 215, 104],
+  [756, 207, 102],
+  [825, 160, 111],
+  [877, 155, 116],
+  [911, 173, 118],
+  [946, 220, 116],
+  [980, 230, 113],
+  [1059, 200, 105],
+  [1107, 210, 100],
+  [1144, 248, 94],
+  [1176, 326, 84],
+  [1208, 353, 79],
+  [1293, 389, 70],
+  [1317, 429, 65],
+  [1295, 469, 60],
+  [1212, 487, 53],
+  [1145, 499, 47],
+  [1106, 531, 43],
+  [1121, 570, 39],
+  [1216, 616, 32],
+  [1238, 656, 29],
+  [1210, 696, 26],
+  [1090, 733, 19],
+  [951, 728, 13],
+  [914, 731, 11],
+  [801, 782, 7],
+  [749, 786, 6],
+  [699, 781, 6],
+  [646, 776, 6],
+  [580, 769, 6],
+  [515, 762, 6]
+]
+export const route = new CatmullRomCurve3(
+  knots.map(([x, z, y]) => new Vector3(x, y, z)),
+  true
+)
+route.arcLengthDivisions = 6000
+export const length = route.getLength()
+export const wrap = (s: number) => MathUtils.euclideanModulo(s, length)
+export const at = (s: number) => route.getPointAt(wrap(s) / length)
+export function frame(s: number) {
+  const p = at(s),
+    dir = at(s + 0.5)
+      .sub(at(s - 0.5))
+      .normalize()
+  const right = new Vector3(-dir.z, 0, dir.x).normalize()
+  return { p, dir, right, offset: (d: number) => p.clone().addScaledVector(right, d) }
+}
+
+// Index short road segments once for terrain grading, planting and picking.
+const cell = 48
+const cells = new Map<number, number[]>()
+const count = Math.ceil(length / 4)
+const samples = route.getSpacedPoints(count)
+const key = (i: number, j: number) => i + j * 1024
+for (let n = 0; n < count; n++) {
+  const p = samples[n],
+    i = Math.floor(p.x / cell),
+    j = Math.floor(p.z / cell)
+  for (let u = i - 1; u <= i + 1; u++)
+    for (let v = j - 1; v <= j + 1; v++) {
+      const k = key(u, v)
+      if (!cells.has(k)) cells.set(k, [])
+      cells.get(k)!.push(n)
+    }
+}
+export function nearby(x: number, z: number) {
+  let best = Infinity,
+    s = 0,
+    y = 0
+  const indices = cells.get(key(Math.floor(x / cell), Math.floor(z / cell)))
+  if (indices)
+    for (const n of indices) {
+      const a = samples[n],
+        b = samples[n + 1],
+        dx = b.x - a.x,
+        dz = b.z - a.z
+      const t = clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1)
+      const d = (a.x + t * dx - x) ** 2 + (a.z + t * dz - z) ** 2
+      if (d < best) {
+        best = d
+        s = ((n + t) * length) / count
+        y = lerp(a.y, b.y, t)
+      }
+    }
+  return { d: Math.sqrt(best), s, y }
+}
+export const bridges = [
+  { s: nearby(673, 214).s, half: 42 },
+  { s: nearby(646, 776).s, half: 50 }
+]
+export const pavementEnd = nearby(251, 532).s,
+  pavementStart = nearby(722, 783).s
+export function surface(s: number) {
+  s = wrap(s)
+  if (Math.abs(s - bridges[0].s) < bridges[0].half) return 'Concrete'
+  return s < pavementEnd || s > pavementStart ? 'Asphalt' : 'Gravel'
+}
+
+function profile(points: Point[]) {
+  return (x: number) => {
+    let i = 0
+    while (i < points.length - 2 && points[i + 1][0] < x) i++
+    const a = points[Math.max(0, i - 1)],
+      b = points[i],
+      c = points[i + 1],
+      d = points[Math.min(points.length - 1, i + 2)]
+    const w = c[0] - b[0],
+      t = clamp((x - b[0]) / w, 0, 1)
+    return (
+      lerp(b[1], c[1], t * t * (3 - 2 * t)) +
+      w * t * (1 - t) * (((1 - t) * (c[1] - a[1])) / (c[0] - a[0]) - (t * (d[1] - b[1])) / (d[0] - b[0]))
+    )
+  }
+}
+export const shore = profile([
+  [-600, 830],
+  [0, 776],
+  [83, 794],
+  [171, 863],
+  [279, 878],
+  [410, 912],
+  [550, 916],
+  [646, 945],
+  [794, 907],
+  [977, 825],
+  [1130, 838],
+  [1233, 788],
+  [1448, 804],
+  [2350, 800]
+])
+export const river = profile([
+  [-600, 718],
+  [-100, 815],
+  [0, 790],
+  [108, 678],
+  [160, 693],
+  [213, 673],
+  [327, 714],
+  [441, 600],
+  [534, 702],
+  [593, 667],
+  [660, 569],
+  [712, 593],
+  [776, 646],
+  [838, 637],
+  [960, 674]
+])
+export const water = profile([
+  [-600, 202],
+  [-70, 148],
+  [120, 109],
+  [215, 87],
+  [360, 62],
+  [540, 28],
+  [680, 9],
+  [780, 1.3],
+  [916, 0],
+  [960, 0]
+])
+export const width = (z: number) => 11 + 3 * Math.sin(z * 0.054) + 5 * smooth(z, 540, 770)
+const west = profile([
+  [-600, 245],
+  [0, 161],
+  [142, 126],
+  [235, 97],
+  [350, 68],
+  [450, 41],
+  [530, 25],
+  [641, 14],
+  [754, 6],
+  [920, 0]
+])
+const east = profile([
+  [-600, 209],
+  [0, 151],
+  [150, 115],
+  [284, 88],
+  [429, 61],
+  [545, 39],
+  [643, 24],
+  [732, 13],
+  [896, 0]
+])
+export function ground(x: number, z: number, road = nearby(x, z)) {
+  const bank = Math.abs(x - river(z)) - width(z),
+    coast = shore(x) - z
+  const hill = smooth(coast, 80, 335)
+  const rough = Math.sin(x * 0.042 + z * 0.019) * Math.cos(z * 0.047) + 0.4 * Math.cos(x * 0.083 - z * 0.06)
+  let h = lerp(west(z), east(z), smooth(x, 510, 820))
+  h += hill * (Math.cos(x * 0.024 - z * 0.012) * 6 + rough * 3.2 + Math.sin(z * 0.011 + x * 0.028) * 4)
+  h += smooth(-x, -115, 400) * hill * 95 + smooth(x, 1320, 1830) * hill * 83
+  h = lerp(0.047 * coast, h, smooth(coast, 25, 132))
+  // Grade the turnout and the two clearings.
+  h = lerp(h, 131.7, 1 - smooth(Math.hypot(x - 463, z - 149), 27, 64))
+  h = lerp(h, 117, 1 - smooth(Math.hypot((x - 936) * 0.55, z - 128), 32, 58))
+  h = lerp(h, 29 + (x - 315) * 0.019, 1 - smooth(Math.hypot((x - 378) * 0.36, z - 540), 26, 49))
+  // Fall away sharply just beyond the lookout rim, leaving a clear line to the lake.
+  h -= smooth(z, 163, 204) * (1 - smooth(z, 204, 372)) * (1 - smooth(Math.abs(x - 470), 49, 105)) * 16
+  h = lerp(h, road.y - 0.16, 1 - smooth(road.d, 8, Math.min(31, 21 + z * 0.013)))
+  const canyon = 1 - smooth(z, 500, 745)
+  const cut = water(z) + Math.min(0.5, bank * 0.52)
+  return lerp(cut, h, Math.max(smooth(bank, -1, 16 + canyon * 13), smooth(z, 946, 968)))
+}

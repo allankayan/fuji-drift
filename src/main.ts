@@ -1,0 +1,269 @@
+import * as T from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { Props, V } from './geometry.ts'
+import { landscape, horizon } from './land.ts'
+import { at, ground, length, meters, nearby, surface, views, wrap } from './map.ts'
+import { roads } from './road.ts'
+import { places } from './places.ts'
+import { plant } from './trees.ts'
+
+const canvas = document.querySelector('canvas')!
+const loading = document.querySelector('#loading')!
+const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+renderer.shadowMap.enabled = true
+renderer.shadowMap.type = T.PCFShadowMap
+renderer.shadowMap.autoUpdate = false
+const scene = new T.Scene()
+const sun = new T.DirectionalLight(0xfff1d0, 3.04)
+sun.castShadow = true
+sun.shadow.mapSize.set(4096, 4096)
+sun.shadow.bias = -0.00015
+sun.shadow.normalBias = 0.14
+scene.add(sun, sun.target, new T.HemisphereLight(0xe0f3ff, 0xd4c19e, 1.48))
+const sky = horizon(scene)
+T.MathUtils.seededRandom(34)
+const props = new Props()
+const time = landscape(scene, props)
+const roadMesh = roads(scene, props)
+places(scene, props)
+plant(props)
+props.flush(scene)
+
+const camera = new T.PerspectiveCamera(28, 1, 0.25, 11000)
+const controls = new OrbitControls(camera, canvas)
+controls.maxPolarAngle = Math.PI * 0.48
+controls.minDistance = 16
+controls.maxDistance = 3900
+controls.zoomToCursor = true
+const fog = new T.FogExp2(0xbde2fa, 0.00091)
+const title = document.querySelector('h1')!,
+  subtitle = document.querySelector('#subtitle')!
+const hint = document.querySelector('#hint')!,
+  north = document.querySelector('#north svg') as SVGElement
+const mapButton = document.querySelector('#map')!,
+  play = document.querySelector<HTMLButtonElement>('#play')!
+const slider = document.querySelector('input')!,
+  select = document.querySelector('select')!
+const distance = document.querySelector('#distance')!,
+  material = document.querySelector('#surface')!
+const symbol = document.querySelector('#symbol')!
+const marker = document.createElement('button')
+marker.id = 'marker'
+marker.title = 'Preview route from here'
+marker.setAttribute('aria-label', marker.title)
+document.body.append(marker)
+let mode: 'map' | 'route' | 'view' = 'map',
+  s = 0,
+  playing = false,
+  heading = 0,
+  pitch = 0
+let shadowSize = 0
+function lights() {
+  const big = mode === 'map' && controls.getDistance() > 660
+  const p = mode === 'map' ? controls.target : camera.position
+  const span = big ? 1010 : 225
+  if (span === shadowSize && sun.target.position.distanceTo(p) < span * 0.32) return
+  shadowSize = span
+  sun.target.position.copy(p)
+  sun.position.copy(p).add(new V(-924, 1160, 884))
+  const c = sun.shadow.camera
+  Object.assign(c, { left: -span, right: span, top: span, bottom: -span, near: 50, far: 3600 })
+  c.updateProjectionMatrix()
+  renderer.shadowMap.needsUpdate = true
+}
+function fit() {
+  camera.aspect = innerWidth / innerHeight
+  camera.fov =
+    mode === 'map'
+      ? 28
+      : Math.min(88, (2 * Math.atan(Math.tan((38 * Math.PI) / 180) / camera.aspect) * 180) / Math.PI)
+  camera.near = mode === 'map' ? Math.max(0.5, controls.getDistance() * 0.015) : 0.24
+  camera.updateProjectionMatrix()
+}
+function resize() {
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65))
+  renderer.setSize(innerWidth, innerHeight, false)
+  fit()
+}
+function updateBar() {
+  slider.value = String(s / length)
+  slider.style.setProperty('--pct', (s / length) * 100 + '%')
+  distance.textContent =
+    ((s * meters) / 1000).toFixed(2) + ' / ' + ((length * meters) / 1000).toFixed(2) + ' km'
+  material.textContent = surface(s)
+}
+function playback(active: boolean) {
+  playing = active
+  play.title = (active ? 'Pause' : 'Play') + ' route (Space)'
+  play.setAttribute('aria-label', play.title)
+  symbol.setAttribute('d', active ? 'M6 5H10V19H6Z M14 5H18V19H14Z' : 'M7 4 20 12 7 20Z')
+}
+function change(next: typeof mode) {
+  mode = next
+  controls.enabled = mode === 'map'
+  mapButton.setAttribute('aria-pressed', String(controls.enabled))
+  marker.hidden = !controls.enabled
+  pitch = 0
+  heading = 0
+  playback(false)
+  select.selectedIndex = 0
+  fit()
+}
+function overview() {
+  change('map')
+  // Align the long side of the loop with the screen in portrait.
+  const portrait = camera.aspect < 0.82
+  const zoom = portrait ? Math.max(3070, 2100 / camera.aspect) : Math.max(2090, 2890 / camera.aspect)
+  controls.maxDistance = Math.max(3900, zoom)
+  controls.target.set(709, 52, 551)
+  const direction = portrait ? new V(-0.574, 0.819, 0) : new V(0, 0.819, 0.574)
+  camera.position.copy(controls.target).addScaledVector(direction, zoom)
+  controls.update()
+  fit()
+  title.textContent = 'North Shore'
+  subtitle.textContent = 'Mount Fuji  ·  ' + ((length * meters) / 1000).toFixed(2) + ' km loop'
+  hint.textContent = portrait
+    ? 'Drag to orbit · Pinch to zoom · Tap the road to explore'
+    : 'Drag to orbit · Scroll to zoom · Click the road to explore'
+}
+function preview(position: number, animate = false) {
+  if (mode !== 'route') {
+    change('route')
+    title.textContent = 'North Shore'
+    subtitle.textContent = 'Route preview'
+    hint.textContent =
+      innerWidth < 600
+        ? 'Drag to look around · Slide to move along the road'
+        : 'Space to play or pause · ← → to move · M for map'
+  }
+  s = position === length ? length : wrap(position)
+  playback(animate)
+  updateBar()
+}
+function viewpoint(index: number) {
+  const [name, x, z, azimuth] = views[index]
+  change('view')
+  title.textContent = name
+  subtitle.textContent = 'North Shore  /  ' + String(index + 1).padStart(2, '0')
+  hint.textContent =
+    innerWidth < 600
+      ? 'Drag to look around · Tap the camera for more views'
+      : 'Drag to look around · 1–9, 0 to switch views · M for map'
+  const road = nearby(x, z)
+  s = Number.isFinite(road.d) ? road.s : nearby(x, 755).s
+  const y = road.d < 6 ? road.y : ground(x, z)
+  camera.position.set(x, y + 2.3 / meters, z)
+  // Step out onto the raised lookout to see over the lip of the ridge.
+  if (index === 3) camera.position.set(x, 136, 146)
+  heading = (azimuth * Math.PI) / 180
+  pitch = index === 3 ? -0.1 : -0.035
+  updateBar()
+}
+views.forEach(([name], i) => select.add(new Option(i + 1 + ' · ' + name, String(i))))
+select.onchange = () => {
+  viewpoint(Number(select.value))
+  select.blur()
+}
+mapButton.addEventListener('click', overview)
+document.querySelector('#north')!.addEventListener('click', overview)
+marker.onclick = () => preview(s)
+play.addEventListener('click', () => preview(s, !playing))
+slider.oninput = () => preview(Number(slider.value) * length)
+window.onkeydown = (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.target === select) return
+  if (
+    e.code === 'Space' &&
+    e.target instanceof HTMLButtonElement &&
+    e.target.matches(':focus-visible') &&
+    mode !== 'route'
+  )
+    return
+  if (e.code === 'Space') {
+    e.preventDefault()
+    if (!e.repeat) preview(s, !playing)
+  }
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    e.preventDefault()
+    preview(s + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 50 : 5))
+  }
+  if (e.code === 'KeyM' || e.key === 'Escape') overview()
+  if (e.code === 'KeyH') document.body.classList.toggle('clean')
+  if (/^[0-9]$/.test(e.key)) viewpoint((Number(e.key) + 9) % 10)
+}
+const pointer = new T.Vector2()
+canvas.addEventListener('pointerdown', (e) => {
+  pointer.set(e.clientX, e.clientY)
+  canvas.setPointerCapture(e.pointerId)
+})
+canvas.addEventListener('pointermove', (e) => {
+  if (mode === 'map' || !e.buttons) return
+  heading += e.movementX * 0.004
+  pitch = T.MathUtils.clamp(pitch - e.movementY * 0.004, -1.35, 1.35)
+})
+canvas.addEventListener('pointerup', (e) => {
+  if (mode !== 'map' || pointer.distanceTo(new T.Vector2(e.clientX, e.clientY)) > 5) return
+  const raycaster = new T.Raycaster()
+  raycaster.setFromCamera(
+    new T.Vector2((2 * e.clientX) / innerWidth - 1, 1 - (2 * e.clientY) / innerHeight),
+    camera
+  )
+  const hit = raycaster.intersectObject(roadMesh)[0]
+  if (hit) preview(nearby(hit.point.x, hit.point.z).s)
+})
+
+function positionCamera() {
+  if (mode === 'map') {
+    controls.update()
+    // Close zooms must stay above the hillside, even on the uphill side of a bend.
+    const target = controls.target,
+      eye = camera.position
+    const follow = 1 - T.MathUtils.smoothstep(controls.getDistance(), 80, 590)
+    const road = nearby(target.x, target.z)
+    const surfaceY = road.d < 6 ? road.y : Math.max(0, ground(target.x, target.z, road))
+    const dy = T.MathUtils.lerp(52, surfaceY, follow) - target.y
+    target.y += dy
+    eye.y = Math.max(eye.y + dy, ground(eye.x, eye.z) + 4, 4)
+    camera.lookAt(target)
+    camera.updateMatrixWorld()
+    const pos = at(s).project(camera)
+    marker.style.left = ((pos.x + 1) * innerWidth) / 2 + 'px'
+    marker.style.top = ((1 - pos.y) * innerHeight) / 2 + 'px'
+    marker.hidden = pos.z > 1 || pos.z < 0
+    north.style.transform = 'rotate(' + controls.getAzimuthalAngle() + 'rad)'
+    fit()
+  } else {
+    if (mode === 'route') {
+      const p = at(s)
+      camera.position.copy(p).y += 2.3 / meters
+      camera.lookAt(at(s + 15).add(new V(0, 1.35, 0)))
+      camera.rotateY(-heading)
+      camera.rotateX(pitch)
+    } else camera.rotation.set(pitch, -heading, 0, 'YXZ')
+    const forward = camera.getWorldDirection(new V())
+    north.style.transform = 'rotate(' + Math.atan2(-forward.x, -forward.z) + 'rad)'
+  }
+  scene.fog = mode === 'map' ? null : fog
+  sky.position.copy(camera.position)
+  lights()
+}
+
+resize()
+overview()
+updateBar()
+window.onresize = () => {
+  resize()
+  if (mode === 'map') overview()
+}
+let last = performance.now()
+renderer.setAnimationLoop((now) => {
+  const dt = Math.min(0.1, (now - last) / 1000)
+  last = now
+  if (playing) {
+    s = wrap(s + (dt * 22) / meters)
+    updateBar()
+  }
+  positionCamera()
+  time.value = now / 1000
+  renderer.render(scene, camera)
+  if (loading.isConnected) loading.remove()
+})

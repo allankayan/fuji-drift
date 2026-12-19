@@ -1,0 +1,50 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  at,
+  bridges,
+  frame,
+  ground,
+  length,
+  meters,
+  nearby,
+  river,
+  surface,
+  water,
+  width
+} from '../src/map.ts'
+
+test('the route loops smoothly and the terrain clears its full width', () => {
+  assert.ok(length * meters > 3300 && length * meters < 3600)
+  assert.ok(at(0).distanceTo(at(length)) < 1e-6)
+  assert.ok(frame(-0.01).dir.dot(frame(0.01).dir) > 0.999)
+  for (let s = 0; s < length; s += 1) {
+    const { p, dir, offset } = frame(s)
+    assert.ok(Math.abs(dir.y) < 0.15, 'steep grade at ' + s)
+    assert.ok(nearby(p.x, p.z).d < 0.2, 'missing road index at ' + s)
+    for (const d of [-6, -3, 0, 3, 6]) {
+      const q = offset(d)
+      assert.ok(ground(q.x, q.z) < q.y, 'terrain above road at ' + s)
+    }
+  }
+})
+
+test('there are two river crossings and each has a deck above water', () => {
+  let inStream = false,
+    crossings = 0
+  for (let s = 0; s < length; s++) {
+    const p = at(s)
+    const wet = Math.abs(p.x - river(p.z)) <= width(p.z)
+    if (wet && !inStream) crossings++
+    if (wet) {
+      assert.ok(bridges.some((b) => Math.abs(s - b.s) < b.half))
+      assert.ok(p.y > water(p.z) + 3)
+    }
+    inStream = wet
+  }
+  assert.equal(crossings, 2)
+  assert.equal(surface(bridges[0].s), 'Concrete')
+  assert.equal(surface(bridges[1].s), 'Asphalt')
+  assert.equal(surface(nearby(1212, 487).s), 'Gravel')
+  assert.equal(surface(0), 'Asphalt')
+})
