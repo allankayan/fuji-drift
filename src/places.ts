@@ -21,6 +21,7 @@ export function places(scene: T.Scene, props: Props) {
     open = false
   ) {
     props.planting.reserve(x, z, Math.hypot(w, d) / 2 + 2)
+    props.cover.terrain.clear(x, z, w / 2 + 0.5, d / 2 + 0.5, angle, true)
     const y = ground(x, z)
     function box(
       u: number,

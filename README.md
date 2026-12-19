@@ -22,15 +22,13 @@ Press **M** or open `#map` to choose another start. Click the road or seek in th
 | M / Escape | Return to the map |
 | H | Toggle the interface |
 
-On a standard gamepad, use the left stick for steering, the right trigger for analog throttle, the left trigger for brake/reverse and the bottom face button for the handbrake. Touchscreens have steering, Slide, Brake and Gas buttons.
+On a standard gamepad, use the left stick for steering, the right trigger for throttle, the left trigger for brake/reverse and the bottom face button for the handbrake. Both triggers are analog. Squeeze the brake on approach and ease it out as you turn in. Touchscreens have steering, Slide, Brake and Gas buttons.
 
 For a first lap, ease off the throttle before a bend and use short steering taps. Release the key as the car points toward the exit. For tight hairpins, brake on approach and get back on the throttle as you unwind the steering. Holding full lock scrubs speed, so a smooth line pays off.
 
 ### Drifting
 
-On gravel, hold the throttle and steer into a bend at speed to start a power slide. A short tap makes a smaller correction. Unwind the wheel and ease off to straighten up. The handbrake gives a sharper entry when you want more rotation.
-
-Try `#link` without the handbrake. Hold **W** for two seconds, add **D** for 1.4 seconds, switch to **A** for about 0.9 seconds, then release both keys to let the car settle.
+Steady throttle keeps the rear planted through most gravel turns. To make the rear step out in a fast bend, turn in first, then lift sharply for a moment. Feed the throttle back in as the car rotates. Steer against the slide to catch it and unwind as the tires regain grip. In tighter turns, use a short handbrake tap.
 
 Choose **Views → R34 · Drift practice** from the map, or open `#drift`. Approach the uphill right at 65–70 km/h, steer right and tap **Space** for about a quarter second. Release the handbrake. Use short left inputs to catch the slide. More throttle pushes the rear out. Ease back to 70% or lift to bring the car in line. Holding the handbrake keeps the rear wheels locked.
 
@@ -38,7 +36,7 @@ To link drifts, choose **Views → R34 · Linked drifts** or open `#link`. Hold 
 
 On a flying lap, try the right–left on the cedar climb at 0.85 km (90 km/h), the right–left by the rice terraces at 2.50 km (80 km/h) and the left–right under the cherries at 3.11 km (70 km/h). Tap the handbrake once on entry and reverse steering about a second later.
 
-The [driving model](src/driving.ts) runs at 120 Hz. Each axle shares tire grip between acceleration and cornering. The R34 requests 62% rear drive while gripping and up to 72% in a slide. Excess torque goes to the front when rear grip runs out. Grip builds back gradually through a drift transition. The driver supplies all steering, countersteering and braking. The physics responds to surface, grade, shoulders and physical boundaries without reading upcoming turns or steering toward the centerline.
+The [driving model](src/driving.ts) runs at 120 Hz. Each axle shares tire grip between acceleration, braking and cornering. Throttle shifts load toward the rear, and braking or a sudden lift shifts it forward. The difference between the front and rear lateral forces rotates the car. The R34 sends roughly 63% of drive to the rear while gripping and up to 71% in a slide, passing excess torque to the front. Grip builds back gradually through a drift transition. The physics responds to surface, grade, shoulders and physical boundaries without reading upcoming turns or steering toward the centerline.
 
 ### Testing the handling
 

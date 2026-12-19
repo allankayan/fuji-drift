@@ -2,7 +2,7 @@ import * as T from 'three'
 import { clouds, panorama, terrain, masonry } from './materials.ts'
 import { Grid, Props, color, pick, random } from './geometry.ts'
 import { paddies, ground, nearby, river, shore, smooth, water, width } from './map.ts'
-import { landStep } from './meadow.ts'
+import { landStep } from './grass.ts'
 import { field, woodland } from './planting.ts'
 
 function landShade(x: number, z: number, h: number, d: number) {
@@ -46,7 +46,10 @@ export function landscape(scene: T.Scene, props: Props) {
             z = j * 240 + b * landStep
           const road = nearby(x, z),
             y = ground(x, z, road)
-          grid.add(x, y, z, landShade(x, z, y, road.d))
+          const shade = landShade(x, z, y, road.d)
+          const clearance = Math.min(road.d - 6.55, shore(x) - z - 2, Math.abs(x - river(z)) - width(z) - 1)
+          props.cover.terrain.set(x, z, y, shade, clearance)
+          grid.add(x, y, z, shade)
         }
       grid.mesh(scene, terrain)
     }
@@ -58,7 +61,9 @@ export function landscape(scene: T.Scene, props: Props) {
         z = -1140 + j * 20
       const edge = Math.max(-240 - x, x - 1680, -240 - z)
       const y = ground(x, z) - Math.max(0, Math.min(60, 4 - edge * 0.35))
-      skirt.add(x, y, z, color(0x447841, 0.8 + random() * 0.35))
+      const shade = color(0x447841, 0.8 + random() * 0.35)
+      props.cover.hills.set(x, z, y, shade, edge)
+      skirt.add(x, y, z, shade)
     }
   skirt.mesh(scene, terrain)
   const lake = new Grid(331)
@@ -117,6 +122,7 @@ export function landscape(scene: T.Scene, props: Props) {
       }`
   })
   for (const [cx, cz, y, w, d] of paddies) {
+    props.cover.terrain.clear(cx, cz, w, d)
     const bed = new Grid(2)
     for (const z of [-d, d]) for (const x of [-w, w]) bed.add(cx + x, y, cz + z, color(0x4ea2a4))
     const rim = new Grid(3)

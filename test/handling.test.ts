@@ -26,7 +26,7 @@ test('full-lock keyboard taps still allow a beginner to finish at speed', () => 
   assert.ok(laps.filter(lap => !lap.contacts).length >= 3)
 })
 
-test('the experienced replay holds its steering and slides through most gravel turns', () => {
+test('the experienced replay takes gravel turns without constant corrections or sustained drift', () => {
   let direction = 0, reversals = 0, quick = 0
   let time = 0, lastReversal = -Infinity
   let cornering = 0, drifting = 0
@@ -46,10 +46,10 @@ test('the experienced replay holds its steering and slides through most gravel t
     const turn = a.x * b.z - a.z * b.x
     if (Math.abs(turn) < 0.2) return
     cornering += step
-    if (Math.sign(turn) * slip(car) >= Math.PI / 20) drifting += step
+    if (Math.abs(slip(car)) >= Math.PI / 20) drifting += step
   })
   assert.ok(reversals < 50 && quick < 5)
-  assert.ok(cornering > 50 && drifting > 0.6 * cornering)
+  assert.ok(cornering > 50 && drifting < 0.1 * cornering)
 })
 
 test('precise steering and braking allow clean fast laps', () => {

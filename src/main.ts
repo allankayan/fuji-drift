@@ -233,7 +233,7 @@ function showReplay(seconds: number) {
   car = frame.car
   s = finished ? length : car.s
   const { steer, throttle, brake } = frame.input
-  const pressed = [steer < 0, !!throttle, brake, steer > 0]
+  const pressed = [steer < 0, !!throttle, !!brake, steer > 0]
   indicators.forEach((key, i) => key.classList.toggle('pressed', pressed[i]))
   speed.textContent = String(Math.round(Math.hypot(car.forward, car.sideways) * 3.6))
   subtitle.textContent = finished

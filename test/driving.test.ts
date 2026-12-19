@@ -211,21 +211,47 @@ function checkLinkedDrift(car: Car, direction: number, switchTime: number, durat
   assert.ok(first > 0.8 && second > 0.4 && transition < 0.2)
 }
 
-test('held steering links two power slides on gravel without the handbrake', () => {
+test('full throttle and steering through the gravel S-bend do not force a drift', () => {
   const car = spawn(linkStart)
-  function hold(seconds: number, steer: number, throttle = true) {
+  function hold(seconds: number, steer: number) {
     for (let i = 0; i < Math.round(seconds / step); i++) {
-      assert.equal(drive(car, { steer, throttle, brake: false, handbrake: false }), false)
+      assert.equal(drive(car, { steer, throttle: true, brake: false, handbrake: false }), false)
       checkClearance(car)
+      assert.ok(Math.abs(slip(car)) < 0.12)
     }
   }
   hold(2, 0)
   hold(1.4, 1)
-  assert.ok(slip(car) > 0.26)
+  assert.ok(car.yawRate > 0.4)
   hold(0.9, -1)
-  assert.ok(slip(car) < -0.26)
-  hold(1.3, 0, false)
-  assert.ok(Math.abs(slip(car)) < 0.08 && car.forward > 18)
+  assert.ok(car.yawRate < -0.4 && car.forward > 20)
+})
+
+test('a sharp lift in a fast gravel turn rotates the rear, then unwinding restores grip', () => {
+  const entry = spawn(linkStart)
+  entry.forward = 32
+  entry.gas = 1
+  assert.equal(run(entry, 0.3, { steer: 1, throttle: 1 }), false)
+  for (const throttle of [0, 0.5, 1]) {
+    const car = { ...entry }
+    assert.equal(run(car, 0.3, { steer: 1, throttle }), false)
+    assert.equal(run(car, 0.3, { steer: 1, throttle: 1 }), false)
+    if (throttle === 0) assert.ok(slip(car) > 0.16 && slip(car) < 0.35)
+    else assert.ok(Math.abs(slip(car)) < 0.1)
+    assert.equal(run(car, 0.7, {}), false)
+    assert.ok(Math.abs(slip(car)) < 0.05 && Math.abs(car.yawRate) < 0.1)
+  }
+})
+
+test('progressive braking slows the car and leaves more steering grip at light pressure', () => {
+  const speeds = [0, 0.25, 0.5, 1].map(brake => {
+    const car = spawn(linkStart)
+    car.forward = 27
+    assert.equal(run(car, 0.7, { steer: 1, brake }), false)
+    return { speed: Math.hypot(car.forward, car.sideways), yawRate: car.yawRate }
+  })
+  for (let i = 1; i < speeds.length; i++) assert.ok(speeds[i].speed < speeds[i - 1].speed)
+  assert.ok(speeds[1].yawRate > speeds[3].yawRate)
 })
 
 test('one handbrake tap links right and left drifts through the S-bend', () => {

@@ -22,6 +22,7 @@ export function lane(scene: T.Scene, props: Props, points: Point[], width: numbe
     const p = curve.getPointAt(i / steps),
       t = curve.getTangentAt(i / steps)
     props.planting.reserve(p.x, p.z, width / 2 + 2)
+    props.cover.terrain.clear(p.x, p.z, 2.4, width / 2, Math.atan2(-t.z, t.x))
     for (let k = -2; k <= 2; k++) {
       const x = p.x - (t.z * k * width) / 4,
         z = p.z + (t.x * k * width) / 4
@@ -147,11 +148,23 @@ export function roads(scene: T.Scene, props: Props) {
         const q = offset(side * (toe + rise * t * 0.36))
         face.add(q.x, p.y - 0.55 + rise * t, q.z, color(t === 1 ? 0xb9cf8a : 0xffffff), i / 5, (rise * t) / 5)
       }
+      let previous: T.Vector3 | undefined
       for (const t of [0, 0.25, 0.6, 1]) {
         const q = offset(side * (toe + rise * 0.36 + 8 * t))
         const natural = ground(q.x, q.z)
         const y = T.MathUtils.lerp(p.y + rise - 0.55, natural - 0.36, t)
         cap.add(q.x, y, q.z, color(0x86aa37))
+        // The cap is above the height field, so root its grass on the
+        // same cross-section as the mesh, all the way back to the hill.
+        q.y = y
+        if (previous) {
+          const steps = Math.ceil(previous.distanceTo(q) / 0.54)
+          for (let k = 0; k < steps; k++) {
+            const root = previous.clone().lerp(q, (k + 0.5) / steps)
+            props.cover.add(root.x, root.z, 'grass', 0.69 + 0.14 * Math.sin(i * 1.4 + k * 3.1), root.y)
+          }
+        }
+        previous = q
         if (t === 0 && rise > 0.65) {
           props.cover.add(q.x, q.z, 'grass', 0.81 + 0.19 * Math.sin(i * 1.2), y)
           props.cover.add(q.x, q.z, i % 4 ? 'leaves' : 'daisy', 0.86, y)

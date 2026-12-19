@@ -1,32 +1,39 @@
 import * as T from 'three'
 import { vergeArt } from './materials.ts'
-import { ground, lerp } from './map.ts'
+import { GrassMap, grassUniforms, grassVertex, landStep } from './grass.ts'
 import { type Cover } from './planting.ts'
 
 // Atlas order, left to right. Crop each slot down to the painted blade tips
 // and stem bases so all species share the same pivot at ground level.
 const slots: Cover[] = ['grass', 'sedge', 'plume', 'leaves', 'daisy', 'buttercup', 'puff', 'blue']
-function meadowMaterial(time: { value: number }, reach: number) {
+type Ring = { grid: T.DataTexture; origin: T.Vector3; layout: T.Vector3 }
+function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
   const material = new T.MeshLambertMaterial({
     map: vergeArt,
     side: T.DoubleSide,
     alphaTest: 0.39,
     alphaToCoverage: true
   })
+  material.customProgramCacheKey = () => (ring ? 'continuous-grass' : 'planted-meadow')
   material.onBeforeCompile = shader => {
     shader.uniforms.windTime = time
     shader.uniforms.reach = { value: reach }
+    if (ring) {
+      shader.uniforms.groundGrid = { value: ring.grid }
+      shader.uniforms.gridOrigin = { value: ring.origin }
+      shader.uniforms.ring = { value: ring.layout }
+    }
     shader.vertexShader =
       `
       uniform float windTime, reach;
-      attribute vec4 root;
-      attribute vec4 span;
+      ${ring ? grassUniforms : 'attribute vec4 root, span;'}
       varying vec3 tint;
       varying float flower;
     ` +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `
+      ${ring ? grassVertex : ''}
       float slot = span.w;
       flower = step(4.,slot);
       vec2 cell = vec2(mod(slot,2.),floor(slot*.5));
@@ -37,12 +44,17 @@ function meadowMaterial(time: { value: number }, reach: number) {
 
       // Bend the patch in plan and lean its upper blades out from the roots.
       // Shared gusts cross the slope, with a faster ripple at the tips.
-      float fade = 1.-smoothstep(.61*reach,reach,distance(cameraPosition,root.xyz));
+      float eyeDistance = distance(cameraPosition,root.xyz);
+      float fade = 1.-smoothstep(.61*reach,reach,eyeDistance);
       float h = root.w * fade;
       float t = uv.y;
       vec3 transformed = root.xyz + span.xyz * position.x;
       vec2 across = vec2(-span.z,span.x);
-      transformed.xz += across * (.13*t*fade - .56*position.x*position.x);
+      ${
+        ring
+          ? 'transformed.xz += normalize(across)*t*h*.34;'
+          : 'transformed.xz += across * (.13*t*fade - .56*position.x*position.x);'
+      }
       float gust = sin(dot(transformed.xz,vec2(.34,.22))-1.85*windTime);
       float ripple = sin(dot(transformed.xz,vec2(1.7,-1.1))-3.2*windTime);
       transformed.xz += vec2(.86,.5)*h*t*t*(.14*gust+.053*ripple);
@@ -50,7 +62,10 @@ function meadowMaterial(time: { value: number }, reach: number) {
 
       float light = .92+.17*sin(root.x*.81+root.z*.47)+.10*gust;
       tint = mix(vec3(.26,.39,.42),vec3(1.18,1.1,.94),smoothstep(.0,.84,t))*light;
+      // Distant clumps lose contrast as their blades merge into the slope.
+      tint = mix(tint,vec3(.95,1.,.92),.69*smoothstep(32.,155.,eyeDistance));
       tint = mix(tint,vec3(1.25,1.2,1.13),flower*t);
+      ${ring ? 'tint *= mix(vec3(.52,.72,.68),vec3(1.26,1.05,.82),smoothstep(.15,.64,surface.y));' : ''}
     `
       )
     shader.fragmentShader =
@@ -86,45 +101,61 @@ function meadowMaterial(time: { value: number }, reach: number) {
 
 type Tile = { roots: number[]; spans: number[]; bounds: T.Box3 }
 
-// Sample the two triangles actually drawn by the landscape grid. On the
-// switchbacks the smooth road grade can be well above or below that mesh.
-export const landStep = 2.5
-function terrainSampler() {
-  const heights = new Map<number, number>()
-  function vertex(i: number, j: number) {
-    const key = i + j * 1024
-    if (!heights.has(key)) heights.set(key, ground(i * landStep, j * landStep))
-    return heights.get(key)!
+// Blend between increasingly wide grass patches. No per-frame CPU planting
+// or instance uploads are needed, even when jumping to a distant camera.
+function grassRings(scene: T.Scene, time: { value: number }, map: GrassMap, outer: boolean) {
+  const grid = new T.DataTexture(map.data, map.width, map.height, T.RGBAFormat, T.FloatType)
+  grid.needsUpdate = true
+  const origin = new T.Vector3(map.x, map.z, map.step)
+  const plane = new T.PlaneGeometry()
+  for (let i = 0; i < 4; i++) plane.attributes.normal.setXYZ(i, 0, 1, 0)
+  const meshes: { mesh: T.Mesh; reach: number }[] = []
+  let previous = 0
+  for (const [spacing, reach] of [
+    [0.23, 16],
+    [0.41, 40],
+    [0.72, 91],
+    [1.24, 182],
+    [2.5, 340],
+    [5, 615]
+  ]) {
+    const count = 2 * (Math.ceil(reach / spacing) + 1)
+    const geometry = new T.InstancedBufferGeometry()
+    geometry.index = plane.index
+    geometry.attributes = { ...plane.attributes }
+    geometry.instanceCount = count * count
+    const layout = new T.Vector3(spacing, count, previous)
+    const mesh = new T.Mesh(geometry, meadowMaterial(time, reach, { grid, origin, layout }))
+    mesh.receiveShadow = true
+    mesh.frustumCulled = false
+    scene.add(mesh)
+    meshes.push({ mesh, reach })
+    previous = reach
   }
-  return (x: number, z: number) => {
-    const i = Math.floor(x / landStep),
-      j = Math.floor(z / landStep)
-    const u = x / landStep - i,
-      v = z / landStep - j
-    const a = vertex(i, j),
-      b = vertex(i + 1, j + 1)
-    return u > v
-      ? lerp(a, b, v) + (u - v) * (vertex(i + 1, j) - a)
-      : lerp(a, b, u) + (v - u) * (vertex(i, j + 1) - a)
+  return (eye: T.Vector3) => {
+    const edge = Math.min(eye.x + 240, 1680 - eye.x, eye.z + 240, 960 - eye.z)
+    for (const { mesh, reach } of meshes) mesh.visible = eye.y < reach + map.highest && (!outer || edge < reach)
   }
 }
 
 export class GroundCover {
   private tiles = new Map<number, Tile>()
-  private sample = terrainSampler()
+  readonly terrain = new GrassMap(-240, -240, landStep, 769, 481)
+  readonly hills = new GrassMap(-1196, -1140, 20, 193, 105)
   private point = new T.Vector3()
   private seed = 92
 
-  add(x: number, z: number, kind: Cover, height: number, level?: number) {
+  add(x: number, z: number, kind: Cover, height: number, level?: number, contour?: number) {
     this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0
-    const angle = this.seed * ((2 * Math.PI) / 4294967296)
+    const angle = contour ?? this.seed * ((2 * Math.PI) / 4294967296)
     const w = height * (kind === 'grass' ? 2.42 : kind === 'plume' ? 1.36 : 1.68)
     const dx = Math.cos(angle) * w,
       dz = Math.sin(angle) * w
-    const y = level ?? this.sample(x, z)
+    const y = level ?? this.terrain.elevation(x, z)
     const dy =
       level === undefined
-        ? this.sample(x + dx * 0.5, z + dz * 0.5) - this.sample(x - dx * 0.5, z - dz * 0.5)
+        ? this.terrain.elevation(x + dx * 0.5, z + dz * 0.5) -
+          this.terrain.elevation(x - dx * 0.5, z - dz * 0.5)
         : 0
     if (Math.abs(dy) > w * 1.25) return
     // Batch the raised walls and terraces separately for a longer view distance.
@@ -135,7 +166,9 @@ export class GroundCover {
     tile.spans.push(dx, dy, dz, slots.indexOf(kind))
     // A lower crossing fan gives the sparse fringe volume when viewed end on.
     if ((kind === 'grass' || kind === 'sedge') && level === undefined) {
-      const slope = this.sample(x + dz * 0.34, z - dx * 0.34) - this.sample(x - dz * 0.34, z + dx * 0.34)
+      const slope =
+        this.terrain.elevation(x + dz * 0.34, z - dx * 0.34) -
+        this.terrain.elevation(x - dz * 0.34, z + dx * 0.34)
       if (Math.abs(slope) < w * 0.85) {
         tile.roots.push(x, y, z, height * 0.83)
         tile.spans.push(dz * 0.68, slope, -dx * 0.68, kind === 'grass' ? 1 : 0)
@@ -145,8 +178,9 @@ export class GroundCover {
   }
 
   build(scene: T.Scene, time: { value: number }) {
+    this.terrain.banks((x, z, height, y, angle) => this.add(x, z, 'grass', height, y, angle))
     // High terraces and wall caps remain visible across the valley.
-    const ranges = [116, 205]
+    const ranges = [116, 365]
     const materials = ranges.map(distance => meadowMaterial(time, distance))
     const patch = new T.PlaneGeometry(1, 1, 3, 2)
     // Use the same upward normal for shadow bias on both sides.
@@ -167,8 +201,11 @@ export class GroundCover {
       meshes.push({ mesh, distance: ranges[key & 1] })
     }
     this.tiles.clear()
-    this.sample = terrainSampler()
+    const updateGrass = grassRings(scene, time, this.terrain, false)
+    const updateHills = grassRings(scene, time, this.hills, true)
     return (eye: T.Vector3) => {
+      updateGrass(eye)
+      updateHills(eye)
       for (const { mesh, distance } of meshes)
         mesh.visible = mesh.geometry.boundingSphere!.distanceToPoint(eye) < distance
     }

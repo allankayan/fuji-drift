@@ -10,7 +10,7 @@ const friction = { Asphalt: 1.87, Concrete: 1.73, Gravel: 1.55 }
 export type Input = {
   steer: number // -1 left, +1 right
   throttle: number | boolean // pedal travel from 0 to 1, or a digital key
-  brake: boolean
+  brake: number | boolean
   handbrake: boolean
 }
 
@@ -43,11 +43,10 @@ export function spawn(s: number) {
     roll: 0,
     pitch: 0,
     gas: 0,
+    transfer: 0,
     lift: 0,
     lock: 0,
     skid: 0,
-    targetSlip: 0,
-    handbrakeSlide: false,
     brakeTime: 0,
     braking: false
   }
@@ -97,16 +96,14 @@ function contact(car: Car) {
   return true
 }
 
-// Each axle shares a traction budget between driving and cornering.
-// Beyond peak slip a sliding tire sheds lateral force progressively.
-function tire(slipAngle: number, load: number, driveForce: number, falloff: number) {
-  const capacity = Math.sqrt(Math.max(0, load * load - driveForce * driveForce))
-  const sliding = smooth(Math.abs(slipAngle), 0.12, 0.55)
-  return capacity * Math.tanh(12 * slipAngle) * (1 - falloff * sliding)
+// The longitudinal force at each contact patch uses part of its friction
+// circle. Lateral force builds with slip, then tails off past the peak.
+function tire(angle: number, load: number, longitudinal: number, stiffness: number, falloff: number) {
+  const capacity = Math.sqrt(Math.max(0, load * load - longitudinal * longitudinal))
+  return capacity * Math.tanh(stiffness * angle) * (1 - falloff * smooth(Math.abs(angle), 0.14, 0.55))
 }
 
-// One fixed step on a uniform patch. No path, station or corner geometry
-// enters the steering, torque split or tire model. Forces are in m/s².
+// Single-track model. Forces are divided by vehicle mass (m/s²).
 function integrate(car: Car, input: Input, grip: number, slope: number, drag: number, gravel: boolean) {
   const u = car.forward,
     v = car.sideways
@@ -114,85 +111,79 @@ function integrate(car: Car, input: Input, grip: number, slope: number, drag: nu
   const fast = smooth(u, 3, 8)
   const lock = input.handbrake
   const pedal = clamp(Number(input.throttle), 0, 1)
-  const reverse = input.brake && !pedal && !lock
+  const pressure = clamp(Number(input.brake), 0, 1)
+  const reverse = pressure > 0 && !pedal && !lock
   car.brakeTime = reverse && u <= 0.1 ? car.brakeTime + step : 0
   const backing = car.brakeTime > 0.32 || (reverse && u < -0.1)
-  car.braking = lock || (input.brake && !backing) || (pedal > 0 && u < -0.1)
-  const gas = input.brake || lock || u < -0.1 ? 0 : pedal
-  car.lift = Math.max(0, car.lift - step * 2.8, car.gas - gas)
+  const stopping = u < -0.1 && pedal > 0
+  const footBrake = backing || lock ? 0 : stopping ? pedal : pressure
+  car.braking = lock || footBrake > 0
+  const gas = car.braking || backing ? 0 : pedal
+  car.lift = car.braking ? 0 : Math.max(0, car.lift - step * 2.3, car.gas - gas)
   car.gas = approach(car.gas, gas, gas > car.gas ? 7 : 6)
   car.lock = approach(car.lock, Number(lock), lock ? 14 : 6)
 
-  // Give short taps a smaller steering angle at speed on dirt. Keep the
-  // quick return through center and the full response for handbrake flicks.
-  car.handbrakeSlide = lock || (car.handbrakeSlide && car.skid > 0.15)
-  const turnIn = gravel && !car.handbrakeSlide ? lerp(6.2, 2.3, smooth(u, 6, 14)) : 6.2
-  const rate = input.steer === 0 ? 15 : input.steer * car.steering < 0 ? 10 : turnIn
+  // Shorter rack travel at speed, with extra range for opposite lock.
+  const turnIn = gravel ? lerp(6.2, 4.2, smooth(speed, 6, 16)) : 6.2
+  const steerRate = lock ? 6.2 : lerp(turnIn, 6.2, car.skid)
+  const rate = input.steer === 0 ? 12 : input.steer * car.steering < 0 ? 10 : steerRate
   car.steering = approach(car.steering, input.steer, rate)
-
-  // On gravel let both axles slide together while retaining some lateral
-  // bite into the turn. A handbrake slide uses the full tire slip model
-  // until the rear hooks up again, including during a linked transition.
-  const recovery = car.handbrakeSlide ? 1 - smooth(car.skid, 0.15, 0.55) : 1
-  const drift = gravel && !lock ? recovery * smooth(u, 11, 17) : 0
-  const beta = slip(car)
   const limit = 0.095 + 0.44 / (1 + (speed / 9) ** 2)
-  const slipOffset = (beta - 0.05 * car.steering) * drift
-  const opposite = Math.max(0, -Math.sign(car.steering) * beta * (1 - drift))
-  car.wheelAngle = car.steering * Math.min(0.68, limit + 0.88 * opposite)
+  const opposite = Math.max(0, -Math.sign(car.steering) * slip(car))
+  car.wheelAngle = car.steering * Math.min(0.68, limit + 0.88 * smooth(u, 6, 11) * opposite)
 
-  const frontSlip = car.wheelAngle - Math.atan2(v + half * car.yawRate, Math.max(3, u)) - slipOffset
-  const rearSlip = -Math.atan2(v - half * car.yawRate, Math.max(3, u)) - slipOffset
-  const slide = fast * smooth(Math.abs(rearSlip), 0.08, 0.28)
-  // Peak grip returns gradually after a slide. A quick reversal passes
-  // through zero slip before the tires have settled into rolling again.
-  car.skid = Math.max(slide, car.lock, car.skid - step * 1.4)
-  const bite = 1 - smooth(car.skid, 0, 0.6)
-  const traction = grip * (1 + 0.28 * bite)
+  // The axle velocities differ by the rotation about the center of mass.
+  const frontSlip = car.wheelAngle - Math.atan2(v + half * car.yawRate, Math.max(3, u))
+  const rearSlip = -Math.atan2(v - half * car.yawRate, Math.max(3, u))
+  // Keep the tires loose briefly through a reversal, even as slip crosses zero.
+  const slide = fast * smooth(Math.abs(rearSlip), 0.115, 0.25)
+  car.skid = Math.max(slide, fast * car.lock, car.skid - step * 1.4)
 
-  // Keep the rear planted under ordinary braking and throttle corrections.
-  // Pulling the handbrake still unloads the axle for deliberate rotation.
-  const liftTransfer = car.lift * (lock ? 0.16 : 0.065) * (1 - 0.94 * slide)
-  const brakeTransfer = lock ? 0.09 : car.braking ? 0.02 : 0
-  const transfer = 0.05 * car.gas - fast * Math.max(liftTransfer, brakeTransfer)
-  const frontLoad = traction * (0.515 - transfer)
-  const rearLoad = traction * (0.54 + transfer) * (1 - 0.85 * car.lock)
+  // Front scrub limits acceleration on turn-in. Once the rear steps
+  // out, let the driver meter power through the slide.
+  const bite = 1 - car.skid
+  const power = Math.min(10.3, (216 + 42 * smooth(speed, 26, 40)) / Math.max(1, speed))
+  const scrub = fast * smooth(Math.abs(frontSlip), 0.09, 0.22)
+  const thrust = car.braking ? 0 : car.gas * power * (1 - 0.8 * bite * scrub)
+  const brake = footBrake * 0.94 * grip
+  const coast = backing || lock ? 0 : (1 - footBrake) * (1 - smooth(car.gas, 0, 0.3))
+  const engineBrake = coast * (1.25 + 2 * fast * bite)
 
-  // Share more torque with the front while gripping. Rear bias builds
-  // from 62% to 72% as the car slides, so throttle can sustain a drift.
-  const power = car.gas * Math.min(10.3, (216 + 42 * smooth(speed, 26, 40)) / Math.max(1, speed))
-  const rearDrive = Math.min(power * (0.72 - 0.1 * bite), rearLoad)
-  const frontDrive = Math.min(power - rearDrive, frontLoad)
-  const front = tire(frontSlip, frontLoad, frontDrive, 0.24)
-  const rear = tire(rearSlip, rearLoad, rearDrive, 0.12)
+  // A sudden lift mid-corner briefly unloads the rear. Filter the
+  // front/rear load split so the suspension takes time to settle.
+  const unload = car.lift * fast * smooth(Math.abs(rearSlip), 0.02, 0.085)
+  const demand = thrust - brake - (engineBrake + 18 * unload) * bite - 18 * car.lock
+  car.transfer += (clamp(demand * 0.006, -0.08, 0.05) - car.transfer) * step * 18
+  const traction = grip * (1.24 - 0.24 * car.skid)
+  const frontLoad = traction * (0.49 - car.transfer)
+  const rearLoad = traction * (0.51 + car.transfer)
+
+  // Rear-biased AWD with front-biased foot braking. The handbrake
+  // locks the rear wheels and removes most of their lateral bite.
+  const rearDrive = Math.min(thrust * (0.625 + 0.08 * car.skid), rearLoad)
+  const frontDrive = Math.min(thrust - rearDrive, frontLoad)
+  const frontBrake = Math.min(brake * 0.62, frontLoad)
+  const rearBrake = Math.min(brake * 0.38 + 5 * car.lock, rearLoad)
+  const frontX = frontDrive - frontBrake
+  const rearX = rearDrive - rearBrake
+  const stiffness = gravel ? 14 - 3 * car.skid : 16
+  const front = tire(frontSlip, frontLoad, frontX, stiffness, 0.24)
+  const rear = tire(rearSlip, rearLoad, rearX, stiffness, 0.12) * (1 - 0.85 * car.lock)
   const sin = Math.sin(car.wheelAngle),
     cos = Math.cos(car.wheelAngle)
-  const frontSide = front * cos + frontDrive * sin
+  const frontSide = front * cos + frontX * sin
   const lateral = frontSide + rear
-  const engine = rearDrive + frontDrive * cos - (backing ? 4 : 0)
-  const brake = lock ? 5 : car.braking ? grip * 0.87 : 0
+  const engine = rearDrive + frontDrive * cos - (backing ? 4 * pressure : 0)
   let forward = u + (engine + slope - fast * front * sin) * step
-  // Loaded tires scrub speed in a hard turn. Easing off also gives
-  // the driver a middle ground between acceleration and the foot brake.
-  const scrub = bite * smooth(speed, 11, 28) * 7 * smooth(Math.abs(lateral) / grip, 0.6, 1.1)
-  const engineBrake = backing ? 0 : (1 - smooth(gas, 0, 0.3)) * (1.25 + 2 * bite * fast)
-  const resistance = drag + brake + scrub + engineBrake
+  const resistance = drag + frontBrake * cos + rearBrake + engineBrake
   forward -= clamp(forward, -resistance * step, resistance * step)
   forward = Math.max(-8, forward)
 
-  // Use rolling geometry at parking speeds. At speed the difference
-  // between the axle forces rotates the car around its center of mass.
+  // At speed only the moment of the tire forces and yaw damping turn
+  // the body. Blend to rolling geometry near rest and in reverse.
   const rolling = clamp((forward * Math.tan(car.wheelAngle)) / wheelbase, -1.05, 1.05)
   const yawAccel = 0.93 * (frontSide - rear) - 1.65 * car.yawRate
-  // A damped yaw torque lets a sustained steering input initiate a power
-  // slide. Throttle opens it up to about 22 degrees. Ease off or unwind
-  // to settle the rear. Only the player's inputs set the desired angle.
-  const turnInLoad = Math.sign(car.steering) * smooth(Math.abs(car.steering), 0.08, 0.4)
-  const angle = input.brake ? 0 : turnInLoad * (0.18 + 0.2 * car.gas)
-  car.targetSlip += (angle * drift - car.targetSlip) * step * 7
-  const slipRate = car.yawRate - lateral / Math.max(5, u)
-  const rotation = 44 * (car.targetSlip - beta) - 8 * slipRate
-  car.yawRate = lerp(rolling, car.yawRate + (yawAccel + drift * rotation) * step, fast)
+  car.yawRate = lerp(rolling, car.yawRate + yawAccel * step, fast)
   const turn = step * car.yawRate
   const sideways = v + lateral * step
   car.forward = lerp(forward, forward * Math.cos(turn) + sideways * Math.sin(turn), fast)
