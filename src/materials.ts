@@ -217,7 +217,9 @@ bark.onBeforeCompile = shader => {
     #include <uv_vertex>
     vec2 shift = fract(instanceMatrix[3].xz * vec2(.337,.671));
     vMapUv += shift;
-    float shade = smoothstep(-.08,.32,position.y);
+  `).replace('#include <begin_vertex>', `
+    #include <begin_vertex>
+    float shade = smoothstep(-.08,.32,transformed.y);
     woodTint = mix(vec3(.26,.39,.23),vec3(.76,.71,.64),shade)*(.61+.57*shift.x);
   `)
   shader.fragmentShader = 'varying vec3 woodTint;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
@@ -226,6 +228,7 @@ bark.onBeforeCompile = shader => {
   `)
 }
 export const pearArt = paint('nashi', 1, 2)
+export const pearLeaf = paint('nashi-leaf', 1, 4)
 export const vegetables = paint('hatake', 1, 4)
 export const harbour = paint('harbour', 1, 8)
 export const cypress = paint('hinoki', 1, 8)
@@ -236,6 +239,7 @@ export const windRipples = paint('nami', 1, 8)
 export const piles = paint('yake', 1, 6)
 export const hemp = paint('tsuna', 1, 4)
 export const branchArt = paint('twigs', 1, 2)
+export const sprigs = paint('sprigs', 1, 4)
 export const cherrySprays = paint('somei', 1, 4)
 export const springArt = paint('vernal', 1, 4)
 export const fronds = paint('shida', 1, 4)
@@ -276,10 +280,10 @@ forestBark.onBeforeCompile = shader => {
       `#include <uv_vertex>
      vec2 shift = fract(instanceMatrix[3].xz * vec2(.337,.671));
      vMapUv = vMapUv*vec2(2.,1.4) + shift;
-     vNormalMapUv = vMapUv;
-     rootHeight = position.y * length(instanceMatrix[1].xyz);`
+     vNormalMapUv = vMapUv;`
     ).replace('#include <project_vertex>', `
       #include <project_vertex>
+      rootHeight = transformed.y * length(instanceMatrix[1].xyz);
       vec3 woodPos = (instanceMatrix*vec4(transformed,1.)).xyz;
       mossUV = (woodPos.xz + vec2(.38,-.79)*woodPos.y)*.69;
     `)

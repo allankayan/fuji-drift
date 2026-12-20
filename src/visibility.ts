@@ -91,12 +91,13 @@ export function transition(source: T.Material, reach: number, distant = false) {
           gl_Position=vec4(2.,2.,2.,1.); return;
         }`
       )
+    // Apply the distance fade after each material's own alpha cutoff.
     shader.fragmentShader =
       varying + 'uniform vec2 coverage;\n' +
       shader.fragmentShader.replace(
-        '#include <alphatest_fragment>',
+        '#include <alphahash_fragment>',
         `
-        #include <alphatest_fragment>
+        #include <alphahash_fragment>
         ${mask ? 'if (coverage.x>0.) diffuseColor.a *= ' + (distant ? 'detailWeight' : '(1.-detailWeight)') + '; else' : ''}
         {
           float threshold=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837)))+coverage.y);

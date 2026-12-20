@@ -3,6 +3,8 @@ import { gableCrest,rolledCaps,tileCourses, tilesAcross } from './kawara.ts'
 import { NearbyBatches, transition } from './visibility.ts'
 import { leafShadows, woodlandLight } from './light.ts'
 import { foldedLeaves } from './leaflets.ts'
+import { TreeDetail } from './treeDetail.ts'
+import { coarseWood, woodMaterial, woodRange } from './treeWood.ts'
 import { buttress, fernCrown, gardenAzalea, rootBark, waxyLeaves } from './understory.ts'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -27,10 +29,12 @@ import {
   boards,
   logs,
   branchArt,
+  sprigs,
   cherrySprays,
   springArt,
   fronds,
   pearArt,
+  pearLeaf,
   vegetables,
   harbour,
   hardware,
@@ -112,7 +116,7 @@ function panelAt(x: number, y: number, w: number, h: number, size = 640, height 
 
 // Pivot at the painted stem so the branch can be aimed out from a real fork.
 function spray(x: number, y: number, stemX: number, stemY: number) {
-  const branch = panelAt(x, y, 880, 430, 1774, 887, 4, 2).translate(0.5 - stemX, stemY - 0.5, 0)
+  const branch = panelAt(x, y, 880, 430, 1774, 887, 3, 1).translate(0.5 - stemX, stemY - 0.5, 0)
   const p = branch.attributes.position
   for (let i = 0; i < p.count; i++) {
     const t = p.getX(i), v = p.getY(i)
@@ -142,7 +146,7 @@ function sapling() {
 // Turn the cherry sprays up at the stem and let the smaller twigs fan
 // out in depth. From the rooftops a flat branch would read as a line.
 function cherrySpray(drooping: boolean) {
-  const branch = panelAt(2,drooping ? 641 : 1,1250,drooping ? 611 : 635,1254,1254,5,3)
+  const branch = panelAt(2,drooping ? 641 : 1,1250,drooping ? 611 : 635,1254,1254,3,2)
   const p = branch.attributes.position
   for(let i=0;i<p.count;i++){
     const t=p.getX(i)+.488, h=p.getY(i)+.47
@@ -154,7 +158,7 @@ function cherrySpray(drooping: boolean) {
 }
 
 function blossomCrown() {
-  const bloom=panelAt(891,3,880,881,1774,887,4,3)
+  const bloom=panelAt(891,3,880,881,1774,887,2,2)
   const p=bloom.attributes.position
   for(let i=0;i<p.count;i++){
     const x=p.getX(i),y=p.getY(i)
@@ -233,7 +237,7 @@ function daisyClump() {
 // Curve the lower sprays in depth, away from their supporting stem.
 // The ends twist down, so overlapping needles separate as the car passes.
 function cedarSpray(right: boolean) {
-  const branch = panelAt(right ? 631 : 3, 635, 620, 615, 1254, 1254, 3, 2)
+  const branch = panelAt(right ? 631 : 3, 635, 620, 615, 1254, 1254, 2, 1)
   const p = branch.attributes.position
   for (let i = 0; i < p.count; i++) {
     const t = p.getX(i) + 0.5
@@ -306,19 +310,22 @@ function trunk(cherry: boolean) {
   return g
 }
 
-// Drop alternate sides and two intermediate rings at a distance. Sharing
-// the remaining vertices keeps the roots, bark UVs and taper in place.
-function coarseTrunk(fine: T.BufferGeometry) {
-  const g = new T.BufferGeometry()
-  g.attributes = { ...fine.attributes }
-  const indices: number[] = []
-  for (const [upper, lower] of [[0, 2], [2, 4], [4, 5]]) {
-    for (let side = 0; side < 16; side += 2) {
-      const a = upper * 17 + side, b = lower * 17 + side
-      indices.push(a, b, a + 2, b, b + 2, a + 2)
-    }
+// The halfway ring doubles as the attachment for each lower maple spray.
+// Twist the wood slightly around the bend and flare the collar at the trunk.
+export const mapleBend = 1.04
+function mapleArm() {
+  const g = new T.CylinderGeometry(1, 1, 1, 8, 6, true)
+  const { position, uv } = g.attributes
+  for (let i = 0; i < position.count; i++) {
+    const t = uv.getY(i), u = uv.getX(i)
+    const turn = Math.sin(t * Math.PI)
+    const r = (.075 + .485 * (1 - t) ** 1.52) * (1 + .095 * Math.sin(6 * Math.PI * u + 4 * t))
+    position.setXYZ(i,
+      r * position.getX(i) + turn * (mapleBend + .17 * Math.sin(2 * Math.PI * t)),
+      t, r * position.getZ(i) + .21 * Math.sin(2 * Math.PI * t))
+    uv.setXY(i, u + .08 * turn, 2.85 * t)
   }
-  g.setIndex(indices)
+  g.computeVertexNormals()
   return g
 }
 
@@ -803,7 +810,7 @@ const shapes = {
   snag: new T.CylinderGeometry(0.04, 0.48, 1, 5, 1, true),
   trunk: trunk(false),
   distantTrunk: distantTrunk(),
-  forkArm: new T.CylinderGeometry(.077, .53, 1, 5, 1, true),
+  forkArm: mapleArm(),
   fork: trunk(true),
   limb: limb(),
   meadow: sprays(2, 323, 312, 312),
@@ -965,9 +972,9 @@ const finishes: Partial<Record<Shape, T.Material>> = {
   deadwood: bark,
   sakuraTip: blooms,
   sakuraFan: blooms,
-  trunk: forestBark,
+  trunk: woodMaterial(forestBark),
   distantTrunk: bark,
-  forkArm: bark,
+  forkArm: woodMaterial(bark),
   fork: cherryWood,
   limb: bark,
   snag: bark,
@@ -1097,14 +1104,18 @@ function detailRange(shape: Shape) {
   if (shape === 'planter') return 82
   if (shape === 'tuft' || shape === 'cabbageHead' || shape === 'fruit' || shape === 'produce' || shape === 'fallenPetal' || shape === 'hose') return 46
   if (shape === 'snag') return 55
-  if (shape === 'cedarBough' || shape === 'cedarTip' || shape === 'daisies') return 90
+  if (shape === 'cedarBough' || shape === 'cedarTip') return 136
+  if (shape === 'daisies') return 90
   const material = finishes[shape]
   if (material === tips || material === blooms || material === beds || shape === 'meadow' || shape === 'limb')
     return 140
   return 0
 }
 
-const simplerTrunk = coarseTrunk(shapes.trunk)
+const simplerWood = {
+  trunk: coarseWood(shapes.trunk, 16, [0, 2, 4, 5]),
+  forkArm: coarseWood(shapes.forkArm, 8, [0, 3, 6])
+}
 type Detail = { distance: number; far: T.BufferGeometry }
 const cropsAtDistance: Partial<Record<Shape, Detail>> = {
   rice: { distance: riceDetail, far: rice.far },
@@ -1118,7 +1129,8 @@ export class Props {
   readonly planting = new Planting()
   readonly details = new T.Group()
   private local = new NearbyBatches()
-  private groves: { mesh: T.InstancedMesh; trunk: boolean }[] = []
+  private trees = new TreeDetail()
+  private groves: { mesh: T.InstancedMesh; wood?: keyof typeof simplerWood }[] = []
   private forward = new V()
   private batches = new Map<string, Batch>()
   private object = new T.Object3D()
@@ -1197,13 +1209,14 @@ export class Props {
     // colour survives. The entire sphere must lie behind it, even on turns.
     const forward = camera.getWorldDirection(this.forward)
     const cutoff = forward.dot(eye) + 2.53 / density
-    for (const { mesh, trunk } of this.groves) {
+    for (const { mesh, wood } of this.groves) {
       const { center, radius } = mesh.boundingSphere!
       mesh.visible = forward.dot(center) - radius < cutoff
-      if (mesh.visible && trunk) {
-        mesh.geometry = mesh.boundingBox!.distanceToPoint(eye) > 102 ? simplerTrunk : shapes.trunk
+      if (mesh.visible && wood) {
+        mesh.geometry = mesh.boundingBox!.distanceToPoint(eye) > woodRange ? simplerWood[wood] : shapes[wood]
       }
     }
+    this.trees.cull(camera)
   }
   flush(parent: T.Object3D) {
     parent.add(this.details)
@@ -1237,6 +1250,7 @@ export class Props {
 
       if (reflected.has(shape)) mesh.layers.enable(1)
       const reach = detailRange(shape)
+      this.trees.add(shape, mesh)
       // Instancing scales each local sphere by the longest axis. A tall
       // thin cedar can inflate it by twice its height. Transform boxes
       // once, then use a tight sphere around the entire stand.
@@ -1255,12 +1269,14 @@ export class Props {
         })
         continue
       }
-      if (mesh.material === bark || mesh.material === forestBark || mesh.material === crowns ||
+      const wood = shape === 'trunk' || shape === 'forkArm' ? shape : undefined
+      if (wood || mesh.material === bark || mesh.material === crowns ||
         mesh.material === leaves || mesh.material === cedarLeaves || mesh.material === stalks) {
-        this.groves.push({ mesh, trunk: shape === 'trunk' })
+        this.groves.push({ mesh, wood })
       }
       parent.add(mesh)
     }
+    this.trees.attach(parent, { sprigs, branchArt, sugi, pearLeaf, bark: forestBark.map! }, windTime)
     this.local.attach(parent)
     distantPlants(parent, this.batches.values())
     this.batches.clear()

@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { cherryWood } from './materials.ts'
 import { airflow, carSpace } from './vehicleLighting.ts'
 import { roadProjection } from './tracks.ts'
-import { Props, V, color, pick, random } from './geometry.ts'
+import { Props, V, color, mapleBend, pick, random } from './geometry.ts'
 import { cherryRun, cherryStart, field, forest, meadows, understory, woodlandEdge, type Tree } from './planting.ts'
 import { frame, ground, millEdge, inPaddy, length, lookoutDistance, nearby, river, shopEdge, shore, shrine, shrinePoint, roadProfile, width } from './map.ts'
 
@@ -34,26 +34,20 @@ function spray(
   props.place(shape, base.x, base.y, base.z, size, size * aspect, size, 0xffffff, rotation)
 }
 
-function limb(props: Props, a: T.Vector3, b: T.Vector3, diameter: number, tint: number) {
+// A single curved limb carries uninterrupted bark through the elbow.
+// Roll each arm around its own axis and return its actual branch socket.
+function limb(props: Props, a: T.Vector3, b: T.Vector3, diameter: number, tint: number, roll: number) {
   const axis = b.clone().sub(a)
-  const mid = a.clone().lerp(b, 0.5)
-  props.place(
-    'forkArm',
-    mid.x,
-    mid.y,
-    mid.z,
-    diameter,
-    axis.length() + diameter * 0.26,
-    diameter,
-    tint,
-    new T.Quaternion().setFromUnitVectors(up, axis.normalize())
-  )
+  const length = axis.length()
+  const rotation = new T.Quaternion().setFromUnitVectors(up, axis.normalize())
+    .multiply(new T.Quaternion().setFromAxisAngle(up, roll))
+  props.place('forkArm', a.x, a.y, a.z, diameter, length, diameter, tint, rotation)
+  return new V(mapleBend * diameter, length * .5, 0).applyQuaternion(rotation).add(a)
 }
 
 // Continuous tapered wood from the fork to each flowering tip.
-function cherryLimb(path: T.Vector3[], radius: number) {
-  const curve = new T.CatmullRomCurve3(path)
-  const segments = 4 * (path.length - 1)
+function cherryLimb(curve: T.CatmullRomCurve3, radius: number) {
+  const segments = 4 * (curve.points.length - 1)
   const tube = new T.TubeGeometry(curve, segments, 1, 7)
   const { position, normal, uv } = tube.attributes
   for (let i = 0; i <= segments; i++) {
@@ -107,11 +101,8 @@ function sakura(props: Props, tree: Tree, stem: T.Vector3, diameter: number) {
         .lerp(tip, 0.48)
         .addScaledVector(dir, h * 0.04)
         .addScaledVector(across, side * h * 0.024)
-      wood.push(
-        side < 0
-          ? cherryLimb([base, joint, elbow, kink, tip], radius)
-          : cherryLimb([elbow, kink, tip], radius * 0.44)
-      )
+      const path = new T.CatmullRomCurve3(side < 0 ? [base, joint, elbow, kink, tip] : [elbow, kink, tip])
+      wood.push(cherryLimb(path, side < 0 ? radius : radius * .44))
       spray(props, 'sakuraFan', elbow, a + side * 0.8, h * 0.28, side * 0.95)
       spray(props, 'sakuraFan', kink, a + side * 1.52, h * 0.255, side * 0.51, 0.64)
       spray(props, 'sakuraTip', kink, a + side * 0.15, h * 0.215, -side * 0.62)
@@ -133,7 +124,8 @@ function sakura(props: Props, tree: Tree, stem: T.Vector3, diameter: number) {
           props.place('loosePetal',x,low+drop*.5,z,size,drop,size,i%3?0xffd5de:0xfff1dd)
         }
       }
-      const fringe = elbow.clone().lerp(tip, 0.34)
+      // Start on the curved limb, between elbow and kink.
+      const fringe = path.getPoint(side < 0 ? .67 : .34)
       spray(props, 'sakuraFan', fringe, a + side * 0.53, h * 0.36, -0.54 * side)
       spray(props, 'sakuraTip', fringe, a - side * 0.35, h * 0.18, 0.62 * side)
       spray(props, 'sakuraFan', tip, a + side * 0.34, h * 0.27, 0.33 * side)
@@ -144,7 +136,7 @@ function sakura(props: Props, tree: Tree, stem: T.Vector3, diameter: number) {
       .clone()
       .lerp(crown, 0.45)
       .addScaledVector(across, 0.055 * h)
-    wood.push(cherryLimb([joint, midway, crown], radius * 0.54))
+    wood.push(cherryLimb(new T.CatmullRomCurve3([joint, midway, crown]), radius * 0.54))
     spray(props, 'sakuraFan', midway, a - 1.6, h * 0.36, 0.48)
     const spread = shrineCherry ? .32 : .51
     props.place('flowers', crown.x, crown.y, crown.z, spread * h, (shrineCherry ? .22 : .35) * h, spread * h, tint, a)
@@ -347,28 +339,21 @@ function grow(props: Props, tree: Tree) {
       y + h * (top ? 0.84 : 0.57 + random() * 0.2),
       stem.z + reach * Math.sin(a)
     )
-    if (detail || exposed) {
-      const joint = stem.clone().lerp(tip, .48 + .11 * Math.sin(a * 2.71))
-      const bend = .074 * h * Math.cos(a * 3.14)
-      joint.x += bend * Math.sin(a)
-      joint.z -= bend * Math.cos(a)
-      limb(props, stem, joint, diameter * .62, bark)
-      limb(props, joint, tip, diameter * .36, bark)
-      // Short branches turn away from the main limb and hang below the
-      // crown. Vary their drop so the underside opens between the forks.
-      if (fringe && !top) {
-        const side = Math.sin(a * 2.8) < 0 ? 1 : -1
-        spray(props, 'shadeLeaves', joint, a + side * 1.15, h * .33, .55 * side, .27 + .16 * Math.cos(a))
-        if (exposed) {
-          // A short second fork on isolated trees breaks the open space
-          // between the leader and the lower scaffold branches.
-          const b = a + side * 1.57
-          const end = joint.clone().add(new V(Math.cos(b), .69, Math.sin(b)).multiplyScalar(h * .18))
-          limb(props, joint, end, diameter * .26, bark)
-          props.place('branch', end.x, end.y, end.z, .41 * h, .27 * h, .39 * h, tint, b)
-        }
+    const joint = limb(props, stem, tip, diameter * (detail || exposed ? .62 : .54), bark, a * 3.71)
+    // Short branches turn away from the main limb and hang below the
+    // crown. Vary their drop so the underside opens between the forks.
+    if (fringe && !top) {
+      const side = Math.sin(a * 2.8) < 0 ? 1 : -1
+      spray(props, 'shadeLeaves', joint, a + side * 1.15, h * .33, .55 * side, .27 + .16 * Math.cos(a))
+      if (exposed) {
+        // A short second fork on isolated trees breaks the open space
+        // between the leader and the lower scaffold branches.
+        const b = a + side * 1.57
+        const end = joint.clone().add(new V(Math.cos(b), .69, Math.sin(b)).multiplyScalar(h * .18))
+        limb(props, joint, end, diameter * .26, bark, b * 2.37)
+        props.place('branch', end.x, end.y, end.z, .41 * h, .27 * h, .39 * h, tint, b)
       }
-    } else limb(props, stem, tip, diameter * .54, bark)
+    }
     const w = h * ((detail ? .42 : .57) + random() * .21)
     props.place(detail ? 'maple' : 'branch', tip.x, tip.y, tip.z, w, w * .68, w, tint, a)
     if (detail) spray(props, j % 3 ? 'sunLeaves' : 'shadeLeaves', tip, a, w * .67, -.45)

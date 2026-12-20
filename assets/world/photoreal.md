@@ -1,6 +1,6 @@
 # North Shore environment art
 
-The built-in imagegen tool generated two new concept sheets and twenty-seven original texture images. The sheets use in-game camera captures as references. The prompts below are verbatim. The file links show the actual WebP dimensions, which can differ from the requested resolutions.
+The built-in imagegen tool generated two new concept sheets and twenty-nine original texture images. The sheets use in-game camera captures as references. The prompts below are verbatim. The file links show the actual WebP dimensions, which can differ from the requested resolutions.
 
 These are synthetic materials. The normals approximate surface relief from local contrast at two scales. Neither the colour nor the height is a calibrated measurement from a scan. The road shader adds wear, loose stones and wet patches at runtime. To regenerate the nine lossless 768 × 768 normal maps, run `node scripts/relief.mjs` with ImageMagick 7 installed.
 
@@ -79,6 +79,18 @@ Photorealistic-natural. Professional seamless square 2048x2048 game material pho
 ### [cryptomeria.webp](cryptomeria.webp) · 1254x1254
 
 Photorealistic-natural, game vegetation photographic cutout atlas on transparent background. Square image 2048x2048, exactly 4 isolated assets, strict 2x2 grid, centered in equal quadrants with a little transparent margin all around. No overlap, no grid lines. Real Japanese sugi cedar evergreen conifer forest. Top left and top right each show one entire dark bottle-green top canopy of a different sugi cedar tree, full triangular leafy crown from pointed tip to spreading lower branches, no bare trunk, irregular uneven feathery foliage and branches reaching out, sky holes. Bottom left and bottom right each one distinct broad airy spray of a cedar bough, twig emerging from lower left corner of its cell and growing toward upper right with multiple gracefully drooping sprays of feathery needles. Natural lighting, cool dark green shadows and muted olive lit tips. Extremely fine detail and realistic irregular branching. No illustration, no yellow highlights, no white matte, no text, no shadows on background.
+
+### [sprigs.webp](sprigs.webp) · 1254x1254
+
+Close branch tips in [treeCrowns.ts](../../src/treeCrowns.ts). The maple and cherry also supply the UVs for individual lobed leaves and cupped flowers. Generated with imagegen, with a second pass for transparent gaps.
+
+A square texture atlas of four perfectly isolated real photorealistic botanical macro photographs on transparent alpha. A precise 2 by 2 grid. Each separate specimen fits its own square quadrant closely without cropping, no overlapping other cells, small clear gutter between cells. No text or grid lines. Every specimen is a small fresh cutting with a short, fine brown twig starting exactly at the bottom center of its own cell, growing upward and branching out into a wide full rounded fan, filling its square. Top left: a delicate Japanese maple spring shoot, a cluster of about 14 overlapping fresh yellow-green delicate deeply lobed Acer palmatum leaves at many angles with visible veins, on thin reddish petioles. Top right: a flowering Japanese cherry twig with profuse clusters of 23 small almost-white blush pink five-petal Somei Yoshino cherry blossoms in full bloom and a few darker pink buds, golden stamens, individually distinct flowers in multiple perspectives, no leaves. Bottom left: a lush deep forest green Japanese cedar (Cryptomeria japonica) branchlet with many curving, feathery side shoots and thousands of fine tiny pointed needles, lighter growing ends, natural irregular outline. Bottom right: a flowering Japanese pear twig with clusters of white blossoms with dark red stamens and several glossy bright green ovate serrated leaves, like a small fruiting spur. All realistic living botanical subjects with fine intricate detail and crisp contours, diffuse daytime natural lighting, focus stacked, evenly lit for PBR albedo, no shadows outside subjects, no background. All four stems point downwards.
+
+### [nashi-leaf.webp](nashi-leaf.webp) · 1024x512
+
+Two ages of foliage for individually folded pear leaves. Generated with imagegen and packed to WebP.
+
+A texture atlas for a realistic 3D Japanese pear orchard. Wide landscape 2:1, two separate equally sized upright Japanese sand pear leaves side by side, isolated cleanly and precisely on fully transparent alpha 0 background. Only two SINGLE leaves shown in front view, with short petioles centered EXACTLY at bottom, tips pointing straight upwards, perfectly spread wide, as if laid flat on a scanner. Each leaf fills its own square cell vertically and nearly fills the width, with about a 3 percent clear margin. Both leaves are broad ovate, with finely toothed serrated margins, visible branching veins radiating from a perfectly vertical slender central midrib and realistic texture. On the left a dense fresh forest green leaf, on the right a younger lighter spring yellow-green leaf, slight brown blemishes and tiny insect bite holes. Macrophotography, photogrammetry albedo scan, rich detail, naturally varied botanical color, subtle mottled texture, even diffuse light. Absolutely transparent background, no white or grey, no shadows behind them, no text, no rulers.
 
 ### [grove.webp](grove.webp) · 1774x887
 
