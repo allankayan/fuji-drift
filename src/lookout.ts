@@ -295,6 +295,5 @@ export function buildLookout(props: Props) {
   structure.position.y = floor
   structure.castShadow = structure.receiveShadow = true
   structure.layers.enable(1)
-  structure.layers.enable(2)
   props.details.add(structure)
 }

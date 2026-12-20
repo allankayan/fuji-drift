@@ -126,7 +126,7 @@ export function shelter(props: Props) {
     props.place('pole', 559, base + h, 756, 0.111, 0.12, 0.111, 0x894834)
 }
 
-// Freestanding letter box on the stone verge opposite the lane mirror.
+// Freestanding letter box on the stone verge at the lake lane junction.
 export function postbox(props: Props) {
   const x = 393.3, z = 757.9
   const put = elevation(props, x, props.cover.terrain.elevation(x, z), z, 2.78)

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Box3, Frustum, Matrix4, Mesh, PerspectiveCamera, Scene, Vector3 } from 'three'
+import { Box3, Color, Frustum, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, PerspectiveCamera, Scene, Vector3 } from 'three'
 import { seedlings } from '../src/crops.ts'
 import { GrassMap } from '../src/grass.ts'
 import { leaflets } from '../src/leaflets.ts'
 import { fallenSpray } from '../src/litter.ts'
-import { sunflower } from '../src/sunflower.ts'
+import { fieldHeight, fieldViews, fieldWidth, flowerLevels, sunflower, varieties } from '../src/sunflower.ts'
+import { fieldPanel } from '../src/sunflowerLight.ts'
 import { NearbyBatches } from '../src/visibility.ts'
 import { vergeFlowers } from '../src/wildflowers.ts'
 
@@ -38,25 +39,77 @@ test('a region reappears after a long jump and can still supply off-screen refle
   assert.deepEqual(visible(), [])
 })
 
-test('sunflower detail levels preserve the root, outer leaves and height of each plant', () => {
-  for (const [tilt, phase] of [[.22, 0], [-.49, 1.73]]) {
-    const { detailed, far } = sunflower(tilt, phase)
-    assert.ok(far.index!.count < detailed.index!.count / 2)
-    assert.equal(far.attributes.uv, detailed.attributes.uv)
-    assert.equal(far.attributes.normal, detailed.attributes.normal)
-    const { position } = far.attributes
-    const low = new Vector3(Infinity, Infinity, Infinity), high = low.clone().negate()
-    const point = new Vector3()
-    for (const i of far.index!.array) {
-      assert.ok(i < position.count)
-      point.fromBufferAttribute(position, i)
-      low.min(point)
-      high.max(point)
-    }
+test('sunflower detail levels preserve roots, silhouettes and shading attributes', () => {
+  for (const { tilt, phase } of varieties) {
+    const { detailed, medium, far } = sunflower(tilt, phase)
+    assert.ok(detailed.index!.count / 3 <= 700)
+    assert.ok(medium.index!.count < detailed.index!.count / 2)
+    assert.ok(far.index!.count < medium.index!.count / 2)
     detailed.computeBoundingBox()
-    assert.ok(low.distanceTo(detailed.boundingBox!.min) < .02)
-    assert.ok(high.distanceTo(detailed.boundingBox!.max) < .02)
+    for (const geometry of [detailed, medium, far]) {
+      const { position, uv, normal, tissue } = geometry.attributes
+      for (const attribute of [position, uv, normal, tissue]) {
+        assert.equal(attribute.count, position.count)
+        assert.ok(attribute.array.every(Number.isFinite))
+      }
+      assert.equal(normal, detailed.attributes.normal)
+      assert.equal(uv, detailed.attributes.uv)
+      const bounds = new Box3(), point = new Vector3()
+      for (const i of geometry.index!.array) {
+        assert.ok(i < position.count)
+        bounds.expandByPoint(point.fromBufferAttribute(position, i))
+        assert.ok(Math.abs(point.fromBufferAttribute(normal, i).length() - 1) < 1e-5)
+      }
+      assert.ok(bounds.min.distanceTo(detailed.boundingBox!.min) < .02)
+      assert.ok(bounds.max.distanceTo(detailed.boundingBox!.max) < .02)
+    }
   }
+})
+
+test('baked sunflower views have a separate atlas row and room for every rotation', () => {
+  varieties.forEach(({ tilt, phase }, row) => {
+    const panel = fieldPanel(row)
+    const { uv } = panel.attributes
+    for (let i = 0; i < uv.count; i++) {
+      assert.ok(uv.getX(i) >= 0 && uv.getX(i) <= 1 / fieldViews + 1e-6)
+      assert.ok(uv.getY(i) >= 1 - (row + 1) / varieties.length && uv.getY(i) <= 1 - row / varieties.length)
+    }
+    const { position } = sunflower(tilt, phase).detailed.attributes
+    for (let i = 0; i < position.count; i++) {
+      assert.ok(Math.hypot(position.getX(i), position.getZ(i)) < fieldWidth / 2)
+      assert.ok(Math.abs(position.getY(i)) <= fieldHeight / 2 + 1e-6)
+    }
+  })
+})
+
+test('roadside flowers switch independently and keep their colour and transform across jumps', () => {
+  const scene = new Scene()
+  const plant = sunflower(.13, 0)
+  const transforms = [5, 19, 40, 68].map(x => new Matrix4().makeTranslation(x, 0, 0))
+  const colors = transforms.map((_, i) => new Color(i / 4, .5, 1))
+  const update = flowerLevels(scene, plant, new MeshLambertMaterial(), transforms, colors, 58)
+  const levels = scene.children as InstancedMesh[]
+  const state = () => levels.map(mesh => {
+    assert.equal(mesh.visible, mesh.count > 0)
+    return Array.from({ length: mesh.count }, (_, i) => {
+      const matrix = new Matrix4(), color = new Color()
+      mesh.getMatrixAt(i, matrix)
+      mesh.getColorAt(i, color)
+      const id = transforms.findIndex(t => t.equals(matrix))
+      assert.ok(color.equals(colors[id]))
+      assert.ok(mesh.boundingSphere!.containsPoint(new Vector3().setFromMatrixPosition(matrix)))
+      return id
+    })
+  })
+  const eye = new Vector3()
+  update(eye)
+  assert.deepEqual(state(), [[0], [1], [2]])
+  update(eye.setX(38))
+  assert.deepEqual(state(), [[2], [1, 3], [0]])
+  update(eye.setX(1000))
+  assert.deepEqual(state(), [[], [], []])
+  update(eye.setX(0))
+  assert.deepEqual(state(), [[0], [1], [2]])
 })
 
 test('distant rice keeps every tip and submerged root while reducing the triangle count', () => {

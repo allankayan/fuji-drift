@@ -16,7 +16,8 @@ import {
   weathered,
   enamelPaint,
   flowers,
-  sunflowers,
+  sunflowerViews,
+  sunflowerSurface,
   sunflowerParts,
   seedHeads,
   slats,
@@ -57,7 +58,8 @@ import {
 } from './materials.ts'
 import { GroundCover } from './meadow.ts'
 import { Planting } from './planting.ts'
-import { sunflower } from './sunflower.ts'
+import { flowerLevels, sunflower, varieties } from './sunflower.ts'
+import { fieldMaterial, fieldPanel, sunflowerMaterial } from './sunflowerLight.ts'
 
 export const V = T.Vector3
 export const random = () => T.MathUtils.seededRandom()
@@ -97,7 +99,6 @@ export class Grid {
     g.setIndex(this.indices)
     g.computeVertexNormals()
     const m = new T.Mesh(g, material)
-    m.layers.enable(2) // Include the road, terrain and barriers in traffic mirrors.
     m.receiveShadow = shadows
     parent.add(m)
     return m
@@ -466,7 +467,7 @@ function summerFlowers(map: T.Texture) {
   m.onBeforeCompile = leafLight
   return m
 }
-const stalks = summerFlowers(sunflowers)
+const stalks = fieldMaterial(sunflowerViews, windTime)
 const fading = leaves.clone()
 fading.map=seedHeads
 fading.alphaTest=.39
@@ -474,18 +475,7 @@ fading.alphaToCoverage=true
 fading.onBeforeCompile=leafLight
 const verge = summerFlowers(fieldArt)
 verge.alphaTest = 0.83
-const plants = summerFlowers(sunflowerParts)
-plants.emissive.setScalar(.078)
-plants.alphaToCoverage=true
-plants.onBeforeCompile = shader => {
-  sway(shader)
-  // Keep directional shading on the individual leaves and curved heads.
-  shader.fragmentShader = shader.fragmentShader.replace(
-    '#include <normal_fragment_begin>',
-    `#include <normal_fragment_begin>
-     normal = normalize(normal + mat3(viewMatrix) * vec3(0.,.77,0.));`
-  )
-}
+const plants = sunflowerMaterial(sunflowerParts, sunflowerSurface, windTime)
 
 const crowns = leaves.clone()
 crowns.map = canopy
@@ -730,8 +720,7 @@ function bankPlant(index: number) {
 
 const rice = seedlings()
 const riceDetail = 43
-const tall = sunflower(.22, 0)
-const tilted = sunflower(-.49, 1.73)
+const [tall, tilted] = varieties.map(({ tilt, phase }) => sunflower(tilt, phase))
 const shoots = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
 shoots.onBeforeCompile = shader => {
   sway(shader)
@@ -745,15 +734,19 @@ shoots.onBeforeCompile = shader => {
   shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', `
     vec3 normal = normalize(vNormal*.38 + mat3(viewMatrix)*vec3(0.,1.,0.));`)
 }
-function seedHead(x:number, stem:number) {
-  const g=panelAt(x,6,378,1009,1536,1024,3,6)
-  const p=g.attributes.position
-  for(let i=0;i<p.count;i++){
-    const t=p.getY(i)+.5
-    p.setZ(i,t*(.22*Math.sin(5.3*t) + .28*p.getX(i)**2))
+function seedHead(x: number, stem: number) {
+  const panel = panelAt(x, 6, 378, 1009, 1536, 1024, 4, 6)
+  const p = panel.attributes.position
+  const root = (stem - x) / 378 - .5
+  for (let i = 0; i < p.count; i++) {
+    const t = p.getY(i) + .5
+    // Cup the upper silhouette to catch oblique light. Keep the stalk
+    // centred on the planted root when the card is viewed edge on.
+    const tip = T.MathUtils.smoothstep(t, .57, .81)
+    p.setZ(i, t * (.22 * Math.sin(5.3 * t) + (.24 + .48 * tip) * p.getX(i) ** 2))
   }
-  g.computeVertexNormals()
-  return g.translate(.5-(stem-x)/378,0,0)
+  panel.computeVertexNormals()
+  return panel.translate(-root, 0, 0)
 }
 
 const shapes = {
@@ -787,10 +780,8 @@ const shapes = {
   sakuraFan: cherrySpray(false),
   sunflower: sprays(0, 1, 306, 316),
   // Single stems have a distinct face. Crossing two copies splits the seed disc.
-  sunflowerFront: panelAt(0, 0, 438, 887, 1774, 887),
-  sunflowerRight: panelAt(447, 0, 440, 887, 1774, 887),
-  sunflowerLeft: panelAt(893, 0, 433, 887, 1774, 887),
-  sunflowerProfile: panelAt(1336, 0, 438, 887, 1774, 887),
+  fieldTall: fieldPanel(0),
+  fieldTilted: fieldPanel(1),
   sunflowerTall: tall.detailed,
   sunflowerTilted: tilted.detailed,
   daisies: daisyClump(),
@@ -980,10 +971,8 @@ const finishes: Partial<Record<Shape, T.Material>> = {
   snag: bark,
   boulder,
   sunflower: beds,
-  sunflowerFront: stalks,
-  sunflowerRight: stalks,
-  sunflowerLeft: stalks,
-  sunflowerProfile: stalks,
+  fieldTall: stalks,
+  fieldTilted: stalks,
   sunflowerTall: plants,
   sunflowerTilted: plants,
   daisies: verge,
@@ -1004,33 +993,18 @@ const finishes: Partial<Record<Shape, T.Material>> = {
 }
 const up = new V(0, 1, 0)
 
-// Keep the full leaf and flower meshes local to the camera. Each distant
-// silhouette shares the instance transforms and root of its detailed plant.
-const distantTall = shapes.sunflowerFront.clone().scale(0.52, 1, 1).rotateX(-0.15)
-const distantTilted = shapes.sunflowerLeft.clone().scale(0.52, 1, 1).rotateX(-0.26)
-// Fine plants need small cells for culling. Their horizon silhouettes
-// can share much larger batches when seen across the lake or from town.
-function distantPlants(parent: T.Object3D, batches: Iterable<Batch>) {
-  const fields = new Map<string, Batch>()
-  for (const batch of batches) {
-    if (finishes[batch.shape] !== plants) continue
-    const [x, , z] = batch.matrices[0].elements.slice(12)
-    const key = batch.shape + '_' + Math.floor(x / 168) + '_' + Math.floor(z / 168)
-    if (!fields.has(key)) fields.set(key, { shape: batch.shape, matrices: [], colors: [] })
-    const field = fields.get(key)!
-    field.matrices.push(...batch.matrices)
-    field.colors.push(...batch.colors)
-  }
-  for (const { shape, matrices, colors } of fields.values()) {
-    const geometry = shape === 'sunflowerTall' ? distantTall : distantTilted
-    const far = new T.InstancedMesh(geometry, transition(stalks, detailRange(shape), true), matrices.length)
-    matrices.forEach((m, i) => {
-      far.setMatrixAt(i, m)
-      far.setColorAt(i, colors[i])
-    })
-    far.receiveShadow = true
-    parent.add(far)
-  }
+const flowerReach = 58
+
+function sunflowerField(parent: T.Object3D, { shape, matrices, colors }: Batch) {
+  const upright = shape === 'sunflowerTall'
+  const panel = upright ? shapes.fieldTall : shapes.fieldTilted
+  const far = new T.InstancedMesh(panel, transition(stalks, flowerReach, true), matrices.length)
+  matrices.forEach((m, i) => {
+    far.setMatrixAt(i, m)
+    far.setColorAt(i, colors[i])
+  })
+  parent.add(far)
+  return flowerLevels(parent, upright ? tall : tilted, transition(plants, flowerReach), matrices, colors, flowerReach)
 }
 
 const reflected = new Set<Shape>([
@@ -1075,7 +1049,6 @@ function batchWidth(shape: Shape) {
   if(finishes[shape]===glazed)return 35
   if (shape==='loosePetal') return 53
   if (shape==='tileFront'||shape==='tileBack') return 16
-  if (finishes[shape] === plants) return 28
   if (shape === 'tuft' || shape === 'pebble' || shape === 'tileNoses' || shape === 'fallenPetal') return 52
   if (shape === 'peg' || shape === 'fitting' || finishes[shape] === logs) return 70
   if (shape === 'trunk' || finishes[shape] === cedarLeaves || shape === 'snag') return 100
@@ -1094,7 +1067,6 @@ function detailRange(shape: Shape) {
   if(shape==='bargeCaps'||shape==='gableCrest')return 49
   if (shape==='loosePetal') return 54
   if (shape==='tileFront'||shape==='tileBack') return 24
-  if (finishes[shape] === plants) return 58
   if (shape === 'tileNoses' || shape === 'ridgeCaps' || finishes[shape] === enamelPaint || finishes[shape] === hardware) return 82
   if (shape === 'peg' || shape === 'fitting') return 115
   if (shape === 'riverStone') return 225
@@ -1116,12 +1088,6 @@ const simplerWood = {
   trunk: coarseWood(shapes.trunk, 16, [0, 2, 4, 5]),
   forkArm: coarseWood(shapes.forkArm, 8, [0, 3, 6])
 }
-type Detail = { distance: number; far: T.BufferGeometry }
-const cropsAtDistance: Partial<Record<Shape, Detail>> = {
-  rice: { distance: riceDetail, far: rice.far },
-  sunflowerTall: { distance: 23, far: tall.far },
-  sunflowerTilted: { distance: 23, far: tilted.far }
-}
 
 // Batch repeated props by region so a road camera can cull whole groves.
 export class Props {
@@ -1130,6 +1096,7 @@ export class Props {
   readonly details = new T.Group()
   private local = new NearbyBatches()
   private trees = new TreeDetail()
+  private fields: ReturnType<typeof flowerLevels>[] = []
   private groves: { mesh: T.InstancedMesh; wood?: keyof typeof simplerWood }[] = []
   private forward = new V()
   private batches = new Map<string, Batch>()
@@ -1205,6 +1172,7 @@ export class Props {
     const eye = camera.position
     // Off-screen trees can still cast a shadow or appear in the car.
     this.local.cull(eye)
+    for (const update of this.fields) update(eye)
     // FogExp2 uses view depth. Beyond this plane less than .2% of the
     // colour survives. The entire sphere must lie behind it, even on turns.
     const forward = camera.getWorldDirection(this.forward)
@@ -1232,17 +1200,23 @@ export class Props {
         forceSinglePass: true,
         fog: false
       })
-      this.contacts.mesh(this.details, shade, false).layers.disable(2)
+      this.contacts.mesh(this.details, shade, false)
       this.contacts = new Grid(9)
     }
-    for (const { shape, matrices, colors } of this.batches.values()) {
+    for (const batch of this.batches.values()) {
+      const { shape, matrices, colors } = batch
+      if (finishes[shape] === plants) {
+        this.fields.push(sunflowerField(parent, batch))
+        continue
+      }
       const material = shape === 'buttress' ? root.bark : finishes[shape] ?? weathered
       const mesh = new T.InstancedMesh(shapes[shape], material, matrices.length)
       matrices.forEach((m, i) => {
         mesh.setMatrixAt(i, m)
         mesh.setColorAt(i, colors[i])
       })
-      mesh.castShadow = shape!=='loosePetal' && shape!=='tileFront' && shape!=='tileBack' && shape !== 'pebble' && finishes[shape] !== hardware && finishes[shape] !== glazed && shape !== 'fallenPetal' && shape !== 'tileNoses' && shape !== 'meadow' && shape !== 'cedarTip' && finishes[shape] !== crops && finishes[shape] !== beds && finishes[shape] !== wild
+      mesh.castShadow = material !== stalks &&
+        shape!=='loosePetal' && shape!=='tileFront' && shape!=='tileBack' && shape !== 'pebble' && finishes[shape] !== hardware && finishes[shape] !== glazed && shape !== 'fallenPetal' && shape !== 'tileNoses' && shape !== 'meadow' && shape !== 'cedarTip' && finishes[shape] !== crops && finishes[shape] !== beds && finishes[shape] !== wild
       if (finishes[shape] === crowns || shape === 'blossom' || shape === 'flowers')
         mesh.customDepthMaterial = canopyDepth
       if (mesh.material === cedarLeaves) mesh.customDepthMaterial = needles
@@ -1260,12 +1234,11 @@ export class Props {
       mesh.receiveShadow = true
       if (reach) {
         mesh.material = transition(material, reach)
-        const crop = cropsAtDistance[shape]
         this.local.add({
           mesh, reach, bounds: mesh.boundingBox!,
-          detail: crop && ((plant, range) => {
-            plant.geometry = range > crop.distance ? crop.far : shapes[shape]
-          })
+          detail: shape === 'rice' ? (plant, range) => {
+            plant.geometry = range > riceDetail ? rice.far : rice.detailed
+          } : undefined
         })
         continue
       }
@@ -1278,7 +1251,6 @@ export class Props {
     }
     this.trees.attach(parent, { sprigs, branchArt, sugi, pearLeaf, bark: forestBark.map! }, windTime)
     this.local.attach(parent)
-    distantPlants(parent, this.batches.values())
     this.batches.clear()
   }
 }

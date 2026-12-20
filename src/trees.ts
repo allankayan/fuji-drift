@@ -369,7 +369,6 @@ const fieldStart = farm - 16
 const fieldEnd = farm + 118
 
 function sunflowerFields(props: Props) {
-  const distant = ['sunflowerFront', 'sunflowerRight', 'sunflowerLeft', 'sunflowerProfile'] as const
   function plantAt(x: number, z: number, h: number, yaw: number, detailed: boolean) {
     if (inPaddy(x, z) || props.planting.occupied(x, z)) return
     // Break the uniform horizon of yellow heads. Patches mature together,
@@ -396,8 +395,12 @@ function sunflowerFields(props: Props) {
         props.place(shape, x, y, z, w, h, w, tint, rotation)
       }
     } else {
-      const shape = distant[Math.floor(random() * distant.length)]
-      if(age+.14*patch>.17) props.place(shape, x, y, z, h * 0.45, h, h * 0.45, tint, yaw)
+      const shape = random() < .57 ? 'fieldTall' : 'fieldTilted'
+      const width = h * (.8 + .26 * age)
+      // Neighbouring groups share a bearing and stage of maturity.
+      yaw += .68 * patch
+      tint.g *= .94 + .12 * patch
+      if (age + .14 * patch > .17) props.place(shape, x, y, z, width, h, width, tint, yaw)
     }
   }
 

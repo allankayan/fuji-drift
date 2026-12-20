@@ -15,20 +15,18 @@ export function reflectRoad(scene: T.Scene, surface: T.Mesh) {
       `)
   }
   const strip = new T.Mesh(surface.geometry, diffuse)
-  // Traffic mirrors also see layer one, but already draw the real road.
-  strip.layers.set(3)
+  strip.layers.set(1)
   strip.receiveShadow = true
   scene.add(strip)
 }
 
-// Layer 1 excludes the car, spray, grass, mirrors and the water pass.
+// Layer 1 excludes the car, spray, grass and the water pass.
 export function reflections(renderer: T.WebGLRenderer, scene: T.Scene, sky: T.Mesh) {
   const target = new T.WebGLCubeRenderTarget(256, {
     colorSpace: T.SRGBColorSpace, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter
   })
   const probe = new T.CubeCamera(0.35, 115, target)
   probe.layers.set(1)
-  probe.layers.enable(3)
   probe.coordinateSystem = renderer.coordinateSystem
   probe.updateCoordinateSystem()
   const origin = new T.Vector3(Infinity, 0, 0)

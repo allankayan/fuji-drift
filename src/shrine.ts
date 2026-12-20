@@ -338,7 +338,6 @@ export function buildShrine(props: Props) {
   const mesh = new T.Mesh(mergeGeometries(b.pieces), joineryMaterial(true))
   mesh.castShadow = mesh.receiveShadow = true
   mesh.layers.enable(1)
-  mesh.layers.enable(2)
   root.add(mesh)
 }
 
@@ -376,7 +375,6 @@ export function hillsideGate(props: Props) {
   mesh.rotation.y = angle
   mesh.castShadow = mesh.receiveShadow = true
   mesh.layers.enable(1)
-  mesh.layers.enable(2)
   props.details.add(mesh)
   castShade(x,z,9,.86)
   props.planting.reserve(x,z,7)

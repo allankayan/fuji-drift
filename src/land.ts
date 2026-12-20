@@ -525,7 +525,7 @@ export function horizon(scene: T.Scene) {
       uniforms: { skylight, goldenHour, skyMap: { value: panorama }, clouds: { value: clouds }, eastRidge: { value: eastRidge }, westRidge: { value: westRidge }, westernPass: { value:westernPass } },
       side: T.BackSide,
       depthWrite: false,
-      // Pin the panorama to the far plane even for short-range mirrors.
+      // Pin the panorama to the far plane even for the short-range reflection probe.
       vertexShader: `varying vec3 dir;
         void main(){
           dir=position;

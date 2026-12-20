@@ -147,10 +147,6 @@ guardrail.onBeforeCompile = shader => {
       specularStrength *= (1.-.84*chip.b)*(1.-.72*worn);
     `)
 }
-export const mirrorPaint = new T.MeshPhongMaterial({
-  color: 0xff731c, map: chips, normalMap: pitting, normalScale: new T.Vector2(.29,.29),
-  specular: 0x565253, shininess: 27, side: T.DoubleSide
-})
 const grass = paint('kaya')
 const pasture = paint('grass', 1, 4)
 const stone = paint('basalt')
@@ -401,9 +397,11 @@ soil.onBeforeCompile=shader=>{
 }
 export const boulder = new T.MeshLambertMaterial({ map: stone, flatShading: true })
 export const flowers = paint('understory', 1, 1)
-export const sunflowers = paint('suns', 1, 2)
+export const sunflowerViews = paint('helianthus-views', 1, 1)
+export const sunflowerSurface = paint('helianthus-surface', 1, 1)
+sunflowerSurface.colorSpace = T.NoColorSpace
 export const sunflowerParts = paint('helianthus', 1, 2)
-export const seedHeads = paint('maturity', 1, 4)
+export const seedHeads = paint('maturity', 1, 2)
 export const vergeArt = paint('tufts', 1, 2)
 export const weeds = paint('yomogi', 1, 2)
 export const fieldArt = paint('pasture', 1, 2)

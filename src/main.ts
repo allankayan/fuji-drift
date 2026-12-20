@@ -9,7 +9,6 @@ import { Props, V, windTime } from './geometry.ts'
 import { landscape, horizon } from './land.ts'
 import { at, ground, length, lookout, lookoutDistance, meters, nearby, surface, views, villagePiers, wrap } from './map.ts'
 import { roads } from './road.ts'
-import { mirrors } from './roadsides.ts'
 import { places } from './places.ts'
 import { petals, plant } from './trees.ts'
 import {
@@ -60,7 +59,6 @@ const props = new Props()
 const time = landscape(scene, props)
 const roadMesh = roads(scene, props)
 reflectRoad(scene, roadMesh)
-const updateMirrors = mirrors(scene, props)
 places(scene, props)
 plant(props)
 const flutter = petals(scene,roadMesh.geometry)
@@ -80,7 +78,6 @@ const [vehicle, floatBoats] = await Promise.all([
   throw error
 })
 scene.add(vehicle.car)
-vehicle.car.traverse(part => part.layers.enable(2))
 const dust = gravelDust(scene,roadMesh.geometry)
 const audio = sound()
 const gear = document.querySelector('#gear')!
@@ -597,7 +594,7 @@ window.onresize = () => {
 const lastEye = new V()
 let resting = 0
 // Warm up the same fog and linear output variants used by the driving
-// camera, including materials first seen around a bend or in a mirror.
+// camera, including materials first seen around a bend.
 async function prepareDrive() {
   positionCamera()
   props.cull(camera, scene.fog ? fog.density : 0)
@@ -652,7 +649,6 @@ renderer.setAnimationLoop((now) => {
   if (mode !== 'map') probe.update(vehicle.car.visible ? vehicle.car : camera)
   sky.position.copy(camera.position)
   if(mode!=='map') reflectBoats(camera)
-  if (mode !== 'map') updateMirrors(renderer, camera)
   if (mode === 'map') renderer.render(scene, camera)
   else photograph(scene, camera, vehicle.car, dt, scale)
   if (loading.isConnected) loading.remove()

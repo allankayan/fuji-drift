@@ -222,13 +222,13 @@ export function forest(plan: Planting) {
   ])
     add(x, z, h ?? 9, 'cherry')
 
-  // Deciduous crowns just above the mirror frame the lake without
+  // Deciduous crowns frame the lake without
   // overlapping the summit. The roots stay outside the rail.
   add(1320.7,455.8,19.1,'maple',2.4)
   add(1315,465,13,'cedar',.22)
   add(1240,509,19,'cedar',1.9)
 
-  // Outer trees behind the mirror and rail at the cedar hairpin.
+  // Outer trees behind the rail at the cedar hairpin.
   const bend = nearby(365, 330).s
   for (const [s, d, h] of [
     [-2, 19, 26],

@@ -9,7 +9,7 @@ type Batch = {
 
 // Each member is a static batch in world space. Keep the whole set in
 // the scene for shader warmup, but skip matrix walks through hidden
-// regions on every reflection, mirror and main camera pass.
+// regions on every reflection and main camera pass.
 class Region extends T.Group {
   zone = new T.Box3()
   batches: Batch[] = []
