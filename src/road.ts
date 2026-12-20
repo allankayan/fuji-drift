@@ -161,7 +161,7 @@ export function roads(scene: T.Scene, props: Props) {
         props.place('tuft', q.x, y, q.z, r, 0.58 * r, r * 1.25, pick([0x8d7e71, 0xaca59d, 0x524c46]), s * j)
       }
   }
-  const roadMesh = road.mesh(scene, roadMaterial)
+  const roadMesh = road.mesh(scene, roadMaterial, false)
   roadMesh.geometry.setAttribute('water', new T.Float32BufferAttribute(water, 1))
   roadMesh.geometry.setAttribute('wear', new T.Float32BufferAttribute(wear, 4))
   for (const { s, half } of bridges) {

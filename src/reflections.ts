@@ -1,3 +1,4 @@
+import { roadLighting } from './roadShadow.ts'
 import * as T from 'three'
 
 // The real road samples the probe. Draw a diffuse copy into it so downward
@@ -6,6 +7,7 @@ import * as T from 'three'
 export function reflectRoad(scene: T.Scene, surface: T.Mesh) {
   const diffuse = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
   diffuse.onBeforeCompile = shader => {
+    roadLighting(shader)
     shader.vertexShader = 'attribute vec4 wear; attribute float water;\n' +
       shader.vertexShader.replace('#include <color_vertex>', `
         #include <color_vertex>
@@ -16,7 +18,6 @@ export function reflectRoad(scene: T.Scene, surface: T.Mesh) {
   }
   const strip = new T.Mesh(surface.geometry, diffuse)
   strip.layers.set(1)
-  strip.receiveShadow = true
   scene.add(strip)
 }
 

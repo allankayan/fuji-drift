@@ -1,7 +1,7 @@
 import { renderScale } from './resolution.ts'
 import { filmFormat, lens } from './lens.ts'
 import { reflectRoad, reflections } from './reflections.ts'
-import { valley, softenBoundary, localShadows } from './light.ts'
+import { valley, softenBoundary, localShadows, aimSun, drivingSpan, shadowCovers } from './light.ts'
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { uploadArtwork, carShadow, roadReflection } from './materials.ts'
@@ -30,6 +30,7 @@ import { sound } from './sound.ts'
 import { moorings } from './boats.ts'
 import { harbourMirror } from './lake.ts'
 import { reflectionLayer } from './jetty.ts'
+import { bakeRoadShadow } from './roadShadow.ts'
 import { daylight, sunDirection } from './daylight.ts'
 
 const canvas = document.querySelector('canvas')!
@@ -77,6 +78,7 @@ const [vehicle, floatBoats] = await Promise.all([
   loading.textContent = 'Could not load the scene. Reload to try again.'
   throw error
 })
+bakeRoadShadow(renderer, scene, sun, roadMesh.geometry)
 scene.add(vehicle.car)
 const dust = gravelDust(scene,roadMesh.geometry)
 const audio = sound()
@@ -125,27 +127,14 @@ let mode: 'map' | 'route' | 'view' | 'drive' | 'replay' = 'map',
   heading = 0,
   pitch = 0
 let shadowSize = 0
-const shadowRight = new V().crossVectors(new V(0, 1, 0), sunDirection).normalize()
-const shadowUp = new V().crossVectors(sunDirection, shadowRight).normalize()
 function lights() {
   localShadows.value = mode === 'map' ? 0 : 1
   const big = mode === 'map' && controls.getDistance() > 660
   const p = mode === 'map' ? controls.target : camera.position
-  const span = big ? 1010 : mode === 'view' && lookoutDistance(p) < 10 ? 32 : 86
-  if (span === shadowSize && sun.target.position.distanceTo(p) < span * 0.32) return
+  const span = big ? 1010 : mode === 'view' && lookoutDistance(p) < 10 ? 32 : drivingSpan
+  if (span === shadowSize && shadowCovers(sun.target.position, p, span)) return
   shadowSize = span
-  // Keep the sun's texel lattice fixed to the landscape across cache
-  // refreshes, even if the camera takes a different line through the bend.
-  const step = (2 * span) / sun.shadow.mapSize.x
-  sun.target.position.copy(p)
-  for (const axis of [shadowRight, shadowUp]) {
-    const offset = axis.dot(p)
-    sun.target.position.addScaledVector(axis, Math.round(offset / step) * step - offset)
-  }
-  sun.position.copy(sun.target.position).add(sunDirection)
-  const c = sun.shadow.camera
-  Object.assign(c, { left: -span, right: span, top: span, bottom: -span, near: 50, far: 3600 })
-  c.updateProjectionMatrix()
+  aimSun(sun, p, span)
   renderer.shadowMap.needsUpdate = true
 }
 let baseFov = camera.fov

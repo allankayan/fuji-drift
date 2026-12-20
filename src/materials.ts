@@ -1,3 +1,4 @@
+import { roadLighting } from './roadShadow.ts'
 import { facade, siding, surroundings } from './architecture.ts'
 import { erosion } from './erosion.ts'
 import { skylight } from './daylight.ts'
@@ -862,6 +863,7 @@ export const roadMaterial = new T.MeshLambertMaterial({
   side: T.DoubleSide
 })
 roadMaterial.onBeforeCompile = shader => {
+  roadLighting(shader)
   shader.uniforms.roadReflection = roadReflection
   shader.uniforms.skylight = skylight
   shader.uniforms.rearLight = rearLight

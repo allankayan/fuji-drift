@@ -2,6 +2,36 @@ import { lookoutDistance } from './map.ts'
 import { sunDirection } from './daylight.ts'
 import * as T from 'three'
 
+// Keep the same light-space texel grid on both sides of a strip boundary
+// and on the adjacent terrain as the local shadow camera moves.
+export const drivingSpan = 86
+const right = new T.Vector3().crossVectors(new T.Vector3(0, 1, 0), sunDirection).normalize()
+const up = new T.Vector3().crossVectors(sunDirection, right).normalize()
+
+export function aimSun(sun: T.DirectionalLight, p: T.Vector3, span: number) {
+  const step = (2 * span) / sun.shadow.mapSize.x
+  sun.target.position.copy(p)
+  for (const axis of [right, up]) {
+    const offset = axis.dot(p)
+    sun.target.position.addScaledVector(axis, Math.round(offset / step) * step - offset)
+  }
+  sun.position.copy(sun.target.position).add(sunDirection)
+  const c = sun.shadow.camera
+  Object.assign(c, { left: -span, right: span, top: span, bottom: -span, near: 50, far: 3600 })
+  c.updateProjectionMatrix()
+}
+
+// Motion along a sun ray does not move its shadow. Check the two axes of
+// the square map independently, but limit travel for distance-culled props.
+const travel = new T.Vector3()
+export function shadowCovers(anchor: T.Vector3, eye: T.Vector3, span: number) {
+  travel.subVectors(eye, anchor)
+  const margin = span * .32
+  if (span !== drivingSpan) return travel.lengthSq() < margin * margin
+  return travel.lengthSq() < 38 * 38 &&
+    Math.abs(travel.dot(right)) < margin && Math.abs(travel.dot(up)) < margin
+}
+
 // Static skylight occlusion. Broad penumbrae beneath crowns and tighter
 // contact shadows at the roots share one metre-spaced field across the lap.
 const width = 1920,
@@ -133,7 +163,7 @@ export function leafShadows(shader: T.WebGLProgramParametersWithUniforms) {
 }
 
 // During a drive the cached sun map covers 86 units on either side of
-// the last anchor and is recentered after 27.5 units. Finish the penumbra
+// the last anchor, with up to 27.5 units of drift per axis. Finish the fade
 // inside the common footprint so a refresh cannot cast a whole new shadow
 // across a distant bend. The overview keeps the full landscape shadow.
 export const localShadows = { value: 1 }
@@ -152,8 +182,10 @@ export function softenBoundary(root: T.Scene) {
       if (shader.uniforms.localShadows) return
       shader.uniforms.localShadows = localShadows
       const light = T.ShaderChunk.lights_fragment_begin.replace(
-        'directionalLightShadow.shadowIntensity,',
-        'directionalLightShadow.shadowIntensity * (1.-localShadows*smoothstep(37.,57.,length(vViewPosition))),'
+        'directionalLightShadow = directionalLightShadows[ i ];',
+        `directionalLightShadow = directionalLightShadows[ i ];
+         directionalLightShadow.shadowIntensity *= 1.-localShadows*smoothstep(37.,57.,length(vViewPosition));
+         if (directionalLightShadow.shadowIntensity > 0.)`
       )
       shader.fragmentShader =
         'uniform float localShadows;\n' + shader.fragmentShader.replace('#include <lights_fragment_begin>', light)

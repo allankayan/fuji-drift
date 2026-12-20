@@ -47,7 +47,8 @@ test('shared leaf materials apply the shadow boundary once, without losing the d
   assert.equal(shader.uniforms.reach.value, 90)
   assert.equal(shader.uniforms.localShadows, localShadows)
   assert.equal(shader.fragmentShader.split('uniform float localShadows;').length, 2)
-  assert.match(shader.fragmentShader, /shadowIntensity \* \(1.-localShadows/)
+  assert.match(shader.fragmentShader, /if \(directionalLightShadow.shadowIntensity > 0.\)\s+directLight.color/)
+  assert.match(shader.fragmentShader, /shadowIntensity \*= 1.-localShadows/)
 })
 
 test('each facade uses its own pane mask and shares the existing reflection probe', () => {
