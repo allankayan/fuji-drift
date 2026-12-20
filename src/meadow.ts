@@ -1,14 +1,15 @@
+import { bladeFan, bladeMaterial, type Ring } from './blades.ts'
 import { vergeFlowers } from './wildflowers.ts'
 import { canopyShade, shadeGLSL, leafShadows } from './light.ts'
 import * as T from 'three'
 import { reeds, seedGrass, vergeArt, weeds } from './materials.ts'
-import { GrassMap, grassUniforms, grassVertex, landStep } from './grass.ts'
+import { GrassMap, grassCells, grassUniforms, grassVertex, landStep } from './grass.ts'
 import { type Cover } from './planting.ts'
 
 // Atlas order, left to right. Crop each slot down to the painted blade tips
 // and stem bases so all species share the same pivot at ground level.
 const slots: Cover[] = ['grass', 'sedge', 'plume', 'leaves', 'daisy', 'buttercup', 'puff', 'blue']
-type Ring = { grid: T.DataTexture; origin: T.Vector3; layout: T.Vector3 }
+const vergeReach = 33
 function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
   const material = new T.MeshLambertMaterial({
     map: ring ? reeds : vergeArt,
@@ -63,13 +64,14 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
       flower = step(4.,slot);
       herb = step(8.,slot);
       vec2 cell = vec2(mod(slot,2.),floor(slot*.5));
-      float bottom = slot < 2. ? 475. : (slot < 4. ? 462. : 486.);
+      float bottom = slot < 4. ? 462. : 486.;
       float top = 15.;
       vMapUv = (cell + vec2(.006+.988*uv.x, mix(bottom,top,uv.y)/512.)) * vec2(.5,.25);
       if (herb > 0.) {
-        cell.y -= 4.;
+        // Mugwort and white clover share the second sheet.
         flower = float(slot==10.);
-        top = (cell.x==0. ? 277. : 214.);
+        cell.y -= 4.;
+        top = cell.x==0. ? 277. : 214.;
         bottom = cell.y==0. ? 562. : 522.;
         vMapUv = (cell + vec2(.006+.988*uv.x, mix(bottom,top,uv.y)/627.))*.5;
       }
@@ -170,20 +172,22 @@ function grassRings(scene: T.Scene, time: { value: number }, map: GrassMap, oute
   for (let i = 0; i < 4; i++) plane.attributes.normal.setXYZ(i, 0, 1, 0)
   const meshes: { mesh: T.Mesh; reach: number }[] = []
   let previous = 0
-  for (const [spacing, reach] of [
-    [0.29, 16],
-    [0.51, 35],
-    [0.96, 71],
-    [2.01, 139],
-    [4.4, 225]
-  ]) {
-    const count = 2 * (Math.ceil(reach / spacing) + 1)
+  for (const [spacing, reach, fan] of [
+    [0.218, 15, bladeFan(9, true)],
+    [0.41, 34, bladeFan(7, false)],
+    [0.83, 72, bladeFan(6, false)],
+    [1.73, 139, plane],
+    [3.8, 225, plane]
+  ] as const) {
+    const offsets = new T.InstancedBufferAttribute(grassCells(spacing, reach), 2)
     const geometry = new T.InstancedBufferGeometry()
-    geometry.index = plane.index
-    geometry.attributes = { ...plane.attributes }
-    geometry.instanceCount = count * count
-    const layout = new T.Vector3(spacing, count, previous)
-    const mesh = new T.Mesh(geometry, meadowMaterial(time, reach, { grid, origin, layout }))
+    geometry.index = fan.index
+    geometry.attributes = { ...fan.attributes }
+    geometry.setAttribute('cellOffset', offsets)
+    geometry.instanceCount = offsets.count
+    const layout = new T.Vector2(spacing, previous)
+    const material = fan === plane ? meadowMaterial : bladeMaterial
+    const mesh = new T.Mesh(geometry, material(time, reach, { grid, origin, layout }))
     mesh.receiveShadow = true
     mesh.frustumCulled = false
     scene.add(mesh)
@@ -198,6 +202,7 @@ function grassRings(scene: T.Scene, time: { value: number }, map: GrassMap, oute
 
 export class GroundCover {
   private tiles = new Map<number, Tile>()
+  private verge = new Map<number, Tile>()
   readonly terrain = new GrassMap(-240, -240, landStep, 769, 481)
   readonly hills = new GrassMap(-1196, -1140, 20, 193, 105)
   private point = new T.Vector3()
@@ -207,14 +212,14 @@ export class GroundCover {
     this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0
     const angle = contour ?? this.seed * ((2 * Math.PI) / 4294967296)
     const seed = this.seed / 4294967296
-    const moist = Math.sin(.512*x+.23*z) + .57*Math.cos(.83*z-.17*x)
     let slot = slots.indexOf(kind)
-    if (kind === 'grass' && seed < (level === undefined ? .72 : .85))
-      slot = moist < -.84 ? 11 : seed < .21 ? 9 : 8
-    if (kind === 'sedge' && seed < .56) slot = moist < -.12 ? 11 : 9
+    // Keep occasional broad leaves among the grass on damp banks.
+    if (kind === 'grass' && seed < .13 && height > .44 && Math.sin(.512*x+.23*z) + .57*Math.cos(.83*z-.17*x) > -.5)
+      slot = 9
     if (kind === 'daisy' && seed < .37) slot = 10
     if (slot === 10) height *= .62
-    const aspect = slot === 10 ? 2.64 : slot === 9 || slot === 11 ? 1.84 : kind === 'grass' ? 2.42 : kind === 'plume' ? 1.36 : 1.68
+    const grass = slot === 0 || slot === 1
+    const aspect = slot === 10 ? 2.64 : grass ? 1.74 + .62 * seed : kind === 'plume' ? 1.36 : 1.68
     const w = height * aspect
     const dx = Math.cos(angle) * w,
       dz = Math.sin(angle) * w
@@ -224,14 +229,16 @@ export class GroundCover {
         ? this.terrain.elevation(x + dx * 0.5, z + dz * 0.5) - this.terrain.elevation(x - dx * 0.5, z - dz * 0.5)
         : 0
     if (Math.abs(dy) > w * 1.25) return
-    // Batch the raised walls and terraces separately for a longer view distance.
-    const key = 2 * (Math.floor(x / 48) + Math.floor(z / 48) * 1024) + Number(level !== undefined)
-    if (!this.tiles.has(key)) this.tiles.set(key, { roots: [], spans: [], bounds: new T.Box3() })
-    const tile = this.tiles.get(key)!
+    // Tighter bounds keep dense banks out of the near pass around bends.
+    const size = grass ? 12 : 48
+    const tiles = grass ? this.verge : this.tiles
+    const key = 2 * (Math.floor(x / size) + Math.floor(z / size) * 1024) + Number(!grass && level !== undefined)
+    if (!tiles.has(key)) tiles.set(key, { roots: [], spans: [], bounds: new T.Box3() })
+    const tile = tiles.get(key)!
     tile.roots.push(x, y, z, height)
     tile.spans.push(dx, dy, dz, slot)
     // A lower crossing fan gives the sparse fringe volume when viewed end on.
-    if ((kind === 'grass' || kind === 'sedge') && level === undefined) {
+    if (grass && level === undefined) {
       const slope =
         this.terrain.elevation(x + dz * 0.34, z - dx * 0.34) - this.terrain.elevation(x - dz * 0.34, z + dx * 0.34)
       if (Math.abs(slope) < w * 0.85) {
@@ -248,32 +255,40 @@ export class GroundCover {
     const ranges = [83, 151]
     const materials = ranges.map(distance => meadowMaterial(time, distance))
     const fieldFlowers = vergeFlowers(time)
+    const blades = bladeFan(17, true)
+    const grass = bladeMaterial(time, vergeReach)
     // Subdivision lets the blade tips bend independently of their roots.
     const patch = new T.PlaneGeometry(1, 1, 2, 2)
     // Use the same upward normal for shadow bias on both sides.
     const normals = patch.attributes.normal
     for (let i = 0; i < normals.count; i++) normals.setXYZ(i, 0, 1, 0)
     const meshes: { mesh: T.Mesh; distance: number; bounds: T.Sphere }[] = []
-    for (const [key, { roots, spans, bounds }] of this.tiles) {
+    function batch({ roots, spans, bounds }: Tile, shape: T.BufferGeometry, material: T.Material, distance: number) {
       const geometry = new T.InstancedBufferGeometry()
-      geometry.index = patch.index
-      geometry.attributes = { ...patch.attributes }
+      geometry.index = shape.index
+      geometry.attributes = { ...shape.attributes }
       geometry.setAttribute('root', new T.InstancedBufferAttribute(new Float32Array(roots), 4))
       geometry.setAttribute('span', new T.InstancedBufferAttribute(new Float32Array(spans), 4))
       geometry.instanceCount = roots.length / 4
       geometry.boundingSphere = bounds.expandByScalar(2).getBoundingSphere(new T.Sphere())
-      const mesh = new T.Mesh(geometry, materials[key & 1])
+      const mesh = new T.Mesh(geometry, material)
       mesh.receiveShadow = true
       scene.add(mesh)
-      meshes.push({ mesh, distance: ranges[key & 1], bounds: geometry.boundingSphere })
+      meshes.push({ mesh, distance, bounds: geometry.boundingSphere })
+      return geometry.boundingSphere
+    }
+    for (const [key, tile] of this.tiles) {
+      const bounds = batch(tile, patch, materials[key & 1], ranges[key & 1])
       if (!(key & 1)) {
-        const stems = fieldFlowers(roots, spans, slots)
+        const stems = fieldFlowers(tile.roots, tile.spans, slots)
         if (stems) {
           scene.add(stems)
-          meshes.push({ mesh: stems, distance: 54, bounds: geometry.boundingSphere })
+          meshes.push({ mesh: stems, distance: 54, bounds })
         }
       }
     }
+    for (const tile of this.verge.values()) batch(tile, blades, grass, vergeReach)
+    this.verge.clear()
     this.tiles.clear()
     const updateGrass = grassRings(scene, time, this.terrain, false)
     const updateHills = grassRings(scene, time, this.hills, true)

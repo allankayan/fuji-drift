@@ -119,8 +119,9 @@ export const openWater = `
     water*=light;
     // Glints travel with a crest and cluster on the sunward slopes.
     vec2 bearing=normalize(ray.xz+vec2(.0001));
-    float spec=pow(max(0.,dot(bearing,normalize(vec2(.37,1.)))),12.);
-    float warm=pow(max(0.,dot(bearing,normalize(skylight.xz+.0001))),39.)*goldenHour;
+    float sunward=max(0.,dot(bearing,normalize(skylight.xz)));
+    float spec=pow(sunward,12.);
+    float warm=pow(sunward,39.)*goldenHour;
     float shine=.027+1.57*spec+.78*warm;
     float crest=smoothstep(.094,.268,wave+.032*(gust-.42)+.026*(pack-.45));
     float glitter=smoothstep(.169,.294,micro.x-.153+.24*(micro.y-.16)+.061*(gust-.5));

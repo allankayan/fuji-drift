@@ -370,7 +370,8 @@ function sunflowerFields(props: Props) {
       if (random() < (side < 0 ? 0.22 : 0.55)) continue
       const { x, z } = offset(side * (6.97 + random() * 0.58))
       const h = 0.71 + 0.62 * random()
-      props.place('daisies', x, ground(x, z) + h * 0.42, z, h * 2.55, h, h * 2.55, 0xffffff, i)
+      props.cover.add(x, z, 'grass', h * .54)
+      if (Math.sin(i * 3.78) > .21) props.cover.add(x, z, 'daisy', h * .74)
     }
   }
 

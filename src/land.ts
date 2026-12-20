@@ -159,7 +159,7 @@ export function landscape(scene: T.Scene, props: Props) {
         reflected.y += .064*(a+b)*detail;
         reflected.x += .011*a*detail;
         float lake = pos.y == 0.0 ? 1.0 : step(990.,p.x)*step(1.,pos.y);
-        float glint = pow(max(0.,dot(ray.xz,normalize(vec2(.53,1.)))),24.);
+        float glint = pow(max(0.,dot(ray.xz,normalize(skylight.xz))),24.);
         float far = smoothstep(90.,570.,distance(cameraPosition,pos)) * (1.-smoothstep(200.,1200.,cameraPosition.y));
         float waves=sin(p.y*1.8+sin(p.x*.35+p.y*.34+time)*2.-time);
         vec3 blue = mix(tint,skyColor(reflected)*vec3(.67,.78,.87),mix(.15,.43+.28*far,lake));
@@ -476,7 +476,7 @@ const skyShader = `
     float toward = 1.-min(1.,dot(d,skylight.xyz));
     sky = mix(sky,vec3(.44,.481,.535),(.36-.24*goldenHour)*skylight.w);
     vec3 gleam=mix(vec3(1.,.823,.614),vec3(1.,.57,.246),goldenHour);
-    return sky+gleam*skylight.w*(.29*exp(-toward*12.)+1.6*exp(-toward*547.)+9.*exp(-toward*38000.));
+    return sky+gleam*(.29*exp(-toward*12.)+1.6*exp(-toward*547.)+9.*exp(-toward*38000.));
   }
 `
 

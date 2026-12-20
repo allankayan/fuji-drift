@@ -627,6 +627,13 @@ function terrainMaterial(road: boolean, river = false) {
         dirt = max(vec3(.035),dirt*1.95-.25);
         float lawn = smoothstep(-.04, .065, vColor.g - vColor.r);
         vec3 pasture = grass * vec3(2.06,2.1,6.1) + vec3(.046,.052,.18);
+        // Break up the repeated grass tile across open slopes. Broad dry
+        // swathes and pockets of deeper green persist past the last blades.
+        vec2 groundXZ = slopeUV.xz*7.;
+        float dryness = texture2D(patchMap,groundXZ*.009).r;
+        float tussock = texture2D(patchMap,groundXZ*.086).r;
+        float straw = smoothstep(.34,.83,dryness+.42*(tussock-.5));
+        pasture *= mix(vec3(.59,.82,.83),vec3(1.19,1.04,.89),straw)*(.82+.34*tussock);
         // Patchy spring grass between the houses stays green from above,
         // under the sparse tips that show above the closely cut lawn.
         float village = (1.-smoothstep(191.,244.,abs(slopeUV.x*7.-384.)))

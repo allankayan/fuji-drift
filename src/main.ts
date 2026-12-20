@@ -31,7 +31,7 @@ import { sound } from './sound.ts'
 import { moorings } from './boats.ts'
 import { harbourMirror } from './lake.ts'
 import { reflectionLayer } from './jetty.ts'
-import { daylight } from './daylight.ts'
+import { daylight, sunDirection } from './daylight.ts'
 
 const canvas = document.querySelector('canvas')!
 const loading = document.querySelector<HTMLElement>('#loading')!
@@ -40,7 +40,6 @@ renderer.shadowMap.enabled = true
 renderer.shadowMap.type = T.PCFShadowMap
 renderer.shadowMap.autoUpdate = false
 const scene = new T.Scene()
-const sunDirection = new V(850, 825, 970)
 const sun = new T.DirectionalLight(0xfff0d7, 3.55)
 sun.castShadow = true
 sun.shadow.mapSize.set(3072, 3072)

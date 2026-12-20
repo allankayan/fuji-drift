@@ -4,7 +4,7 @@ import { bed } from './materials.ts'
 import { valley } from './light.ts'
 import { combine, pattern } from './temporal.ts'
 import { coverage } from './visibility.ts'
-import { skylight, goldenHour, canopyScatter, diffraction } from './daylight.ts'
+import { sunDirection, goldenHour, canopyScatter, diffraction } from './daylight.ts'
 
 // Resolve the sun visibility at quarter width and height. Project the whole
 // sightline into the cached orthographic shadow map with just two transforms.
@@ -147,7 +147,7 @@ const finish = `
       c *= mix(vec3(1.),vec3(1.18,.939,.758),blossomLight);
       c += vec3(.009,.0048,.0022)*scatter*smoothstep(3.,48.,d);
     }
-    c += glareAtOpening(d);
+    c += sunGlare(d);
     float luma = dot(c,vec3(.2126,.7152,.0722));
     float green = smoothstep(.0,.1,c.g-max(c.b,c.r*.84));
     c = mix(c,vec3(luma),.035+.21*green);
@@ -312,13 +312,12 @@ export function lens(renderer: T.WebGLRenderer, sun: T.DirectionalLight) {
       sample++
     }
     uniforms.blossomLight.value = goldenHour.value
-    const window=skylight.value
-    const direction = uniforms.lightUV.value.set(window.x,window.y,window.z).transformDirection(camera.matrixWorldInverse)
+    const direction = uniforms.lightUV.value.copy(sunDirection).transformDirection(camera.matrixWorldInverse)
     const ahead = -direction.z
     direction.set(
       0.5 + (0.5 * direction.x * camera.projectionMatrix.elements[0]) / Math.max(ahead, 0.1),
       0.5 + (0.5 * direction.y * camera.projectionMatrix.elements[5]) / Math.max(ahead, 0.1),
-      window.w*T.MathUtils.smoothstep(ahead, 0.21, 0.73)
+      T.MathUtils.smoothstep(ahead, 0.21, 0.73)
     )
     direction.z *= 1-T.MathUtils.smoothstep(Math.max(Math.abs(direction.x-.5),Math.abs(direction.y-.5)),.44,.58)
     if (sun.shadow.map) {

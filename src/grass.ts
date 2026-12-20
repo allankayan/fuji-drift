@@ -102,33 +102,50 @@ export class GrassMap {
   }
 }
 
+// Only submit cells which can enter the view radius. Both the camera
+// and the jittered root can be anywhere within their respective cells.
+export function grassCells(spacing: number, reach: number) {
+  const radius = reach / spacing
+  const limit = Math.ceil(radius)
+  const cells: number[] = []
+  for (let z = -limit; z <= limit; z++) {
+    for (let x = -limit; x <= limit; x++) {
+      const dx = Math.max(0, Math.abs(x) - 1)
+      const dz = Math.max(0, Math.abs(z) - 1)
+      if (dx * dx + dz * dz < radius * radius) cells.push(x, z)
+    }
+  }
+  return new Int16Array(cells)
+}
+
 // Each ring is a stable world lattice. Moving the eye recycles only the
 // outermost rows, where the blades have already faded out.
 export const grassUniforms = `
   uniform sampler2D groundGrid;
   uniform vec3 gridOrigin;
-  uniform vec3 ring;
+  uniform vec2 ring;
+  attribute vec2 cellOffset;
   vec3 hashCell(vec2 p) {
     vec3 q = fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
     q += dot(q,q.yxz+33.33);
     return fract((q.xxy+q.yzz)*q.zyx);
   }
 `
-export const grassVertex = `
+export const grassRoot = `
   float spacing = ring.x;
-  int count = int(ring.y);
-  vec2 id = floor(cameraPosition.xz/spacing) + vec2(gl_InstanceID%count,gl_InstanceID/count) - ring.y*.5;
-  vec3 seed = hashCell(id);
-  vec2 xz = (id + .07 + .86*seed.xy)*spacing;
+  vec2 id = floor(cameraPosition.xz/spacing) + cellOffset;
   // Most ring roots are out of frame. Reject them before fetching
   // elevation or doing the more expensive wind and skylight work.
-  vec2 relative = xz-cameraPosition.xz;
+  vec2 relative = (id+.5)*spacing-cameraPosition.xz;
   float front = dot(relative,-vec2(viewMatrix[0].z,viewMatrix[2].z));
   float side = abs(dot(relative,vec2(viewMatrix[0].x,viewMatrix[2].x)));
-  float margin = 4.+spacing*2.+abs(viewMatrix[1].z)*reach;
-  if (front+margin < side*projectionMatrix[0].x || dot(relative,relative)>reach*reach) {
+  float margin = 1.5+spacing*(2.+projectionMatrix[0].x)+abs(viewMatrix[1].z)*reach;
+  if (front+margin < side*projectionMatrix[0].x) {
     gl_Position=vec4(2.,2.,2.,1.); return;
   }
+  vec3 seed = hashCell(id);
+  vec2 xz = (id + .07 + .86*seed.xy)*spacing;
+  relative = xz-cameraPosition.xz;
   vec2 grid = (xz-gridOrigin.xy)/gridOrigin.z;
   ivec2 cellId = ivec2(floor(grid));
   if(any(lessThan(grid,vec2(0.))) || any(greaterThanEqual(cellId,textureSize(groundGrid,0)-1))) {
@@ -143,24 +160,26 @@ export const grassVertex = `
   surface.z = min(surface.z,surface.w);
   vec4 root = vec4(xz.x,surface.x,xz.y,0.);
   float dist = distance(cameraPosition,root.xyz);
-  if(surface.y <= .005 || surface.z <= .12 || dist >= reach || dist < ring.z*.46 || surface.x < .03) {
+  if(surface.y <= .005 || surface.z <= .12 || dist >= reach || dist < ring.y*.46 || surface.x < .03) {
     gl_Position=vec4(2.,2.,2.,1.); return;
   }
   vec2 slope = (east ? vec2(c.x-a.x,b.x-c.x) : vec2(b.x-c.x,c.x-a.x))/gridOrigin.z;
   float angle = seed.z*6.283185;
   vec2 axis = vec2(cos(angle),sin(angle));
-  // Follow the contour on steep slopes so wide tufts never hang in the air.
-  if(dot(slope,slope)>.32) axis = normalize(vec2(-slope.y,slope.x)+axis*.47);
   float inset = smoothstep(.08,.52,surface.z)*smoothstep(.0,.06,surface.y);
   float growth = .83+.32*sin(xz.x*.58+xz.y*.21)+.21*sin(xz.y*.87-xz.x*.16)+.28*seed.x;
-  float rise = ring.z>0. ? smoothstep(ring.z*.46,ring.z*.85,dist) : 1.;
+  float rise = ring.y>0. ? smoothstep(ring.y*.46,ring.y*.85,dist) : 1.;
+`
+export const grassVertex = grassRoot + `
+  // Follow the contour on steep slopes so wide tufts never hang in the air.
+  if(dot(slope,slope)>.32) axis = normalize(vec2(-slope.y,slope.x)+axis*.47);
   // The viewing angle is relative to the local slope. At a grazing
   // angle the tufts merge into a continuous verge. Looking down, keep
   // the clumps small and round so the grass never draws dark stripes.
   float grazing = (cameraPosition.y-root.y+dot(slope,relative))/max(dist,1.);
   float topView = smoothstep(.07,.46,grazing);
   float exposed = topView*smoothstep(8.,42.,dist);
-  root.w = (1.-.4*exposed)*(.47+.41*min(spacing,2.2))*(.68+.56*seed.y)*growth*inset*rise;
+  root.w = (1.-.6*exposed)*(.45+.21*min(spacing,2.2))*(.68+.56*seed.y)*growth*inset*rise;
   float patchWidth = min(2.5*spacing,mix(6.,1.7,smoothstep(.35,1.,length(slope))));
   // Match width to height through the cross-fade between rings as well.
   float diameter = min(patchWidth, max(.01,root.w*mix(2.42,1.38,topView)));

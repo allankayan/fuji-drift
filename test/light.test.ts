@@ -1,7 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Vector3 } from 'three'
+import { daylight, goldenHour, skylight, sunDirection } from '../src/daylight.ts'
 import { canopyShade, castShade, valley } from '../src/light.ts'
+
+test('the sky stays aligned with the shadow light through clearings and open ground', () => {
+  const expected = sunDirection.clone().normalize()
+  for (const [x, z, warmth] of [[365, 327, 0], [156, 216, 0], [891, 747, 1], [459, 902, 0]]) {
+    daylight(new Vector3(x, 0, z), true)
+    const sky = new Vector3().copy(skylight.value)
+    assert.ok(sky.distanceTo(expected) < 1e-12)
+    assert.equal(goldenHour.value, warmth)
+  }
+})
 
 test('overlapping crowns darken the ground gradually without wrapping at the field edge', () => {
   const { data, width } = canopyShade.image
