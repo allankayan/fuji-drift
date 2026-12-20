@@ -9,6 +9,8 @@ for (const [name, strength] of [
   ['wash', 2.65],
   ['clay', 3.2],
   ['basalt', 2],
+  ['sawmill', 1.65],
+  ['shrine', 1.85],
   ['ishigaki', 2.45],
   ['sugiBark', 1.7],
   ['slate', 1.25],

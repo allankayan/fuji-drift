@@ -18,6 +18,10 @@ Use a [chase camera](references/viewport.jpg) with the car low in the frame and 
 
 Follow the arrows on the [route drawing](concept/north-shore-layout.png) west through the village, up the cedar switchbacks and past the shrine. Cross the upper bridge by the timber yard and descend through the farms. The blossoms along Cherry Lane frame a single pier. The striped awning marks the approach to the lower bridge, with two more piers below the village. Compare the [morning](concept/north-shore-aerial.png) and [late-afternoon](concept/north-shore-evening.png) light on the same shoreline.
 
+At **1.22 km**, the [vermilion gate](concept/photoreal/19-shrine-bend.png) comes into view above the guardrail. As the road bends right, the gate passes on the left. From the [footpath](concept/targets/02-shrine-approach.png), three white paper streamers stand out against the shaded hall.
+
+At **1.50 km**, the [Fuji lookout](concept/fuji-lookout.md) opens on the right. From the gravel turnout, look past the shaded pavilion and silver grass to the village piers and snow-streaked summit.
+
 ## Earlier counterclockwise studies
 
 The [chase gallery](concept/north-shore-spots.html#lap) preserves the previous lap direction and pier locations. The [additional route studies](concept/north-shore-spots.html#studies) cover the village, farms, pier and forest.

@@ -1,9 +1,9 @@
 import { riverBar, riverStairs, riverWakes, wakeBounds, waterStones } from './riverbar.ts'
 import { terrainDetail } from './terrain-detail.ts'
 import * as T from 'three'
-import { bed as ripples, clouds, kohan, panorama, terrain, riverTerrain, masonry } from './materials.ts'
+import { bed as ripples, clouds, eastRidge, kohan, panorama, terrain, riverTerrain, masonry } from './materials.ts'
 import { Grid, Props, color, pick, random } from './geometry.ts'
-import { bridges, frame, paddies, ground, nearby, piers, river, shopEdge, shore, smooth, water, width } from './map.ts'
+import { bridges, frame, paddies, ground, lookout, millEdge, nearby, piers, river, shopEdge, shore, smooth, water, width } from './map.ts'
 import { canopyShade, castShade, shadeGLSL } from './light.ts'
 import { landStep } from './grass.ts'
 import { netRacks } from './gardens.ts'
@@ -19,12 +19,12 @@ function landShade(x: number, z: number, h: number, d: number) {
     const bed = Math.sin(x * 0.074 + z * 0.02) * Math.cos(z * 0.085 - x * 0.016)
     if (Math.abs(bed) > 0.18) return color(bed < 0 ? 0x809d35 : 0x598839, noise * (1 + 0.35 * row))
   }
+  if (millEdge(x, z) < 1.6) return color(0xc3b29c, noise)
   // Replace the turf worn away beneath the hanging nets with shingle.
   if (coast < 23 && netRacks.some(([u,v]) => Math.hypot(x-u,z-v)<4.2)) return color(0xb9ae9b,noise)
   if (coast < 9 + 3 * Math.sin(x * 0.11) || bank < 6) return color(0xcebfa0, noise)
   if (bank < 16 && z < 650) return color(0x888d79, noise)
   if (
-    Math.hypot((x - 936) * 0.55, z - 128) < 34 ||
     (Math.hypot(x - 463, z - 149) < 25 && z < 166) ||
     (x > 300 && x < 390 && z > 812 && z < 858)
   )
@@ -109,6 +109,7 @@ export function landscape(scene: T.Scene, props: Props) {
       time: { value: 0 },
       skyMap: { value: panorama },
       clouds: { value: clouds },
+      eastRidge: { value: eastRidge },
       contacts: { value: contacts },
       canopyShade: { value: canopyShade },
       current: { value: ripples },
@@ -174,6 +175,19 @@ export function landscape(scene: T.Scene, props: Props) {
         float grain = fract((seed.x+seed.y)*seed.z);
         float flash = smoothstep(.83,1.,grain+.09*chop+.06*waves);
         surface += .029*(grain-.5) + (.078+.65*flash)*far*glint;
+        float ridge = 1.-smoothstep(28.,139.,distance(cameraPosition,vec3(${lookout.x},${lookout.level},${lookout.z})));
+        if (pos.y == 0. && ridge > 0.) {
+          // From the high turnout, groups of wavelets catch the light
+          // together. Keep the angular glints sparse across the open water.
+          float sun = pow(max(0.,dot(normalize(ray.xz),normalize(vec2(.23,1.)))),27.);
+          float streak = sin(p.y*.93 + .35*sin(p.x*1.76) + time);
+          vec2 waveUV = vec2(p.x*.026,p.y*.009+time*.018);
+          float breaks = texture2D(current, waveUV, -1.).r;
+          float glitter = smoothstep(1.01,1.18,grain+.145*chop+.14*streak)
+                          * smoothstep(.35,.68,breaks) * sun;
+          vec3 lakeBlue = mix(blue,vec3(.042,.189,.417),.66);
+          surface = mix(surface,lakeBlue*(1.+.126*chop+.039*broad)+glitter*3.1,ridge);
+        }
         // The lower river is shallow enough to see through. Advect the
         // small waves downstream. Refraction bends the submerged gravel,
         // but the stones themselves stay fixed in world coordinates.
@@ -361,7 +375,7 @@ export function landscape(scene: T.Scene, props: Props) {
 // Project the painting around the southern bearing. Continue the cloud
 // banks around the other three sides without repeating the peak.
 const skyShader = `
-  uniform sampler2D skyMap, clouds;
+  uniform sampler2D skyMap, clouds, eastRidge;
   vec3 skyColor(vec3 ray) {
     vec3 d = normalize(ray);
     float bearing = atan(cameraPosition.x - 600., 5260. - cameraPosition.z);
@@ -372,11 +386,38 @@ const skyShader = `
 
     float elevation = asin(clamp(d.y,-1.,1.));
     float v = .04 + (elevation + cameraPosition.y / 3900.) * 2.94;
+    // Allow a little more sky above Fuji from the high north ridge.
+    float high = 1.-smoothstep(25.,140.,distance(cameraPosition.xz,vec2(${lookout.x},${lookout.z})));
+    v += .15*high*(v-.05);
     v -= .29*max(0.,v-.76);
     vec3 sky = texture2D(skyMap,vec2(u,clamp(v,.005,.998))).rgb;
+    // A second bank of cumulus above the west shoulder. Extract the
+    // bright tops from the far edge of the same photographic panorama.
+    if (high > 0. && a < -.06 && a > -.56) {
+      vec2 uv = vec2(.91 + (a+.33)*.55, .184 + .765*v);
+      vec3 cloud = texture2D(skyMap,uv).rgb;
+      float fringe = smoothstep(.265,.49,cloud.r) * smoothstep(.35,.52,v);
+      fringe *= (1.-smoothstep(.937,.998,uv.x))*smoothstep(-.56,-.44,a);
+      fringe *= smoothstep(.44,.55,v-1.08*(a+.33));
+      sky = mix(sky,cloud,high*fringe);
+    }
+    sky = mix(sky,sky*vec3(.89,1.015,1.091)+vec3(.013,.029,.058),high*(1.-smoothstep(.2,.6,v)));
     float sweep = (a < 0. ? a+6.283185 : a) - .63;
     vec3 hills = texture2D(clouds,vec2(sweep*.598,clamp(v,.005,.998))).rgb;
     sky = mix(sky,hills,smoothstep(.44,.585,abs(a)));
+    // The eastern range rises above the near foothills at the summit.
+    // Use the same compass bearing for the sky, cube probe and water.
+    float azimuth = atan(d.z,d.x);
+    float ridge = (1.-smoothstep(.31,.52,abs(azimuth-.134))) *
+      (1.-smoothstep(80.,225.,distance(cameraPosition.xz,vec2(882.,155.))));
+    vec2 uvEast = vec2(.5+(azimuth-.134)*.945,.061+elevation*2.68);
+    vec3 mountains = texture2D(eastRidge,clamp(uvEast,.003,.997)).rgb;
+    // Match clear blue portions to the zenith gradient while keeping
+    // the white cloud edges intact.
+    float blue = smoothstep(.13,.5,mountains.b-mountains.r);
+    mountains = mix(mountains*.83+vec3(.051,.061,.071),vec3(.115,.315,.68),
+      blue*smoothstep(.48,.97,uvEast.y));
+    sky = mix(sky,mountains,ridge);
     return mix(sky, mix(vec3(.115,.315,.68),vec3(.035,.145,.42),smoothstep(.98,2.1,v)),smoothstep(.9,1.08,v));
   }
 `
@@ -385,7 +426,7 @@ export function horizon(scene: T.Scene) {
   const sky = new T.Mesh(
     new T.SphereGeometry(8600, 48, 24),
     new T.ShaderMaterial({
-      uniforms: { skyMap: { value: panorama }, clouds: { value: clouds } },
+      uniforms: { skyMap: { value: panorama }, clouds: { value: clouds }, eastRidge: { value: eastRidge } },
       side: T.BackSide,
       depthWrite: false,
       // Pin the panorama to the far plane even for short-range mirrors.

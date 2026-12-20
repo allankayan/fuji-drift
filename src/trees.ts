@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { cherryWood } from './materials.ts'
 import { Props, V, color, pick, random } from './geometry.ts'
 import { cherryRun, cherryStart, field, forest, meadows, type Tree } from './planting.ts'
-import { frame, ground, inPaddy, length, nearby, river, shopEdge, shore, shrinePoint, roadProfile, width } from './map.ts'
+import { frame, ground, millEdge, inPaddy, length, nearby, river, shopEdge, shore, shrine, shrinePoint, roadProfile, width } from './map.ts'
 
 const up = new V(0, 1, 0)
 function spray(
@@ -71,6 +71,7 @@ function cherryLimb(path: T.Vector3[], radius: number) {
 // and break up the denser flower masses with finer sprays on the fringe.
 function sakura(props: Props, tree: Tree, stem: T.Vector3, diameter: number) {
   const { angle, h, y } = tree
+  const shrineCherry = Math.hypot(tree.x - shrine.x, tree.z - shrine.z) < 26
   const tint = color(0xfff3fd, 0.98 + random() * 0.18)
   const wood: T.BufferGeometry[] = []
   for (let j = 0; j < 5; j++) {
@@ -97,7 +98,7 @@ function sakura(props: Props, tree: Tree, stem: T.Vector3, diameter: number) {
       const tip = elbow.clone().addScaledVector(dir, h * (0.08 + 0.15 * random()))
       tip.addScaledVector(across, side * h * (0.06 + random() * 0.135))
       tip.y += h * (0.12 + 0.1 * random())
-      const w = h * (0.24 + random() * 0.145)
+      const w = h * (0.24 + random() * 0.145) * (shrineCherry ? .72 : 1)
       tip.y = Math.max(tip.y, y + 4.4 + w * 0.51)
       const kink = elbow
         .clone()
@@ -116,7 +117,7 @@ function sakura(props: Props, tree: Tree, stem: T.Vector3, diameter: number) {
         new T.Euler(0.6 * random() - 0.3, a, 0.65 * random() - 0.32, 'YXZ')
       )
       props.place('blossom', tip.x, tip.y, tip.z, w, w * 0.68, w, tint, rotation)
-      if(tree.x>155 && tree.x<605 && tree.z>618){
+      if ((tree.x > 155 && tree.x < 605 && tree.z > 618) || shrineCherry) {
         // Reset each petal inside its own flower cluster. The shader
         // advances the fall so the instance buffer remains static.
         for(let i=0;i<8;i++){
@@ -143,7 +144,8 @@ function sakura(props: Props, tree: Tree, stem: T.Vector3, diameter: number) {
       .addScaledVector(across, 0.055 * h)
     wood.push(cherryLimb([joint, midway, crown], radius * 0.54))
     spray(props, 'sakuraFan', midway, a - 1.6, h * 0.36, 0.48)
-    props.place('flowers', crown.x, crown.y, crown.z, 0.51 * h, 0.35 * h, 0.51 * h, tint, a)
+    const spread = shrineCherry ? .32 : .51
+    props.place('flowers', crown.x, crown.y, crown.z, spread * h, (shrineCherry ? .22 : .35) * h, spread * h, tint, a)
   }
   const mesh = new T.Mesh(mergeGeometries(wood), cherryWood)
   mesh.castShadow = mesh.receiveShadow = true
@@ -183,7 +185,9 @@ function spurs(props: Props, tree: Tree, diameter: number) {
 // small irregular drifts, with just a few carried into the wheel tracks.
 // This stream is independent of both tree growth and airborne petals.
 function sakuraDrift(props: Props, x: number, z: number) {
-  if (x<180 || x>596 || z<665) return
+  // Petals from the uphill cherry collect at the mouth of the path.
+  if (Math.hypot(x - shrine.x, z - shrine.z) < 26) [x, z] = shrinePoint(0, 34)
+  else if (x<180 || x>596 || z<665) return
   const road = nearby(x,z)
   if (road.d>24) return
   const {p,right} = frame(road.s)
@@ -263,6 +267,15 @@ function grow(props: Props, tree: Tree) {
     props.place('cedar', x, y + h - crownHeight / 2, z, w, crownHeight, w, tint, angle)
     if (!detail) return
     spurs(props, tree, diameter)
+    // Low leafy shoots at the edge of the opening catch the sun below
+    // the cedar crowns. Keep the vehicle corridor free of their tips.
+    if (x > 855 && x < 930 && z < 166 && millEdge(x, z) < 10) {
+      for (let i = 0; i < 7; i++) {
+        const a = i * 2.39 + angle
+        const base = new V(x, y + 3.4 + 0.84 * i, z)
+        spray(props, i % 3 ? 'sunLeaves' : 'shadeLeaves', base, a, 3.8 + 0.87 * Math.sin(i * 7), 0.39 * Math.cos(a))
+      }
+    }
     // The cedar boughs include the whole branch, from bark to sunlit tips.
     // Keep an open stretch of trunk between the undergrowth and the crown.
     for (let j = 0; j < 4; j++) {
@@ -360,7 +373,7 @@ export function plant(props: Props) {
   for (const [x, z, r] of [
     [145, 169, 14],
     [133, 190, 16],
-    [464, 167, 11],
+    [476, 168, 9],
     [358, 828, 13],
     [320, 851, 17],
     [453, 902, 8],
@@ -408,7 +421,7 @@ export function plant(props: Props) {
       if (inPaddy(x, z) || Math.abs(x - river(z)) < width(z) + 24) continue
       if (x < 205 && z < 225 && props.planting.occupied(x, z)) continue
       const shrub = pick(['fern', 'branch', 'wildflowers'] as const)
-      if (shopEdge(x, z) < 6 || (x < 605 && z > 600 && props.planting.occupied(x, z))) continue
+      if (millEdge(x, z) < 1 || shopEdge(x, z) < 6 || (x < 605 && z > 600 && props.planting.occupied(x, z))) continue
       props.place(shrub, x, ground(x, z) + 0.38, z, 2.4, 1.9, 2, 0xb8dc85, s)
     }
   }
@@ -475,6 +488,26 @@ export function plant(props: Props) {
   const x = 461.3, z = 890.7
   if (!props.planting.occupied(x,z))
     grow(props, {x,z,y:ground(x,z),h:13.9,angle:2.91,detail:true,species:'cherry'})
+
+  // Keep the middle of the lookout open, with low maple branches
+  // reaching in from either end of the rail and cedars down the slope.
+  for (const [u, v, h, angle] of [
+    [452.58, 167.6, 15.8, 2.95],
+    [467.45, 167.7, 16.9, 2.6],
+    [449.4, 169.1, 11.6, 2.4],
+    [474, 159.5, 13, -0.1]
+  ]) {
+    const y = props.cover.terrain.elevation(u, v)
+    grow(props, { x: u, y, z: v, h, angle, detail: true, species: 'maple' })
+    for (let i = 0; i < 6; i++) {
+      const a = i * 2.4 + angle
+      const base = new V(u, y + 5.3 + 0.28 * i, v)
+      spray(props, i % 2 ? 'sunLeaves' : 'shadeLeaves', base, a, 3.9 + 0.56 * Math.sin(i), 0.39 * Math.cos(a))
+    }
+  }
+  for (const [x, z, h] of [[472, 178, 11], [475, 184, 15], [481, 188, 19], [485, 191, 22], [447, 179, 10], [448, 185, 13]]) {
+    grow(props, { x, z, y: ground(x, z), h, angle: x, detail: true, species: 'cedar' })
+  }
 }
 
 // Petals collect along the edge of the gravel, thinning towards the wheel tracks.

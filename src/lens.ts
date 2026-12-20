@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { shrine } from './map.ts'
+import { bed } from './materials.ts'
 import { valley } from './light.ts'
 
 // Resolve the sun visibility at quarter width and height. Project the whole
@@ -45,7 +47,9 @@ const finish = `
   uniform sampler2D frame, depth, scatterMap;
   uniform mat4 previousClip, clipToCar;
   uniform vec2 planes, texel;
-  uniform float forest, motion, blossomLight;
+  uniform float forest, motion, blossomLight, grove;
+  uniform mat4 clipToWorld;
+  uniform sampler2D gaps;
   uniform bool smoothEdges;
   uniform vec3 lightUV;
   varying vec2 uv0;
@@ -104,6 +108,18 @@ const finish = `
     c += bloom*vec3(.143,.126,.112);
     c += localMean.a * forest * vec3(.083,.088,.092);
     c += forest * vec3(.011,.013,.017)*smoothstep(19.,82.,d);
+    // The clearing is surrounded by high cedar crowns. Filter the
+    // morning light through their gaps along the same axis as the sun.
+    if(grove>0. && d<125.) {
+      vec4 world = clipToWorld*clip;
+      vec3 p = world.xyz/world.w;
+      vec2 leaves = (p.xz-(p.y-114.)*vec2(1.03,1.176));
+      float shafts = texture2D(gaps, leaves*.057).r + .46*texture2D(gaps, leaves*.23).r;
+      float sun = smoothstep(.89,1.04,shafts);
+      float strength = grove*smoothstep(5.,14.,d)*(1.-smoothstep(80.,125.,d));
+      c *= mix(vec3(1.),vec3(.82,.84,.82)+sun*vec3(1.42,1.22,.84),strength);
+      c += strength*max(0.,localMean.a-.09)*vec3(.052,.048,.036);
+    }
     // Warm sky scatter through the cherry grove, strongest where a
     // gap in the branches exposes a distant patch of sky.
     if(blossomLight>.0){
@@ -148,6 +164,9 @@ export function lens(renderer: T.WebGLRenderer, sun: T.DirectionalLight) {
     clipToCar: { value: new T.Matrix4() },
     previousClip: { value: new T.Matrix4() },
     forest: { value: 0 },
+    grove: { value: 0 },
+    gaps: { value: bed },
+    clipToWorld: { value: new T.Matrix4() },
     motion: { value: 0 },
     smoothEdges: { value: false },
     blossomLight: { value: 0 },
@@ -190,6 +209,8 @@ export function lens(renderer: T.WebGLRenderer, sun: T.DirectionalLight) {
     uniforms.texel.value.set(1 / size.x, 1 / size.y)
     uniforms.forest.value = valley(camera.position)
     const { x, z } = camera.position
+    uniforms.grove.value = scene.fog ? 1 - T.MathUtils.smoothstep(Math.hypot(x - shrine.x,z - shrine.z), 62, 103) : 0
+    uniforms.clipToWorld.value.copy(inverse)
     uniforms.blossomLight.value = 1 - T.MathUtils.smoothstep(Math.hypot((x - 870) * 0.65, z - 755), 52, 115)
     const direction = uniforms.lightUV.value.set(-0.77, 0.27, 0.68).transformDirection(camera.matrixWorldInverse)
     const ahead = -direction.z

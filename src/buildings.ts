@@ -269,7 +269,7 @@ export function builders(props: Props) {
     angle = 0,
     colour = pick(roofs),
     open = false,
-    special?: 'shop' | 'shrine'
+    special?: 'shop'
   ) {
     castShade(x, z, Math.hypot(w, d) * 0.9, 0.87)
     props.planting.reserve(x, z, Math.hypot(w, d) / 2 + 2)
@@ -291,7 +291,7 @@ export function builders(props: Props) {
         const box = sides[i]
         box(0, 0.39, depth, width, 0.2, 0.3, dark)
         box(0, h - 0.31, depth, width, 0.24, 0.31, dark)
-        if ((special === 'shop' || special === 'shrine') && i === 0) continue
+        if (special === 'shop' && i === 0) continue
         const levels = h > 7.5 ? 2 : 1
         const door = along && (i === 0) === Math.sin(angle) * (facing.x - x) + Math.cos(angle) * (facing.z - z) > 0
         if (door && road.d < 33) {
@@ -375,30 +375,5 @@ export function storehouse(props: Props) {
       pz = z + u * Math.sin(angle) - 5.46 * Math.cos(angle)
     props.place('branch', px, y + 1.09 + 0.23 * Math.cos(j * 2.7), pz, 2.19, 1.97, 1.9, 0x96a96a, j)
     if (j % 3 === 0) props.place('hydrangea', px, y + 0.66, pz - 1.6, 1.77, 1.57, 1.5, 0xf6e6db, j)
-  }
-}
-
-export function portico(hall: Wall) {
-  // Raised worship platform, twin eaves and a shaded lattice across the doors.
-  hall(0, 0.52, 7.34, 16.3, 0.51, 3.62, wood)
-  for (let j = 0; j < 4; j++) hall(0, 0.085 + j * 0.18, 10.22 - j * 0.39, 6.73, 0.22, 0.46, 0x938e7d)
-  hall(0, 3.16, 6.11, 14.57, 4.96, 0.21, 0x251e19)
-  for (let i = -34; i <= 34; i++) hall(i * 0.206, 3.04, 6.26, 0.084, 4.63, 0.18, 0x805b3d)
-  for (const h of [1.32, 2.76, 4.63, 5.2]) hall(0, h, 6.3, 14.68, 0.22, 0.28, wood)
-  for (const s of [-1, 1])
-    for (const x of [3.44, 6.93]) {
-      hall(s * x, 3.18, 8.17, 0.54, 5.68, 0.54, 0x754028, 0, 'pole')
-      for (let j = 0; j < 3; j++) hall(s * x, 5.52 + j * 0.26, 8.17, 0.87 + j * 0.47, 0.28, 1 + j * 0.38, 0x73371e)
-      hall(s * x, 1.03, 8.17, 0.68, 0.57, 0.68, 0x39312a, 0, 'pole')
-    }
-  hall(0, 6.69, 8.12, 17.4, 0.33, 5.49, 0x817b6a, 0.28, 'tile')
-  hall(0, 5.97, 10.72, 17.6, 0.29, 0.26, 0x352a21)
-  hall(0, 4.93, 8.73, 2.01, 1.33, 0.22, 0x654929)
-  hall(0, 2.6, 8.77, 0.16, 3.63, 0.16, 0xdac99f, 0, 'pole')
-  hall(0, 4.19, 8.77, 0.63, 0.54, 0.63, 0x967144, 0, 'pole')
-  hall(0, 1.21, 8.94, 3.95, 0.94, 1.21, 0x744932)
-  for (const s of [-1, 1]) {
-    hall(6.04 * s, 1.51, 9.03, 4.41, 0.2, 0.24, 0x893c23)
-    for (let j = 0; j <= 7; j++) hall((3.91 + j * 0.59) * s, 1.13, 9.03, 0.15, 0.92, 0.19, 0x71351c)
   }
 }

@@ -1,3 +1,4 @@
+import { lookoutDistance } from './map.ts'
 import * as T from 'three'
 
 // Static skylight occlusion. Broad penumbrae beneath crowns and tighter
@@ -34,7 +35,8 @@ export const shadeGLSL = `
 export function valley(p: T.Vector3) {
   const smooth = T.MathUtils.smoothstep
   const opening = smooth(Math.hypot(p.x - 173, p.z - 232), 9, 33)
-  return opening * (1 - smooth(p.z, 450, 589)) * (1 - smooth(p.x, 364, 535)) * smooth(p.z, 118, 195)
+  const ridge = smooth(lookoutDistance(p), 18, 82)
+  return ridge * opening * (1 - smooth(p.z, 450, 589)) * (1 - smooth(p.x, 364, 535)) * smooth(p.z, 118, 195)
 }
 
 // A hardware-filtered depth lookup already compares four texels. Keep the

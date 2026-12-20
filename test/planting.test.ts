@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { frame, ground, inPaddy, nearby, river, shore, width } from '../src/map.ts'
+import { frame, ground, inPaddy, nearby, river, shore, shrine, shrinePoint, width } from '../src/map.ts'
 import { cherryRun, cherryStart, field, forest, meadows, Planting } from '../src/planting.ts'
 
 const trees = forest(new Planting())
@@ -16,6 +16,25 @@ test('trees are rooted on land outside the driving surface, fields and water', (
     if (road.d > 14) assert.equal(field(x, z), undefined)
     if (species === 'maple' && y + 0.27 * h < road.y + 4) assert.ok(road.d >= 7 + 0.75 * h)
   }
+})
+
+test('the shrine approach stays open between the hairpin and both torii posts', () => {
+  const [cherryX, cherryZ] = shrinePoint(18, -4)
+  assert.ok(trees.some(t => t.species === 'cherry' && t.x === cherryX && t.z === cherryZ))
+  // Check lines from the two edges of the approach to both gateposts.
+  for (const start of [-7, 3]) for (const post of [-5.34, 5.34]) {
+    const [x, z] = shrinePoint(start, 39)
+    const [u, v] = shrinePoint(post, 3)
+    const dx = u - x, dz = v - z
+    for (const tree of trees) {
+      const t = ((tree.x - x) * dx + (tree.z - z) * dz) / (dx * dx + dz * dz)
+      if (t < 0 || t > 1) continue
+      assert.ok(Math.hypot(tree.x - x - t * dx, tree.z - z - t * dz) > 1 + .022 * tree.h)
+    }
+  }
+  const top = ground(...shrinePoint(0, shrine.foot - shrine.run))
+  assert.equal(top, ground(shrine.x, shrine.z))
+  assert.ok(Math.abs(top - ground(...shrinePoint(0, shrine.foot)) - shrine.rise) < .05)
 })
 
 test('blossoms follow the lake shoulder all the way through Cherry Lane', () => {

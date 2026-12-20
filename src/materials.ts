@@ -30,6 +30,7 @@ function normalTile(name: string) {
 
 export const panorama = paint('summit')
 export const clouds = paint('foothills')
+export const eastRidge = paint('kaido')
 const gravel = paint('alluvial', 1, 12)
 const wheelPaths = paint('wash', 1, 8)
 const clay = paint('clay', 1, 8)
@@ -130,8 +131,17 @@ export const hardware = new T.MeshPhongMaterial({
   normalScale: new T.Vector2(.7,.7),
   specular: 0x383531, shininess: 21
 })
+export const millAtlas = paint('sawmill', 1, 8)
+export const millNormal = normalTile('sawmill')
+export const boards = new T.MeshLambertMaterial({ map: millAtlas })
+boards.onBeforeCompile = shader => {
+  shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `
+    #include <uv_vertex>
+    vec2 shift = fract(instanceMatrix[3].xy*vec2(.35,.91));
+    vMapUv = .016 + shift*vec2(.09,.31) + uv*vec2(.37,.15);`)
+}
 // Sawn ends stay circular at either end of the instanced timber stacks.
-export const logs = new T.MeshLambertMaterial({ map: bark.map })
+export const logs = new T.MeshLambertMaterial({ map: millAtlas, normalMap: millNormal })
 logs.onBeforeCompile = shader => {
   shader.uniforms.ends = { value: margins }
   shader.vertexShader =
@@ -143,7 +153,7 @@ logs.onBeforeCompile = shader => {
     float turn = dot(instanceMatrix[3].xz,vec2(4.09,13.07));
     float c=cos(turn), s=sin(turn);
     cut=vec3(mat2(c,s,-s,c)*position.xz,abs(normal.y));
-    vMapUv.y*=4.2;
+    vMapUv.y*=3.7;
     vMapUv+=fract(instanceMatrix[3].yz*.981);`
     )
   shader.fragmentShader =
@@ -151,14 +161,23 @@ logs.onBeforeCompile = shader => {
     shader.fragmentShader.replace(
       '#include <map_fragment>',
       `
-    vec3 surface = texture2D(map, vMapUv).rgb;
+    vec2 grainUV = mod(vMapUv,2.)-1.;
+    vec2 sideUV = vec2(.012,.512)+.476*(1.-abs(grainUV));
+    vec3 surface = texture2D(map, sideUV,-.48).rgb*1.25;
     if (cut.z>.5) {
       float r=length(cut.xy);
-      vec3 grain=texture2D(ends,vec2(.25,.75)+.48*cut.xy).rgb;
-      surface=mix(surface,grain*1.35,1.-smoothstep(.42,.49,r));
+      vec3 grain=texture2D(ends,vec2(.25,.75)+.48*cut.xy,-.74).rgb;
+      // Radial drying splits thin out towards the heartwood.
+      float split = min(abs(cut.x+.13*cut.y),abs(cut.y-.51*cut.x));
+      float check = smoothstep(.16,.42,r)*(1.-smoothstep(.0,.014,split));
+      grain *= (1.-.75*check)*(1.-.34*smoothstep(.35,.47,r));
+      surface=mix(surface,grain*vec3(.95,1.27,1.38),1.-smoothstep(.44,.48,r));
     }
     diffuseColor.rgb*=surface;`
-    )
+    ).replace('#include <normal_fragment_maps>', `
+      vec3 ridges = texture2D(normalMap,sideUV).xyz*2.-1.;
+      ridges.xy *= -.7*sign(grainUV);
+      if (cut.z<.5) normal = normalize(tbn*ridges);`)
 }
 export const canopy = paint('grove', 1, 2)
 export const sugi = paint('cryptomeria', 1, 2)
@@ -199,7 +218,7 @@ export const vergeArt = paint('tufts', 1, 2)
 export const fieldArt = paint('pasture', 1, 2)
 export const fines = paint('fines', 1, 1)
 export const weathered = new T.MeshLambertMaterial({ map: paint('stain'), flatShading: true })
-// The same film of road dust and weathering crosses the shrine, concrete
+// The same film of road dust and weathering crosses concrete
 // bridge posts and poles. Project in metres so narrow beams keep their grain.
 weathered.onBeforeCompile = shader => {
   shader.vertexShader = shader.vertexShader.replace(
@@ -245,6 +264,8 @@ enamelPaint.onBeforeCompile = shader => {
     `
   )
 }
+export const shrineAtlas = paint('shrine', 1, 8)
+export const shrineRelief = normalTile('shrine')
 export const artworkReady = Promise.all(pending)
 
 // Project the moving footprint onto the actual receiving surfaces. A separate
@@ -444,6 +465,28 @@ function terrainMaterial(road: boolean, river = false) {
         .replace('#include <color_fragment>', `
           #include <color_fragment>
           vec2 lot=slopeUV.xz*7.;
+          // Foot traffic scuffs pale stone through the compacted soil.
+          vec2 rim = lot - vec2(460.,154.);
+          if (abs(rim.x)<27. && abs(rim.y)<14.) {
+            float scuff = texture2D(patchMap,lot*.23).r;
+            vec2 gravelUV = abs(fract(lot*.22 + .019*scuff)*2.-1.);
+            vec3 gravel = texture2D(beach,.012+.476*gravelUV).rgb;
+            float edge = max(length(rim*vec2(.55,1.))-11., rim.y-9.9);
+            float worn = 1.-smoothstep(-.71,.53,edge+.8*(scuff-.5)+.46*(dirt.r-.3));
+            vec3 stones = mix(gravel*vec3(1.48,1.32,1.21), dirt*vec3(1.18,1.33,1.59),.28+.27*scuff);
+            diffuseColor.rgb = mix(diffuseColor.rgb, stones*(1.-.42*shade), worn);
+          }
+          if(abs(lot.x-894.)<43. && abs(lot.y-144.)<32.) {
+            // Unsorted gravel swept out of the loading bays, with islands
+            // of weeds where the packed earth gives way to the verge.
+            float millPatch = texture2D(patchMap,lot*.36).r;
+            vec3 grit = texture2D(beach,.013+.472*abs(fract(lot*.18)*2.-1.)).rgb;
+            float wear = 1.-smoothstep(-.05,.08,vColor.g-vColor.r+.059*(millPatch-.5));
+            float border = max(abs(lot.x-894.)-36.,abs(lot.y-144.)-25.);
+            vec3 dust = mix(grit*vec3(1.47,1.41,1.37), dirt*1.25, .48+.38*(millPatch-.5));
+            diffuseColor.rgb = mix(diffuseColor.rgb, dust*(1.-.67*shade),
+              .84*wear*(1.-smoothstep(0.,6.,border)));
+          }
           if(village>0. && lot.y<917.){
             vec2 plot=yard(lot);
             float rough=texture2D(patchMap,lot*.042).r;
@@ -635,6 +678,10 @@ roadMaterial.onBeforeCompile = shader => {
                       + .4*damp - .75*grit - .42*stones.r - .31*bank;
       float pools = mud*smoothstep(1.04,1.31,waterline)*(.82-.36*clods);
       dirt *= (1.-.14*damp-.23*pools)*(1.-.26*canopy);
+      // Wind-dried gravel at the crest, with fine pale dust between the ruts.
+      float crest = 1.-smoothstep(28.,54.,length((world-vec2(881.,155.))*vec2(.64,1.)));
+      dirt = mix(dirt, (dirt*vec3(.87,.94,1.045) + vec3(.115,.114,.117)*(.61+grit)) *
+        (1.-.12*traffic),crest);
       vec3 deck = dirt;
       if (vWear.w > .01) {
         // Weathered slabs with transverse expansion joints on the high bridge.

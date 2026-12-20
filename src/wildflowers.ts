@@ -73,7 +73,7 @@ export function vergeFlowers(time: { value: number }) {
       const x = roots[i],
         z = roots[i + 2]
       // Leave the forest floor to shade-loving ferns.
-      if (x < 460 && z < 545) continue
+      if (x < 460 && z < 545 && !(x > 442 && z > 163 && z < 169)) continue
       selected.push(i)
     }
     if (!selected.length) return

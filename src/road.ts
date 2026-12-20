@@ -12,6 +12,7 @@ import {
   ground,
   length,
   nearby,
+  millRoad,
   moisture,
   surface,
   at,
@@ -103,6 +104,7 @@ export function roads(scene: T.Scene, props: Props) {
     const forest = smooth(p.y, 26, 68) * (1 - smooth(p.x, 1010, 1200))
     const dust = 0.5 + 0.28 * Math.sin(s * 0.043) + 0.22 * Math.cos(s * 0.114)
     const grade = dirt ? color(0xe2e1e5).lerp(color(0xbdb9b6), forest * (1 - 0.4 * dust)) : color(0xffffff)
+    grade.lerp(color(0xfffaf9), millRoad(p.x, p.z))
     const intensity = 0.22 + 0.57 * Math.abs(bend) + 0.21 * (1 - dust)
     for (let k = -last; k <= last; k++) {
       const side = Math.sign(k)

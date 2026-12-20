@@ -1,8 +1,8 @@
 # North Shore · Photorealistic location studies
 
-The [camera gallery](../north-shore-spots.html) shows eleven location studies on the [aerial map](../north-shore-aerial.png). Camera and subject coordinates refer to the 1448 × 1086 layout. Headings are clockwise from north. Framing is approximate.
+The [camera gallery](../north-shore-spots.html) shows twelve location studies on the [aerial map](../north-shore-aerial.png). Camera and subject coordinates refer to the 1448 × 1086 layout. Headings are clockwise from north. Framing is approximate.
 
-For studies 3–9, the built-in image generation tool used the shared prompt followed by a blank line and the last paragraph under each shot. The two linked input images are in prompt order. Study 1 has its own full prompt below.
+For studies 3–9, the built-in image generation tool used the shared prompt followed by a blank line and the last paragraph under each shot. The two linked input images are in prompt order. Studies 1 and 2 have separate prompts.
 
 ## Shared prompt
 
@@ -26,6 +26,10 @@ Weathered vertical cedar, real gray Japanese roof tiles, exposed eaves and gutte
 
 Clear late morning, warm sun and soft broken shadows, true photographic color, detailed tactile materials, natural greens, restrained highlights, wide rectilinear location photography. No people, vehicles other than the bicycle, asphalt in the foreground, lettering, overlays, framing, illustration, anime, stylization or CGI.
 
+### [2. Shrine approach](02-shrine-approach.png)
+
+The camera at (168, 215) faces 338° toward the torii. See [both views and the material prompt](../shrine.md) for the clockwise approach.
+
 ### [3. Cedar hairpin](03-cedar-hairpin.png)
 
 Cedar hairpin • camera (308,344) facing 65° clockwise from north, subject (400,305). Start on the climbing straight. Frame the inside of the left turn with the higher road visible beyond it.
@@ -36,7 +40,7 @@ Cedar hairpin. Just after rain in a tall cedar grove, muted silver mist between 
 
 ### [4. Fuji lookout](04-fuji-lookout.png)
 
-Fuji lookout • camera (444,136) facing 158° clockwise from north, subject (466,153). From the back of the turnout, look past the pavilion on the left. Keep the southward view to Fuji open on the right.
+Fuji lookout • camera (455,158) facing 156° clockwise from north, subject (465,164). The [current game view](../fuji-lookout.md) moves closer to the rail than the original study at (444,136). Look past the pavilion on the left toward the village and Fuji.
 
 [Composition](../original/targets/04-fuji-lookout.png) · [Light and materials](../photoreal/01-fuji-descent.png)
 

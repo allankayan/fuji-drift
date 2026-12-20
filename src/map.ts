@@ -5,6 +5,32 @@ export const meters = 1250 / 1448
 export const { clamp, lerp, smoothstep: smooth } = MathUtils
 export type Point = [number, number]
 
+// The lookout eye is on the apron, a few paces back from the rail.
+export const lookout = { x: 455, z: 158, heading: 156, pitch: -0.113, level: 131.7, pavilion: [464.6, 163.67] as Point }
+
+export function lookoutDistance(p: { x: number; z: number }) {
+  return Math.hypot(p.x - lookout.x, p.z - lookout.z)
+}
+
+// Distance from the graded mill yard. The apron opens to the gravel
+// shoulder between stacks, then tapers into the outside of the bend.
+export function millEdge(x: number, z: number) {
+  if (x < 850 || x > 946 || z < 104 || z > 175) return Infinity
+  const front = 144 + .22 * (x - 865) + .0025 * (x - 865) ** 2
+  return Math.max(864 - x, x - 926, front - 26 - z, z - front)
+}
+
+export function millRoad(x: number, z: number) {
+  return 1 - smooth(Math.hypot((x - 881) * .64, z - 155), 28, 54)
+}
+
+// Each stack lies on a level pad with its long axis along local X.
+export const millStacks = [
+  { x: 869.68, z: 141.38, yaw: 1.456, length: 9, diameter: .766, rows: 5 },
+  { x: 892.2, z: 148.55, yaw: -.44, length: 12, diameter: .69, rows: 4 },
+  { x: 912, z: 157, yaw: -.35, length: 11, diameter: .73, rows: 4 }
+]
+
 // The grocery faces approaching cars on the east bank of the lower bridge.
 export const shop = { x: 773, z: 766, level: 7.1, yaw: 1.04, approach: [806, 778] as Point, bike: [2.4, 9.1] as Point }
 const shopSin = Math.sin(shop.yaw), shopCos = Math.cos(shop.yaw)
@@ -23,7 +49,7 @@ export function shopEdge(x: number, z: number) {
 }
 
 // Local +Z runs down the shrine steps to the upper cedar hairpin.
-export const shrine = { x: 156, z: 185, yaw: Math.atan2(2, 5) }
+export const shrine = { x: 156, z: 185, yaw: Math.atan2(2, 5), foot: 18, run: 10, rise: 3.25 }
 const sin = Math.sin(shrine.yaw), cos = Math.cos(shrine.yaw)
 export function shrinePoint(across: number, downhill: number): Point {
   return [shrine.x + across * cos + downhill * sin, shrine.z - across * sin + downhill * cos]
@@ -36,9 +62,9 @@ export const views: [name: string, x: number, z: number, heading: number, villag
   ['Village shop', 795, 780, 302],
   ['Shrine approach', approachX, approachZ, 360 - MathUtils.radToDeg(shrine.yaw)],
   ['Cedar hairpin', 365, 330, 57],
-  ['Fuji lookout', 444, 136, 158],
+  ['Fuji lookout', lookout.x, lookout.z, lookout.heading],
   ['Upper bridge', 617, 211, 93],
-  ['Timber yard', 856, 154, 83],
+  ['Timber yard', 856, 154, 80],
   ['Farm bends', 1212, 491, 263],
   ['Cherry lane', 955, 710, 250],
   ['Lower bridge', 734, 785, 276],
@@ -192,6 +218,8 @@ export function nearby(x: number, z: number) {
     }
   return { d: Math.sqrt(best), s, y }
 }
+export const millApproach = nearby(views[5][1], views[5][2]).s
+
 // Shared by the inside edge of each curb and the car contact model.
 export const bridgeClearance = 5.85
 export const bridges = [
@@ -211,7 +239,7 @@ export function surface(s: number) {
 export function moisture(x: number, z: number) {
   const shade = (1 - smooth(x, 362, 488)) * smooth(z, 139, 253) * (1 - smooth(z, 452, 585))
   const stream = 1 - smooth(Math.abs(x - river(z)) - width(z), 25, 115)
-  const north = (1 - smooth(z, 170, 265)) * smooth(x, 475, 585) * (1 - smooth(Math.abs(x - 865), 238, 317))
+  const north = (1 - millRoad(x, z)) * (1 - smooth(z, 170, 265)) * smooth(x, 475, 585) * (1 - smooth(Math.abs(x - 865), 238, 317))
   const cherry = 1 - smooth(Math.hypot((x - 857) * 0.6, z - 766), 26, 79)
   const seep = Math.sin(0.042 * x + 0.083 * z) * Math.cos(0.065 * x - 0.021 * z)
   return clamp(
@@ -370,14 +398,13 @@ export function ground(x: number, z: number, road = nearby(x, z)) {
   h += smooth(-x, -115, 400) * hill * 95 + smooth(x, 1320, 1830) * hill * 83
   h = lerp(0.047 * coast, h, smooth(coast, 25, 132))
   // Grade the turnout and the two clearings.
-  h = lerp(h, 131.7, 1 - smooth(Math.hypot(x - 463, z - 149), 27, 64))
-  h = lerp(h, 117, 1 - smooth(Math.hypot((x - 936) * 0.55, z - 128), 32, 58))
+  h = lerp(h, lookout.level, 1 - smooth(Math.hypot(x - 463, z - 149), 27, 64))
   if (Math.abs(x - shrine.x) < 60 && Math.abs(z - shrine.z) < 55) {
     const across = (x - shrine.x) * cos - (z - shrine.z) * sin
     const downhill = (x - shrine.x) * sin + (z - shrine.z) * cos
     // Level the courtyard, then descend the stone steps to the hairpin.
     const edge = Math.hypot(across, downhill - clamp(downhill, -31, 16))
-    const grade = 111.5 + 3.25 * clamp((18 - downhill) / 13, 0, 1)
+    const grade = 111.5 + shrine.rise * clamp((shrine.foot - downhill) / shrine.run, 0, 1)
     h = lerp(h, grade, 1 - smooth(edge, 11, 24))
   }
   // Fall away sharply just beyond the lookout rim, leaving a clear line to the lake.
@@ -403,8 +430,12 @@ export function ground(x: number, z: number, road = nearby(x, z)) {
       h = lerp(h, level - 0.38, (1 - smooth(edge, 0, 4)) * smooth(road.d, 8, 11))
     }
   // Level the log loading apron beside the rising road.
-  const yard = Math.hypot((x - 891) * 0.5, z - 133)
-  h = lerp(h, 116.9, (1 - smooth(yard, 23, 40)) * smooth(road.d, 8, 17))
+  const yard = millEdge(x, z)
+  if (yard < 11) {
+    const ramp = smooth(z - .32 * (x - 885), 139, 143) * smooth(x, 878, 885) * (1 - smooth(x, 899, 905))
+    const grade = lerp(115.08, 116.9, smooth(x, 876, 880)) - .74 * ramp
+    h = lerp(h, grade, (1 - smooth(yard, 2, 11)) * smooth(road.d, 7, 8.5))
+  }
   const canyon = 1 - smooth(z, 500, 745)
   const cut = water(z) + Math.min(0.5, bank * 0.52)
   return lerp(cut, h, Math.max(smooth(bank, -1, 16 + canyon * 13), smooth(z, 946, 968)))
@@ -417,6 +448,7 @@ export const rails = [
   [224, 273, 80, -1], // Last post before the shrine footpath.
   [204, 198, 180, 1],
   [514, 144, 82, 1],
+  [912, 174, 45, -1],
   [1050, 202, 99, 1],
   [1316, 422, 95, -1, 8.2]
 ].map(([x, z, run, side, offset = 7]) => ({ start: nearby(x, z).s, run, side, offset }))

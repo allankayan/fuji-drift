@@ -1,3 +1,4 @@
+import { buildLookout } from './lookout.ts'
 import { onFootway } from './gardens.ts'
 import { landing } from './landing.ts'
 import { bicycle } from './bicycle.ts'
@@ -8,15 +9,16 @@ import { yards } from './yards.ts'
 import { lanes, grocery } from './lots.ts'
 import { village } from './village.ts'
 import { fittings, powerLines } from './utilities.ts'
-import { builders, portico } from './buildings.ts'
+import { sawmill } from './sawmill.ts'
+import { buildShrine } from './shrine.ts'
+import { builders } from './buildings.ts'
 import * as T from 'three'
 import { Grid, Props, V, color, pick } from './geometry.ts'
-import { cherryPier, ground, piers, shop, shopPoint, shrine, shrinePoint } from './map.ts'
+import { cherryPier, ground, piers, shop, shopPoint, shrinePoint } from './map.ts'
 import { lane } from './road.ts'
 
 const wood = 0x734937,
   dark = 0x443938,
-  red = 0xd83718,
   slate = 0x485363
 
 export function places(scene: T.Scene, props: Props) {
@@ -58,17 +60,6 @@ export function places(scene: T.Scene, props: Props) {
       [876, 761]
     ],
     3
-  )
-  lane(
-    scene,
-    props,
-    [
-      [876, 157],
-      [907, 135],
-      [990, 139],
-      [1030, 163]
-    ],
-    7
   )
   village(props)
   yards(props)
@@ -154,8 +145,7 @@ export function places(scene: T.Scene, props: Props) {
     [444, 900],
     [157, 718],
     [389, 773],
-    [321, 730],
-    shrinePoint(10, 4)
+    [321, 730]
   ]) {
     for (let i = -2; i <= 2; i++) {
       const u = x + i * 2
@@ -254,83 +244,8 @@ export function places(scene: T.Scene, props: Props) {
     }
   }
 
-  house(467, 157, 13, 9, 5, 0, slate, true)
-  props.place('box', 467, 132.8, 157, 9, 0.48, 1.6, wood)
-  for (let x = 428; x < 490; x += 4) {
-    if (x > 457 && x < 469) continue
-    const a = ground(x, 169),
-      b = ground(x + 4, 169)
-    props.place('box', x, a + 0.4, 169, 0.25, 1.65, 0.25, wood)
-    props.beam(new V(x, a + 1, 169), new V(x + 4, b + 1, 169), 0.2, wood)
-  }
-
-  // Build the gate, stair and hall on one axis facing the upper hairpin.
-  const { x, z, yaw } = shrine
-  const y = ground(x, z)
-  portico(house(...shrinePoint(0, -29), 15, 12, 7, yaw, slate, false, 'shrine'))
-  function ropePoint(i: number) {
-    const [u, v] = shrinePoint(i * 0.5 - 5, 1)
-    return new V(u, y + 7.9 - 1.08 * Math.sin((Math.PI * i) / 20), v)
-  }
-  for (let i = 0; i < 20; i++) {
-    const p = ropePoint(i)
-    props.beam(p, ropePoint(i + 1), 0.18, 0xedc98d, true)
-    if (i === 5 || i === 10 || i === 15) {
-      // Fold each paper streamer in the plane of the gate.
-      for (let j = 0; j < 5; j++) {
-        const tilt = j % 2 ? -0.88 : 0.6
-        const fold = new T.Quaternion().setFromEuler(new T.Euler(0, yaw, tilt, 'YXZ'))
-        const [u, v] = shrinePoint(i * 0.5 - 5 + j * 0.04, 1 + j * 0.027)
-        props.place('box', u, p.y - 0.16 - j * 0.32, v, 0.34, 0.61, 0.026, 0xfffcf4, fold)
-      }
-    }
-  }
-  props.cover.terrain.clear(...shrinePoint(0, 12), 4.4, 6.6, yaw)
-  for (let i = 0; i < 13; i++) {
-    const [u, v] = shrinePoint(0, 18 - i)
-    const level = ground(u, v)
-    props.place('box', u, level - 0.25, v, 8.5, 1.15, 1.05, 0x686859, yaw)
-    props.place('box', u, level + 0.34, v, 8.62, 0.07, 1.1, color(0xa6a292, 0.92 + 0.08 * Math.cos(i * 4)), yaw)
-    for (const side of [-1, 1]) {
-      const [bx, bz] = shrinePoint(side * 4.8, 18 - i)
-      props.place('boulder', bx, level + 0.21, bz, 1.5, 1.4, 1.35, 0xc5d5ad)
-      props.place('fern', bx, level + 0.48, bz, 2, 1.8, 2, 0xffffff, i)
-    }
-  }
-  for (const side of [-1, 1]) {
-    const [u, v] = shrinePoint(side * 5, 0)
-    props.place('pole', u, y + 5, v, 1, 11, 1, red)
-    props.place('pole', u, y + 0.85, v, 1.27, 2, 1.27, dark)
-    for (const dy of [1.82, 2.04, 7.67, 8.59, 9.68]) props.place('pole', u, y + dy, v, 1.14, 0.11, 1.14, 0x472d23)
-    props.place('pole', u, y + 0.19, v, 1.79, 0.61, 1.79, 0x716c5c)
-    // Stone lanterns at the top landing, with open windows beneath the caps.
-    const [lx, lz] = shrinePoint(side * 6, 7)
-    const base = ground(lx, lz)
-    const stone = 0xaaa99b
-    props.place('box', lx, base + 0.14, lz, 1.9, 0.9, 1.9, 0x777768, yaw)
-    props.place('pole', lx, base + 1.1, lz, 0.86, 1.2, 0.86, stone)
-    props.place('box', lx, base + 1.76, lz, 1.75, 0.32, 1.75, stone, yaw)
-    for (const a of [-0.56, 0.56])
-      for (const d of [-0.56, 0.56]) {
-        const [px, pz] = shrinePoint(side * 6 + a, 7 + d)
-        props.place('box', px, base + 2.35, pz, 0.24, 0.94, 0.24, stone, yaw)
-      }
-    for (let j = 0; j < 4; j++) {
-      const span = 2.4 - j * 0.46
-      props.place('box', lx, base + 2.9 + j * 0.17, lz, span, 0.18, span, 0x8c8d7e, yaw)
-    }
-    props.place('boulder', lx, base + 3.75, lz, 0.63, 0.71, 0.63, stone)
-  }
-  props.place('box', x, y + 8.1, z, 15, 0.85, 0.74, red, yaw)
-  // The lintel flares upward at the ends, with a dark cap over the painted wood.
-  for (let i = -4; i <= 4; i++) {
-    const [u, v] = shrinePoint(i * 2, 0)
-    const pitch = new T.Quaternion().setFromEuler(new T.Euler(0, yaw, i * 0.039, 'YXZ'))
-    const rise = 0.039 * i * i
-    props.place('box', u, y + 10.3 + rise, v, 2.08, 1.1, 1.2, red, pitch)
-    props.place('box', u, y + 11 + rise, v, 2.09, 0.4, 1.5, 0x352f2d, pitch)
-  }
-  props.place('box', x, y + 9.3, z, 1.6, 2, 0.7, wood, yaw)
+  buildLookout(props)
+  buildShrine(props)
   for (const [x, z] of [
     [1299, 495],
     [1317, 501],
@@ -347,51 +262,7 @@ export function places(scene: T.Scene, props: Props) {
     [1021, 794]
   ])
     house(x, z, 16, 10, 5, 0.22)
-  for (const [x, z] of [
-    [884, 131],
-    [924, 141],
-    [965, 154]
-  ]) {
-    for (const side of [-1, 1]) {
-      props.place('stake', x + 2, ground(x, z) + 1.4, z + 3.3 + side * 4.2, 0.54, 4, 0.54, 0xf2e5c4)
-      props.place('stake', x + 15, ground(x, z) + 1.4, z + 3.3 + side * 4.2, 0.54, 4, 0.54, 0xf2e5c4)
-    }
-  }
-  for (const x of [909, 973]) {
-    const z = x === 909 ? 112 : 122
-    for (let i = 0; i < 9; i++) props.place('timber', x, ground(x, z) + 0.55 + i * 0.35, z, 17, 0.29, 5, 0xffebc8)
-    // Stacked lumber under the open trusses and a corrugated rear wall.
-    const base = ground(x, z)
-    for (let u = -13; u < 16; u += 4.5)
-      props.place('timber', x + u, base + 3.46, z - 6 + u * 0.14, 4.52, 6.98, 0.2, 0xb39f92, -0.14)
-    for (let u = -13; u <= 13; u += 6.5) {
-      const p = new V(x + u, base, z + 6 + u * 0.14)
-      props.place('box', p.x, base + 4, p.z, 0.3, 8, 0.31, 0x523d2e)
-      for (const side of [-1, 1])
-        props.beam(
-          p.clone().add(new V(0, 5.66, 0)),
-          p.clone().add(new V(side * 2, 7.88, side * 0.28)),
-          0.22,
-          0x654130
-        )
-    }
-    for (let i = 0; i < 5; i++)
-      props.place('box', x + 11, base + 0.24 + i * 0.52, z, 3.8, 0.489, 5.82, i % 2 ? 0x836048 : 0xa98562)
-  }
-  house(912, 112, 36, 16, 8, -0.12, 0xa25032, true)
-  house(972, 122, 34, 17, 8, -0.17, 0x557886, true)
-  for (const [x, z] of [
-    [886, 132],
-    [924, 141],
-    [965, 154]
-  ])
-    for (let j = 0; j < 4; j++)
-      for (let i = 0; i < 6 - j; i++) {
-        const p = new V(x, ground(x, z) + 0.64 + j * 1.08, z + i * 1.31 + j * 0.65)
-        const roll = new T.Quaternion().setFromEuler(new T.Euler(0, 0, -Math.PI / 2))
-        const cut = 0.56 * Math.sin(341 * i + 67 * j + x)
-        props.place('log', p.x + 8.5 + cut, p.y, p.z, 1.28, 17, 1.28, 0xffe6cf, roll)
-      }
+  sawmill(props)
 
   powerLines(props)
   fittings(scene, props)

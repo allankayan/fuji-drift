@@ -66,7 +66,9 @@ Press **L** for the experienced driver, or use **Views → Watch a lap** to choo
 - Open **Views → Village** for [nine village views](assets/world/orchard-lane.md). Direct links include `#farm-stand`, `#orchard-lane`, `#orchard`, `#lake-lane`, `#landing`, `#river-steps`, `#inn-path`, `#rooftops` and `#village-overlook`. Starting a drive returns you to the corresponding entrance on the circuit.
 - Choose **R34 · Chase views → Village approach** or open `#shop` for the shop on the right at 3.25 km, just before the lower bridge. Press **1** for a closer look at the striped awning and bicycle.
 - For the [counterclockwise location studies](concept/north-shore-spots.html#counterclockwise), choose **11 · Lower bridge eastbound**, **12 · Sunflower climb** or **13 · Cedar descent**. Compare them with views **9**, **7** and **3** from the other side.
-- Choose **2 · Shrine approach** to look up the steps from the upper cedar hairpin. In the chase preview the torii comes into view around 1.22 km, then passes on the left as the road turns right.
+- Choose **2 · Shrine approach** or open `#shrine-approach` to look up the steps from the upper cedar hairpin. [Compare the two views with the new concepts](concept/shrine.md). In the chase preview the torii comes into view around 1.22 km, then passes on the left as the road turns right.
+- Choose **4 · Fuji lookout** or open `#fuji-lookout` for the lake view at 1.50 km. [Compare the lookout with the concept](concept/fuji-lookout.md) or drag left to see the pavilion.
+- Choose **6 · Timber yard** or open `#timber-yard` for the log stacks and open sheds at 1.89 km. [Compare the yard with the concept and chase views](concept/timber-yard.md).
 - Choose **0 · Fishing pier** for a view from the village landing. Look left around 2.97 km for the single pier below Cherry Lane and again around 3.28 km for the pair at the ends of the village lanes.
 - Press **M** or **Escape** for the overview. **H** toggles the interface.
 

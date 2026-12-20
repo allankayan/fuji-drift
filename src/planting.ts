@@ -1,5 +1,5 @@
 import { channelInset, channelEdge, channelWidth } from './channels.ts'
-import { at, bridges, length, frame, ground, inPaddy, nearby, river, shore, shrine, shrinePoint, width } from './map.ts'
+import { at, bridges, length, frame, ground, lookout, millEdge, inPaddy, nearby, river, shore, shrine, shrinePoint, width } from './map.ts'
 
 export function field(x: number, z: number) {
   const u = x + 0.35 * z + 13 * Math.sin(0.024 * z),
@@ -29,7 +29,7 @@ export function woodland(x: number, z: number) {
   if (z > 557 && Math.abs(x - river(z)) < 35) return false
   if (x >= 754 && z > 225 + 50 * Math.cos(x * 0.023) && x < 1360 + 40 * Math.sin(z * 0.023)) return false
   if (Math.hypot((x - 463) * 0.55, z - 148) < 33) return false
-  if (Math.hypot((x - 936) * 0.46, z - 128) < 49) return false
+  if (millEdge(x, z) < 4) return false
   if (x > 338 && x < 398 && z > 275 && z < 327) return false
   return true
 }
@@ -67,8 +67,13 @@ export function forest(plan: Planting) {
   let seed = 34
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const trees: Tree[] = []
+  const sin = Math.sin(shrine.yaw), cos = Math.cos(shrine.yaw)
   function add(x: number, z: number, h: number, species: Species, angle = random() * 2 * Math.PI, bankY?: number) {
     if (shore(x) - z < 8 || Math.abs(x - river(z)) < width(z) + 7 || inPaddy(x, z) || plan.occupied(x, z)) return
+    // A trunk at the hairpin can hide a whole gatepost from the chase camera.
+    const dx = x - shrine.x, dz = z - shrine.z
+    const downhill = dx * sin + dz * cos
+    if (downhill > -1 && downhill < 40 && Math.abs(dx * cos - dz * sin) < 10) return
     const road = nearby(x, z)
     if (road.d < 9 || (road.d > 14 && field(x, z))) return
     const y = bankY ?? ground(x, z, road)
@@ -118,7 +123,7 @@ export function forest(plan: Planting) {
     [24, -12],
     [27, -4]
   ])
-    add(...shrinePoint(across, downhill), 29 + random() * 6, 'cedar')
+    add(...shrinePoint(across, downhill), (downhill < -40 ? 62 : 29) + random() * 6, 'cedar')
 
   for (const [x, z] of [
     [1097, 705],
@@ -240,10 +245,24 @@ export function forest(plan: Planting) {
     [737, 195, 30],
     [725, 228, 27],
     [731, 236, 29],
-    [871, 165, 27],
-    [881, 171, 31],
-    [895, 178, 28],
-    [906, 187, 27],
+    [867, 168, 13],
+    [873, 168, 11],
+    [878, 164.85, 10.2],
+    [881, 174, 13],
+    [863, 138, 25],
+    [875, 131, 23],
+    [872, 126, 28],
+    [880, 119, 39],
+    [888, 119, 35],
+    [896, 122, 42],
+    [903, 123, 32],
+    [913, 126, 38],
+    [920, 129, 36],
+    [927, 132, 32],
+    [931, 144, 43],
+    [943, 150, 40],
+    [952, 159, 38],
+    [932, 154, 38],
     [452, 552, 35],
     [460, 548, 34],
     [468, 554, 33],
@@ -323,9 +342,37 @@ export function forest(plan: Planting) {
   // A spreading maple on the lakeside verge casts a broken shadow
   // over the approach to Cherry Lane.
   add(1006, 744, 19, 'maple')
+  // A tall canopy behind the hall and young maples in the gaps
+  // below the cedar crowns at the sides of the clearing.
+  for (const [across, down, h] of [
+    [-12, 24, 42], [-9, -32, 54], [4, -30, 59], [12, -32, 51],
+    [-12, 9, 39], [-10, -5, 37], [11, -7, 33], [28, 8, 39],
+    [-20, 1, 15], [-14, -5, 12], [-24, -14, 14], [-15, -23, 18],
+    [13, -16, 15], [21, -24, 14], [28, -5, 14], [36, 6, 16], [27, 11, 11],
+    [16, -14, 9], [9, -2, 8], [-25, 13, 11], [-31, 2, 14], [-32, -8, 17], [42, 2, 17]
+  ]) add(...shrinePoint(across, down), h, h > 25 ? 'cedar' : 'maple')
+
   // A low band of regrowth below the downhill hairpin opens a window
   // to Fuji. Keep mature trees at the sides of the cutting.
   for (const tree of trees) {
+    // Let the two piers and the lower river show between cedar stands.
+    // The growing valley width leaves the hairpin and farms untouched.
+    const south = tree.z - lookout.z
+    if (south > 20 && south < 485 && tree.species !== 'cherry') {
+      const edge = Math.abs(tree.x - lookout.x - 0.28 * south) - 0.42 * south
+      const top = lookout.level + 1.3 - 0.231 * south + Math.max(0, edge) * 0.78 + 2.7 * Math.sin(tree.x)
+      tree.h = Math.min(tree.h, Math.max(4, top - tree.y))
+    }
+    // The treetops drop below the distant ridge beyond the mill bend.
+    const east = tree.x - 856
+    if (east > 0 && east < 50 && tree.z > 165 && tree.z < 197) {
+      tree.h = Math.min(tree.h, 0.68 * (tree.z - 154))
+    }
+    if (east > 28 && east < 350 && tree.z < 300) {
+      const edge = Math.abs(tree.z - 154 - 0.306 * east) - 0.135 * east
+      const top = 119 + 0.046 * east + 1.37 * Math.max(0, edge) + 2 * Math.sin(tree.x)
+      tree.h = Math.min(tree.h, Math.max(4, top - tree.y))
+    }
     const dz = tree.z - 230
     if (dz < 16 || dz > 235 || tree.species === 'cherry') continue
     const edge = Math.abs(tree.x - 173 - 0.07 * dz) - 0.23 * dz
@@ -379,7 +426,7 @@ export function meadows(plan: Planting, add: (x: number, z: number, kind: Cover,
         if (plan.occupied(x, z) || inPaddy(x, z) || shore(x) - z < 8 || Math.abs(x - river(z)) < width(z) + 7)
           continue
         if (d > 12 && (nearby(x, z).d < 11 || (d > 15 && field(x, z) === 0xffc526))) continue
-        if (Math.hypot((x - 936) * 0.55, z - 128) < 33 || Math.hypot(x - 463, z - 149) < 25) continue
+        if (millEdge(x, z) < 1.3 || Math.hypot(x - 463, z - 149) < 25) continue
         if (d < 7.12) {
           const size = 0.15 + random() * 0.31
           if (d < channelEdge + channelWidth + .18 && channelInset(s, side)) continue
@@ -418,7 +465,7 @@ export function meadows(plan: Planting, add: (x: number, z: number, kind: Cover,
   // Tufts beneath the lookout fence and along both sides of the shrine path.
   for (let x = 426; x < 495; x += 0.41)
     for (let j = 0; j < 12; j++) {
-      if (x > 457 && x < 469) continue
+      if (x > 444 && x < 469) continue
       scatter(x, 165.2 + j * 0.51 + random() + 0.68 * Math.sin(x * 1.1), 1.14)
     }
   for (let d = -16; d < 26; d += 0.38)

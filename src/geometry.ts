@@ -16,6 +16,7 @@ import {
   sugi,
   bark,
   forestBark,
+  boards,
   logs,
   branchArt,
   pearArt,
@@ -538,6 +539,21 @@ function riverStone(detail: number) {
 const crops=beds.clone()
 crops.map=vegetables
 crops.onBeforeCompile=leaves.onBeforeCompile
+// Preserve flat cuts and circular end UVs while the trunk bows between them.
+// Instances roll about the long axis so the swell and knots don't line up.
+function sawlog() {
+  const g = new T.CylinderGeometry(.483, .511, 1, 22, 6)
+  const { position } = g.attributes
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i)
+    const a = Math.atan2(z, x)
+    const r = 1 + .029 * Math.cos(5*a) + .022 * Math.sin(3*a+6*y)
+    position.setXYZ(i, r*x + .051*Math.cos(Math.PI*y), y, r*z + .03*Math.sin(2*Math.PI*y))
+  }
+  g.computeVertexNormals()
+  return g
+}
+
 const shapes = {
   fruit:fruit(),
   cabbage:cabbage(),
@@ -614,6 +630,7 @@ const shapes = {
   display: bottomPanel,
   nets: topPanel,
   shutters: bottomPanel,
+  lumber: box,
   timber: box,
   tile: box,
   gable,
@@ -622,6 +639,7 @@ const shapes = {
   store: windowPanel,
   tin: box,
   log: new T.CylinderGeometry(0.49, 0.51, 1, 14),
+  sawlog: sawlog(),
   stake: new T.CylinderGeometry(0.32, 0.6, 1, 9),
   riverStone: riverStone(1),
   pebble: riverStone(0),
@@ -700,7 +718,9 @@ const finishes: Partial<Record<Shape, T.Material>> = {
   tin,
   gable: timber,
   stake: timber,
+  lumber: boards,
   log: logs,
+  sawlog: logs,
   sunLeaves: tips,
   shadeLeaves: tips,
   sakuraTip: blooms,
@@ -790,7 +810,7 @@ function batchWidth(shape: Shape) {
   if (shape==='tileFront'||shape==='tileBack') return 16
   if (finishes[shape] === plants) return 28
   if (shape === 'tuft' || shape === 'pebble' || shape === 'tileNoses' || shape === 'fallenPetal') return 52
-  if (shape === 'peg' || shape === 'fitting' || shape === 'log') return 70
+  if (shape === 'peg' || shape === 'fitting' || finishes[shape] === logs) return 70
   if (shape === 'trunk' || finishes[shape] === cedarLeaves || shape === 'snag') return 100
   return 165
 }
@@ -805,7 +825,7 @@ function detailRange(shape: Shape) {
   if (shape === 'riverStone') return 225
   if (shape === 'pebble') return 75
   if(finishes[shape]===crops)return 96
-  if (shape === 'log' || shape === 'towel') return 175
+  if (shape === 'lumber' || finishes[shape] === logs || shape === 'towel') return 175
   if (shape === 'planter') return 82
   if (shape === 'tuft' || shape === 'cabbageHead' || shape === 'fruit' || shape === 'produce' || shape === 'fallenPetal' || shape === 'hose') return 46
   if (shape === 'snag') return 55

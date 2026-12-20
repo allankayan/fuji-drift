@@ -7,7 +7,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { artworkReady, carShadow, roadReflection } from './materials.ts'
 import { Props, V, windTime } from './geometry.ts'
 import { landscape, horizon } from './land.ts'
-import { at, ground, length, meters, nearby, surface, views, villagePiers, wrap } from './map.ts'
+import { at, ground, length, lookout, lookoutDistance, meters, nearby, surface, views, villagePiers, wrap } from './map.ts'
 import { mirrors, roads } from './road.ts'
 import { places } from './places.ts'
 import { petals, plant } from './trees.ts'
@@ -119,7 +119,7 @@ function lights() {
   localShadows.value = mode === 'map' ? 0 : 1
   const big = mode === 'map' && controls.getDistance() > 660
   const p = mode === 'map' ? controls.target : camera.position
-  const span = big ? 1010 : 86
+  const span = big ? 1010 : mode === 'view' && lookoutDistance(p) < 10 ? 32 : 86
   if (span === shadowSize && sun.target.position.distanceTo(p) < span * 0.32) return
   shadowSize = span
   sun.target.position.copy(p)
@@ -347,11 +347,10 @@ function viewpoint(index: number) {
   const turnoff = index === 9 ? villagePiers[0].path[0] : village?.turnoff
   s = turnoff ? nearby(...turnoff).s : Number.isFinite(road.d) ? road.s : nearby(x, 755).s
   const y = road.d < 6 ? road.y : ground(x, z)
-  camera.position.set(x, y + (village?.eye ?? 2.3) / meters, z)
-  // Step out onto the raised lookout to see over the lip of the ridge.
-  if (index === 3) camera.position.set(x, 136, 146)
+  const eye = village?.eye ?? (index === 1 ? 3.48 : index === 5 ? 3.14 : 2.3)
+  camera.position.set(x, y + eye / meters, z)
   heading = (azimuth * Math.PI) / 180
-  pitch = village?.pitch ?? (index === 3 ? -0.1 : index === 1 ? 0.11 : -0.035)
+  pitch = village?.pitch ?? (index === 3 ? lookout.pitch : index === 1 ? 0.084 : -0.035)
   updateBar()
 }
 const lapGroup = document.createElement('optgroup')
@@ -517,15 +516,21 @@ function positionCamera() {
       const inset = document.body.classList.contains('clean') ? 0 : innerHeight <= 540 ? 80 : 112
       const bottom = Math.min(0.84, 1 - inset / innerHeight, 0.52 + camera.aspect * 0.22)
       chaseCamera(camera, pose, heading, pitch, bottom, baseFov)
-    } else camera.rotation.set(pitch, -heading, 0, 'YXZ')
+    } else {
+      // The portrait field of view crops the summit off the right edge.
+      // Keep the framing offset separate from the player's drag angle.
+      const narrow = lookoutDistance(camera.position) < 1 ? Math.max(0, .74 - camera.aspect) : 0
+      camera.rotation.set(pitch, -heading - narrow * .71, 0, 'YXZ')
+    }
     const forward = camera.getWorldDirection(new V())
     north.style.transform = 'rotate(' + Math.atan2(-forward.x, -forward.z) + 'rad)'
   }
   const shade = mode === 'map' ? 0 : valley(camera.position)
-  fog.density = 0.00123 + 0.0039 * shade
+  const ridge = 1 - T.MathUtils.smoothstep(lookoutDistance(camera.position), 12, 72)
+  fog.density = 0.00123 + 0.0039 * shade - 0.00057 * ridge
   fog.color.setRGB(0.18 - 0.027 * shade, 0.26 - 0.077 * shade, 0.38 - 0.178 * shade)
   sun.intensity = 4.12 + 0.38 * shade
-  skyLight.intensity = 1.32 - 0.23 * shade
+  skyLight.intensity = 1.32 - 0.23 * shade + 0.29 * ridge
   scene.fog = mode === 'map' ? null : fog
   lights()
 }
@@ -537,6 +542,9 @@ function launch() {
   const view = views.findIndex(v => v[4]?.id === id)
   if (profile) watchLap(profile, Number(seconds) || 0)
   else if (view >= 0) viewpoint(view)
+  else if (id === 'shrine-approach') viewpoint(1)
+  else if (id === 'fuji-lookout') viewpoint(3)
+  else if (id === 'timber-yard') viewpoint(5)
   else if (location.hash === '#map') overview()
   else if (location.hash === '#drift') practice()
   else if (location.hash === '#link') practice(true)
