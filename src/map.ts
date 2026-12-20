@@ -39,7 +39,10 @@ export function shrinePoint(across: number, downhill: number): Point {
   return [shrine.x + across * cos + downhill * sin, shrine.z - across * sin + downhill * cos]
 }
 const [approachX, approachZ] = shrinePoint(0, 32)
-export const views: [string, number, number, number][] = [
+// The footpaths are scenic viewpoints. Starting a drive from one puts
+// the R34 at the lane entrance on the circuit. Eye heights are in metres.
+type VillageView = { id: string; eye: number; pitch: number; turnoff?: Point }
+export const views: [name: string, x: number, z: number, heading: number, village?: VillageView][] = [
   ['Village shop', 166, 688, 156],
   ['Shrine approach', approachX, approachZ, 360 - MathUtils.radToDeg(shrine.yaw)],
   ['Cedar hairpin', 365, 330, 57],
@@ -53,7 +56,16 @@ export const views: [string, number, number, number][] = [
   // Counterclockwise approaches, paired with views 9, 7 and 3.
   ['Lower bridge eastbound', 564, 767, 96],
   ['Sunflower climb', 1125, 577, 337],
-  ['Cedar descent', 370, 259, 126]
+  ['Cedar descent', 370, 259, 126],
+  ['Produce stand', 284, 711, 42, { id: 'farm-stand', eye: 1.68, pitch: -0.064 }],
+  ['Orchard lane', 496.8, 660.25, 268, { id: 'orchard-lane', eye: 1.78, pitch: -0.075, turnoff: [330, 724] }],
+  ['Under the pear trees', 465, 654, 353, { id: 'orchard', eye: 1.54, pitch: 0.045, turnoff: [330, 724] }],
+  ['Lake lane', 515, 768, 180, { id: 'lake-lane', eye: 2, pitch: -0.081, turnoff: [518, 763] }],
+  ['Fishing landing', 453.45, 888.37, 164, { id: 'landing', eye: 1.72, pitch: -0.06, turnoff: [443, 755] }],
+  ['River steps', 633, 768.97, 322, { id: 'river-steps', eye: 1.77, pitch: -0.149 }],
+  ['Inn footpath', 316.8, 749.35, 10, { id: 'inn-path', eye: 1.57, pitch: 0.028, turnoff: [323, 725] }],
+  ['Village rooftops', 451.4, 701.75, 176, { id: 'rooftops', eye: 9.67, pitch: -0.081, turnoff: [443, 755] }],
+  ['Village from above', 414, 947, 355, { id: 'village-overlook', eye: 144, pitch: -0.695, turnoff: [443, 755] }]
 ]
 
 // Clockwise from the village turnoff. Heights above lake level are in map units.
@@ -190,6 +202,8 @@ export function nearby(x: number, z: number) {
     }
   return { d: Math.sqrt(best), s, y }
 }
+// Shared by the inside edge of each curb and the car contact model.
+export const bridgeClearance = 5.85
 export const bridges = [
   { s: nearby(673, 214).s, half: 42 },
   { s: nearby(646, 776).s, half: 50 }
@@ -200,6 +214,21 @@ export function surface(s: number) {
   s = wrap(s)
   if (Math.abs(s - bridges[0].s) < bridges[0].half) return 'Concrete'
   return s < pavementEnd || s > pavementStart ? 'Asphalt' : 'Gravel'
+}
+
+// Moisture left in the wheel tracks after rain. More water remains in
+// shaded cuts than on the exposed slopes above the lake.
+export function moisture(x: number, z: number) {
+  const shade = (1 - smooth(x, 362, 488)) * smooth(z, 139, 253) * (1 - smooth(z, 452, 585))
+  const stream = 1 - smooth(Math.abs(x - river(z)) - width(z), 25, 115)
+  const north = (1 - smooth(z, 170, 265)) * smooth(x, 475, 585) * (1 - smooth(Math.abs(x - 865), 238, 317))
+  const cherry = 1 - smooth(Math.hypot((x - 857) * 0.6, z - 766), 26, 79)
+  const seep = Math.sin(0.042 * x + 0.083 * z) * Math.cos(0.065 * x - 0.021 * z)
+  return clamp(
+    0.13 + Math.max(0.69 * shade, 0.65 * stream, 0.27 * north, 0.19 * cherry) + (0.085 + 0.21 * shade) * seep,
+    0.04,
+    1
+  )
 }
 
 // The route is the survey grade. Cut a shallow bed into the gravel and
@@ -368,6 +397,13 @@ export function ground(x: number, z: number, road = nearby(x, z)) {
   if (Math.abs(x - shop.x) < 20 && Math.abs(z - shop.z) < 20) {
     const radius = Math.hypot(x - shop.x, z - shop.z)
     h = lerp(h, 10.95, (1 - smooth(radius, 10, 19)) * smooth(road.d, 8, 12))
+  }
+  // The western pair of paddies cuts into a high spur. Grade the
+  // approach before flattening each bed so it has a planted bank.
+  if (x > 946 && x < 1114 && z > 340 && z < 526) {
+    const apron = Math.max(Math.abs(x - 1034) - 30, Math.abs(z - 441) - 41)
+    const slope = 54 - 0.112 * (z - 420) + 0.36 * Math.max(0, apron)
+    h = lerp(h, Math.min(h, slope), (1 - smooth(apron, 16, 44)) * smooth(road.d, 12, 35))
   }
   if (x > 998 && x < 1220 && z > 386 && z < 496)
     for (const [cx, cz, level, w, d] of paddies) {

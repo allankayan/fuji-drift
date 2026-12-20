@@ -5,21 +5,21 @@ from pathlib import Path
 
 import sys
 
-import bmesh
 import bpy
 
 root = Path(bpy.data.filepath).parent
 sys.path.insert(0, str(root))
 sys.dont_write_bytecode = True
-from coachwork import reshape
+from coachwork import reshape, flank_normals
+from details import exterior
+from emblems import badges, polish
+from occlusion import bake
 
 vehicle = bpy.data.collections['01   |   BNR34']
 objects = bpy.data.objects
 chassis = objects['Chassis']
 materials = bpy.data.materials
 seal = materials['Rubber • seals']
-alloy = materials['Machined alloy']
-white = materials['Plate • porcelain']
 red = materials['Stop • lens']
 green = materials['Plate • enamel']
 
@@ -47,7 +47,7 @@ def line(points, radius=.003, material=seal):
     data = bpy.data.curves.new('Coachwork', 'CURVE')
     data.dimensions = '3D'
     data.bevel_depth = radius
-    data.bevel_resolution = 0
+    data.bevel_resolution = 1 if radius > .004 else 0
     data.materials.append(material)
     spline = data.splines.new('POLY')
     spline.points.add(len(points)-1)
@@ -72,61 +72,46 @@ def label(text, pos, size, material):
 reshape(line)
 
 # Keep the registration and badges sharp at oblique angles.
-objects['Registration'].location.x = .015
+objects['Registration'].location.x = .016
+objects['Registration'].data.size *= 1.14
+objects['Registration'].data.resolution_u = 10
+objects['Registration'].scale.x *= .90
+objects['Registration'].location.z -= .006
 district = objects['District']
 district.data.body = '静岡 330'
-district.data.size = .041
-district.location.z = .455
+district.data.size = .055
+district.location.z = .458
 font = bpy.data.fonts.load(environ.get('R34_FONT', '/System/Library/Fonts/Supplemental/Arial Unicode.ttf'))
 district.data.font = font
-label('わ', (-.128, -2.264, .39), .048, green).data.font = font
-label('NISSAN', (0, -2.266, .799), .016, seal)
-spec = label('V·spec', (.633, -2.25, .66), .046, white)
-spec.data.shear = .2
-label('II', (.72, -2.25, .66), .048, red).data.shear = .2
-emboss = objects['Trunk • emboss']
-emboss.data.size = .055
-emboss.data.space_character = 1.94
-emboss.data.materials[0] = alloy
+label('わ', (-.142, -2.264, .39), .048, green).data.font = font
 rotor = seal.copy()
 rotor.name = 'Brake disc'
 stop = red.copy()
 stop.name = 'High stop'
 objects['High stop'].data.materials[0] = stop
-objects['Exhaust • bore'].location.y = -2.265
-objects['Bonnet • NACA duct'].location.z += .004
+exterior(line)
+badges()
 for o in list(vehicle.all_objects):
-    if o.type == 'FONT' and o.data.body in ('GT', 'R'):
-        o.scale.x = 1.5
-        o.data.shear = .1
     if o.name.startswith('Headlight •'):
-        o.location.y += .018
+        o.location.y -= .006
     if o.name.startswith('Rotor.'):
         o.data.materials[0] = rotor
-    if o.name.startswith('18in barrel'):
-        o.data.materials[0] = seal
-    if o.name.startswith('Spoke.'):
-        for v in o.data.vertices:
-            if abs(v.co.x) > .09:
-                v.co.x *= 1.025
     if o.name.startswith(('Projector •', 'Grille • rib', 'Side intake • lip')):
         objects.remove(o, do_unlink=True)
 
-# Inset grilles, lid shut lines, valance trim and exposed registration fasteners.
+# Inset grilles and windscreen wipers.
 mesh_wire = materials['Graphite • aero']
 for i in range(-23, 24):
-    line([(i*.016, 2.252, .252), (i*.016, 2.252, .418)], .002, mesh_wire)
+    line([(i*.016, 2.255, .252), (i*.016, 2.255, .418)], .0024, mesh_wire)
 for i in range(-19, 20):
     x = i*.017
     for slope in (-1, 1):
         line([(x-.043*slope, 2.247, .593), (x+.043*slope, 2.247, .7)], .0017, mesh_wire)
 for sign in (-1, 1):
-    for i in range(9):
-        x = sign*(.534+.019*i)
+    for i in range(13):
+        x = sign*(.503+.017*i)
         for slope in (-1, 1):
-            line([(x-.032*slope, 2.235, .269), (x+.032*slope, 2.235, .361)], .002, mesh_wire)
-    line([(sign*.118, -2.263, .462), (sign*.118, -2.265, .462)], .009, alloy)
-    line([(sign*.118, -2.263, .462), (sign*.118, -2.266, .462)], .004)
+            line([(x-.032*slope, 2.235, .25), (x+.032*slope, 2.235, .373)], .002, mesh_wire)
     line([(sign*.56, .796, .949), (sign*.36, .838, .945),
           (sign*.06, .858, .95)], .007)
     line([(sign*.55, .791, .951), (sign*.19, .824, .96),
@@ -146,32 +131,6 @@ glass = materials['Smoked glass']
 glass.diffuse_color = (.055, .105, .17, .42)
 glass.node_tree.nodes.get('Principled BSDF').inputs['Alpha'].default_value = .42
 tire = surface('Sidewalls', 'rubber')
-ink = materials.new('Contour')
-ink.use_backface_culling = True
-ink.diffuse_color = (.002, .005, .019, 1)
-
-
-def contour(o):
-    # Inverted hull. One shared ink draw per attachment after batching.
-    mesh = o.data.copy()
-    bm = bmesh.new()
-    bm.from_mesh(mesh)
-    if o.name.startswith('Greenhouse'):
-        bmesh.ops.delete(bm, geom=[f for f in bm.faces if mesh.materials[f.material_index] == glass],
-                         context='FACES')
-    bm.normal_update()
-    width = .002 if o.name.startswith('Spoke') else .0045
-    for v in bm.verts:
-        v.co += v.normal * width
-    bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
-    bm.to_mesh(mesh)
-    bm.free()
-    mesh.materials.clear()
-    mesh.materials.append(ink)
-    outline = objects.new('Ink', mesh)
-    vehicle.objects.link(outline)
-    outline.parent = o.parent
-    outline.matrix_basis = o.matrix_basis
 
 
 def project(o, material, uv):
@@ -193,12 +152,13 @@ for o in list(vehicle.all_objects):
         continue
     mesh = o.data
     name = o.name
-    if name.startswith(('Body •', 'Greenhouse', 'Tail • bumper', 'Nose • bumper', 'Mirror • housing',
-                        'Wing •', 'Spoke.', 'Rocker shoe', 'Exhaust • tip', 'Pull', 'Plate • surround')):
-        contour(o)
+    if name.startswith(('GT-R brightwork', 'R enamel', 'Skyline script', 'V-spec')):
+        polish(o)
     if name.startswith(('Body •', 'Greenhouse')):
         mesh.shade_smooth()
         mesh.set_sharp_from_angle(angle=radians(28))
+    if name.startswith('Body •'):
+        flank_normals(mesh)
     if name.startswith(('Tail • ruby', 'Tail • light ring', 'Tail • center')):
         outer = abs(o.location.x) > .6
         cx, radius = (310, .10) if outer else (936, .078)
@@ -225,8 +185,9 @@ for parent, parts in groups.items():
     part = bpy.context.object
     part.name = 'Bodywork' if parent == chassis else parent.name + '.Parts'
     bpy.ops.object.material_slot_remove_unused()
+    bake(part.data)
 
 select(list(vehicle.all_objects))
 bpy.ops.export_scene.gltf(filepath=str(root / 'r34.glb'), export_format='GLB',
                           use_selection=True, export_yup=True, export_extras=True,
-                          export_image_format='WEBP', export_image_quality=94)
+                          export_vertex_color='ACTIVE', export_image_format='WEBP', export_image_quality=94)

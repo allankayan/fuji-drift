@@ -1,3 +1,4 @@
+import { channelInset, channelEdge, channelWidth } from './channels.ts'
 import { at, bridges, length, frame, ground, inPaddy, nearby, river, shore, shrine, shrinePoint, width } from './map.ts'
 
 export function field(x: number, z: number) {
@@ -66,23 +67,16 @@ export function forest(plan: Planting) {
   let seed = 34
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const trees: Tree[] = []
-  function add(
-    x: number,
-    z: number,
-    h: number,
-    species: Species,
-    angle = random() * 2 * Math.PI,
-    bankY?: number
-  ) {
-    if (shore(x) - z < 8 || Math.abs(x - river(z)) < width(z) + 7 || inPaddy(x, z) || plan.occupied(x, z))
-      return
+  function add(x: number, z: number, h: number, species: Species, angle = random() * 2 * Math.PI, bankY?: number) {
+    if (shore(x) - z < 8 || Math.abs(x - river(z)) < width(z) + 7 || inPaddy(x, z) || plan.occupied(x, z)) return
     const road = nearby(x, z)
     if (road.d < 9 || (road.d > 14 && field(x, z))) return
     const y = bankY ?? ground(x, z, road)
     // On the downhill side, wide maple crowns can reach back across the road
     // at car height even with the roots well clear of the shoulder.
     if (species === 'maple' && road.d < 7 + 0.75 * h && y + 0.27 * h < road.y + 4) return
-    const detail = road.d < 42 || (Math.abs(x - shrine.x) < 60 && Math.abs(z - shrine.z) < 45) || species === 'cherry'
+    const detail =
+      road.d < 42 || (Math.abs(x - shrine.x) < 60 && Math.abs(z - shrine.z) < 45) || species === 'cherry'
     trees.push({ x, z, y, h, species, angle, detail })
     plan.reserve(x, z, species === 'cherry' ? 8 : Math.max(3, h * 0.15))
   }
@@ -110,9 +104,19 @@ export function forest(plan: Planting) {
   // Keep the gate clear on the descent from the lookout.
   add(...shrinePoint(18, -4), 18, 'cherry')
   for (const [across, downhill] of [
-    [-16, 16], [-19, 9], [-15, 2], [-19, -10], [-12, -16],
-    [-17, -29], [-11, -41], [0, -46], [12, -43], [18, -32],
-    [16, -18], [24, -12], [27, -4]
+    [-16, 16],
+    [-19, 9],
+    [-15, 2],
+    [-19, -10],
+    [-12, -16],
+    [-17, -29],
+    [-11, -41],
+    [0, -46],
+    [12, -43],
+    [18, -32],
+    [16, -18],
+    [24, -12],
+    [27, -4]
   ])
     add(...shrinePoint(across, downhill), 29 + random() * 6, 'cedar')
 
@@ -293,6 +297,43 @@ export function forest(plan: Planting) {
     )
       add(x, z, 7 + random() * 9, 'maple')
   }
+  // Tall trunks on the outside of the switchbacks. Keep the sightline
+  // from the shrine approach to the torii and the lookout itself open.
+  for (let i = 0; i < 2500; i++) {
+    const x = 25 + random() * 400,
+      z = 135 + random() * 360
+    const { d } = nearby(x, z)
+    if (d < 9.5 || d > 65 || !woodland(x, z)) continue
+    if (Math.abs(x - shrine.x) < 38 && Math.abs(z - shrine.z) < 23) continue
+    if (x > 375 && z < 260) continue
+    add(x, z, 32 + random() * 17, 'cedar')
+  }
+  for (const [x, z] of [
+    [189, 218],
+    [202, 211],
+    [157, 211],
+    [171, 166],
+    [154, 168],
+    [133, 181],
+    [445, 765],
+    [479, 746],
+    [505, 772]
+  ])
+    add(x, z, z > 600 ? 18 : 42, z > 600 ? 'maple' : 'cedar')
+  // A spreading maple on the lakeside verge casts a broken shadow
+  // over the approach to Cherry Lane.
+  add(1006, 744, 19, 'maple')
+  // A low band of regrowth below the downhill hairpin opens a window
+  // to Fuji. Keep mature trees at the sides of the cutting.
+  for (const tree of trees) {
+    const dz = tree.z - 230
+    if (dz < 16 || dz > 235 || tree.species === 'cherry') continue
+    const edge = Math.abs(tree.x - 173 - 0.07 * dz) - 0.23 * dz
+    if (edge < 6) {
+      const top = 106 - 0.15 * dz + 0.93 * edge + 3 * Math.sin(tree.x)
+      tree.h = Math.min(tree.h, Math.max(4, top - tree.y))
+    }
+  }
   return trees
 }
 
@@ -312,7 +353,7 @@ export function meadows(plan: Planting, add: (x: number, z: number, kind: Cover,
     const r = random()
     const kind = r < 0.54 ? 'grass' : r < (shade ? 0.84 : 0.63) ? 'leaves' : 'sedge'
     add(x, z, kind, lush * (kind === 'grass' ? 0.5 : 0.64))
-    if (patch < 0.06 || random() > 0.31) return
+    if (patch < -0.02 || random() > 0.43) return
     const drift = Math.sin(0.14 * x + 0.23 * z) + 0.46 * Math.sin(0.53 * x - 0.29 * z)
     const bloom =
       drift < -0.78
@@ -340,7 +381,9 @@ export function meadows(plan: Planting, add: (x: number, z: number, kind: Cover,
         if (d > 12 && (nearby(x, z).d < 11 || (d > 15 && field(x, z) === 0xffc526))) continue
         if (Math.hypot((x - 936) * 0.55, z - 128) < 33 || Math.hypot(x - 463, z - 149) < 25) continue
         if (d < 7.12) {
-          add(x, z, 'grass', 0.27 + random() * 0.24)
+          const size = 0.15 + random() * 0.31
+          if (d < channelEdge + channelWidth + .18 && channelInset(s, side)) continue
+          add(x, z, 'grass', size)
         } else scatter(x, z, row === 1 ? 0.89 : row < 5 ? 1.13 : 1.53)
       }
     }

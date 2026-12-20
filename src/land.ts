@@ -1,8 +1,12 @@
+import { riverBar, riverStairs, riverWakes, wakeBounds, waterStones } from './riverbar.ts'
+import { terrainDetail } from './terrain-detail.ts'
 import * as T from 'three'
-import { clouds, panorama, terrain, masonry } from './materials.ts'
+import { bed as ripples, clouds, kohan, panorama, terrain, riverTerrain, masonry } from './materials.ts'
 import { Grid, Props, color, pick, random } from './geometry.ts'
-import { paddies, ground, nearby, piers, river, shopEdge, shore, smooth, water, width } from './map.ts'
+import { bridges, frame, paddies, ground, nearby, piers, river, shopEdge, shore, smooth, water, width } from './map.ts'
+import { canopyShade, castShade, shadeGLSL } from './light.ts'
 import { landStep } from './grass.ts'
+import { netRacks } from './gardens.ts'
 import { field, woodland } from './planting.ts'
 
 function landShade(x: number, z: number, h: number, d: number) {
@@ -15,6 +19,8 @@ function landShade(x: number, z: number, h: number, d: number) {
     const bed = Math.sin(x * 0.074 + z * 0.02) * Math.cos(z * 0.085 - x * 0.016)
     if (Math.abs(bed) > 0.18) return color(bed < 0 ? 0x809d35 : 0x598839, noise * (1 + 0.35 * row))
   }
+  // Replace the turf worn away beneath the hanging nets with shingle.
+  if (coast < 23 && netRacks.some(([u,v]) => Math.hypot(x-u,z-v)<4.2)) return color(0xb9ae9b,noise)
   if (coast < 9 + 3 * Math.sin(x * 0.11) || bank < 6) return color(0xcebfa0, noise)
   if (bank < 16 && z < 650) return color(0x888d79, noise)
   if (
@@ -24,15 +30,17 @@ function landShade(x: number, z: number, h: number, d: number) {
   )
     return color(0xc5ac78, noise)
   if (d < 6.35) return color(0xbaaa73, noise)
-  if (d < 10) return color(0x60892d, noise)
+  if (d < 10) return color(0x84934a, noise)
+  // Break up the upper field margins with an uncultivated hedgerow.
+  if (x > 984 && x < 1098 && z > 361 && z < 493) return color(0x779344, noise)
   const crop = field(x, z)
   if (crop && d > 14 && bank > 32) {
     const row = Math.sin((x + 0.35 * z + 13 * Math.sin(0.024 * z)) * 0.89)
     // Let green undergrowth show between the stems at driving distance.
-    const base = crop === 0xffc526 && d < 36 ? 0x739733 : crop
+    const base = crop === 0xffc526 && d < 36 ? 0x739733 : crop === 0x68b79c ? 0x719150 : crop
     return color(base, 0.91 + 0.29 * row + random() * 0.08)
   }
-  return color(woodland(x, z) ? 0x639439 : 0x96bf40, noise * (0.87 + 0.13 * Math.cos(x * 0.02 + h * 0.12)))
+  return color(woodland(x, z) ? 0x6a873f : 0x9ba84c, noise * (0.87 + 0.13 * Math.cos(x * 0.02 + h * 0.12)))
 }
 
 export function landscape(scene: T.Scene, props: Props) {
@@ -40,20 +48,23 @@ export function landscape(scene: T.Scene, props: Props) {
   for (let i = -1; i <= 6; i++)
     for (let j = -1; j < 4; j++) {
       const grid = new Grid(97)
+      const lowerRiver = i===2 && j>=2
       for (let b = 0; b <= 96; b++)
         for (let a = 0; a <= 96; a++) {
           const x = i * 240 + a * landStep,
             z = j * 240 + b * landStep
-          const road = nearby(x, z),
-            y = ground(x, z, road)
+          const road = nearby(x, z)
+          const base = ground(x,z,road)
+          const y = lowerRiver ? riverBar(x,z,base) : base
           const shade = landShade(x, z, y, road.d)
           const path = shopEdge(x, z)
           if (path < 2) shade.lerp(color(0xb9a17c), (1 - smooth(path, -1, 2)) * 0.94)
           const clearance = Math.min(road.d - 6.55, shore(x) - z - 2, Math.abs(x - river(z)) - width(z) - 1, path)
           props.cover.terrain.set(x, z, y, shade, clearance)
-          grid.add(x, y, z, shade)
+          if (lowerRiver) grid.add(x,y,z,shade,Math.abs(x-river(z))-width(z),y-water(z))
+          else grid.add(x, y, z, shade)
         }
-      grid.mesh(scene, terrain)
+      terrainDetail(grid.mesh(scene, lowerRiver ? riverTerrain : terrain), grid.columns)
     }
   // Carry the foothills beyond the detailed tiles when the map is tilted.
   const skirt = new Grid(193)
@@ -74,15 +85,15 @@ export function landscape(scene: T.Scene, props: Props) {
       const x = -900 + i * 10 + Math.sign(i - 165) * Math.max(0, Math.abs(i - 165) - 140) ** 2 * 5,
         z = 730 + j * 5 + j * j * 0.45,
         depth = z - shore(x)
-      const shallow = color(0x72e7d2).lerp(color(0x13baca), smooth(depth, 0, 45))
-      lake.add(x, 0, z, shallow.lerp(color(0x117abe), smooth(depth, 18, 151)))
+      const shallow = color(0x688d85).lerp(color(0x366778), smooth(depth, 0, 45))
+      lake.add(x, 0, z, shallow.lerp(color(0x1e4265), smooth(depth, 18, 151)))
     }
   const stream = new Grid(9)
   for (let z = -240; z <= 946; z += 2)
     for (let j = -4; j <= 4; j++) {
       const x = river(z) + (j * (width(z) + 1)) / 4
-      const tint = color(Math.abs(j) > 2 ? 0x77e0d1 : 0x31aaba, 0.85 + random() * 0.3)
-      stream.add(x, water(z) + 0.04, z, tint.lerp(color(0x72e7d2), smooth(z, 917, 945)))
+      const tint = color(Math.abs(j) > 2 ? 0x4d8177 : 0x275659, 0.85 + random() * 0.3)
+      stream.add(x, water(z) + 0.04, z, tint.lerp(color(0x688d85), smooth(z, 917, 945)), width(z) - Math.abs(x-river(z)), x-river(z))
     }
   // The main shadow camera doesn't reach the landings from the road.
   // Keep the hulls and decking grounded even in the distant chase views.
@@ -91,26 +102,43 @@ export function landscape(scene: T.Scene, props: Props) {
     new T.Vector4(x + 4, end + 2, 6.5, 2),
     ...boats.map(boat => new T.Vector4(boat.x, boat.z, 1.65, 4.7))
   ])
+  const bridge = frame(bridges[1].s)
+  const wakes=riverWakes()
   const waterMat = new T.ShaderMaterial({
     uniforms: {
-      time: { value: 0 }, skyMap: { value: panorama }, clouds: { value: clouds },
-      contacts: { value: contacts }
+      time: { value: 0 },
+      skyMap: { value: panorama },
+      clouds: { value: clouds },
+      contacts: { value: contacts },
+      canopyShade: { value: canopyShade },
+      current: { value: ripples },
+      riverbed: { value: kohan },
+      wakes: { value: wakes.texture },
+      wakeBounds: { value: new T.Vector3(...wakeBounds) },
+      bridge: { value: new T.Vector4(bridge.p.x, bridge.p.z, bridge.right.x, bridge.right.z) }
     },
     vertexColors: true,
     side: T.DoubleSide,
     vertexShader: `
       varying vec3 pos, tint;
+      varying float depth, across;
       void main(){
-        tint=color; pos=position;
+        tint=color; pos=position; depth=uv.x; across=uv.y;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,
     fragmentShader: `
       ${skyShader}
+      ${shadeGLSL}
       uniform float time;
+      uniform sampler2D current,riverbed,wakes;
+      uniform vec3 wakeBounds;
+      uniform vec4 bridge;
+      varying float depth, across;
       uniform vec4 contacts[${contacts.length}];
       varying vec3 pos,tint;
       void main(){
         vec2 p=pos.xz;
+        p += vec2(.23,.18)*sin(p.yx*2.6+sin(p*.84)+time*.8);
         float a=sin(p.x*1.72+p.y*5.2+time*2.1+sin(p.x*3.1));
         float b=cos(p.y*8.6-time*2.5+cos(p.x*.87+p.y*1.4));
         float footprint = length(fwidth(p));
@@ -118,16 +146,16 @@ export function landscape(scene: T.Scene, props: Props) {
         float sparkle=smoothstep(1.9,2.,a+b)*detail;
         vec3 ray = normalize(pos-cameraPosition);
         vec3 reflected = vec3(ray.x, -ray.y, ray.z);
-        reflected.y += .027*(a+b);
+        reflected.y += .064*(a+b)*mix(.175,1.,detail);
         reflected.x += .011*a;
         float lake = pos.y == 0.0 ? 1.0 : step(990.,p.x)*step(1.,pos.y);
-        float glint = pow(max(0.,dot(ray.xz,normalize(vec2(.26,1.)))),40.);
+        float glint = pow(max(0.,dot(ray.xz,normalize(vec2(.53,1.)))),24.);
         float far = smoothstep(90.,570.,distance(cameraPosition,pos)) * (1.-smoothstep(200.,1200.,cameraPosition.y));
         float waves=sin(p.y*1.8+sin(p.x*.35+p.y*.34+time)*2.-time);
-        vec3 blue = mix(tint,skyColor(reflected)*vec3(.44,.77,.94),lake*(.15+.36*far));
+        vec3 blue = mix(tint,skyColor(reflected)*vec3(.67,.78,.87),mix(.15,.43+.28*far,lake));
         float broad = sin(p.y*.38+sin(p.x*.095-time)+time*1.35) + cos(p.x*.27+p.y*.63+time);
-        float glitter = sparkle * (.38+glint*2.) * (1.-.97*far)
-                      + smoothstep(1.92,2.,broad)*(.1+glint*.85)*(1.-smoothstep(3.,7.,footprint));
+        float glitter = sparkle * (.46+glint*2.) * (1.-.97*far)
+                      + smoothstep(1.92,2.,broad)*(.09+glint*.65)*(1.-smoothstep(.55,2.4,footprint));
         float chop = sin(p.y*.54+sin(p.x*.44+p.y*.23-time))*cos(p.x*.17+p.y*.45+time);
         chop = mix(chop,sin(p.y*.08+time)*cos(p.x*.04+p.y*.13+time),far);
         float shade = 0.;
@@ -140,6 +168,44 @@ export function landscape(scene: T.Scene, props: Props) {
           }
         }
         vec3 surface = blue*(1.+.065*chop+(.085*waves+.045*a)*detail)+glitter;
+        // Fine capillary ripples break up the reflection beyond the docks.
+        vec3 seed = fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
+        seed += dot(seed,seed.yzx+33.33);
+        float grain = fract((seed.x+seed.y)*seed.z);
+        float flash = smoothstep(.83,1.,grain+.09*chop+.06*waves);
+        surface += .029*(grain-.5) + (.078+.65*flash)*far*glint;
+        // The lower river is shallow enough to see through. Advect the
+        // small waves downstream. Refraction bends the submerged gravel,
+        // but the stones themselves stay fixed in world coordinates.
+        if (pos.y>0. && pos.z>630. && pos.z<906. && pos.x<785.) {
+          vec2 src = vec2(across, pos.z - 1.41*time);
+          vec2 flow = vec2(texture2D(current,src*.083).r,
+                           texture2D(current,src.yx*.187-vec2(time*.037,0.)).r)-.5;
+          float turbulence = .72*flow.x + .39*flow.y;
+          float shore = 1.-smoothstep(.15,8.2,depth+flow.x*2.);
+          float low = smoothstep(630.,667.,pos.z)*(1.-smoothstep(854.,906.,pos.z));
+          vec2 uv = abs(fract((pos.xz+.27*flow)*.235)*2.-1.);
+          vec3 stones = texture2D(riverbed, vec2(.509,.009)+.482*uv).rgb;
+          float contact = shelter(pos.xz+.37*flow);
+          float parapet = dot(pos.xz-bridge.xy, bridge.zw);
+          float overhang = 1.-smoothstep(4.8,8.3,abs(parapet-4.1+turbulence));
+          float edge = 1.-smoothstep(.09,.47,abs(contact-.42));
+          float wake = texture2D(wakes,(pos.xz+1.27*flow-wakeBounds.xy)/wakeBounds.z).r;
+          float crest = texture2D(current,(src+.74*flow)*vec2(.51,.68)).r;
+          float froth = smoothstep(.59,1.18,wake*.45+crest*.88+.87*turbulence+.39*grain-.22);
+          froth *= (wake+.19*edge)*(.26+.98*crest);
+          float fresnel = .126+.312*pow(1.-clamp(-ray.y,0.,1.),4.);
+          vec3 sky = vec3(.38,.575,.79)*(.69+.64*turbulence+.124*a+.07*b);
+          sky *= 1.-.39*shore;
+          vec3 channel = mix(vec3(.009,.051,.056),stones*vec3(.64,.89,.86),.098+.77*shore+.121*wake);
+          channel *= 1.+.43*turbulence+.069*waves+.036*a;
+          vec3 stream = mix(channel,sky,fresnel);
+          stream += detail*(.043*flash+.136*sparkle);
+          stream *= 1.-.613*contact;
+          stream += (.23+.59*detail)*froth*vec3(.77,.85,.82);
+          stream *= 1.-.61*overhang;
+          surface = mix(surface,stream,low);
+        }
         gl_FragColor=vec4(surface*(1.-.78*shade),1.);
         #include <colorspace_fragment>
       }`
@@ -147,7 +213,7 @@ export function landscape(scene: T.Scene, props: Props) {
   for (const [cx, cz, y, w, d] of paddies) {
     props.cover.terrain.clear(cx, cz, w, d)
     const bed = new Grid(2)
-    for (const z of [-d, d]) for (const x of [-w, w]) bed.add(cx + x, y, cz + z, color(0x4ea2a4))
+    for (const z of [-d, d]) for (const x of [-w, w]) bed.add(cx + x, y, cz + z, color(0x586752))
     const rim = new Grid(3)
     for (const [x, z] of [
       [-w, -d],
@@ -185,6 +251,19 @@ export function landscape(scene: T.Scene, props: Props) {
       }
     bed.mesh(scene, waterMat, false)
   }
+  // Strewn stones and uncut sedges on the bank beside each jetty.
+  for (const { x } of piers)
+    for (const side of [-1, 1])
+      for (let i = 0; i < 120; i++) {
+        const a = i * 2.4
+        const u = x + side * (3.25 + 0.089 * i + 0.83 * Math.sin(a))
+        const v = shore(u) - 4.5 + 6.8 * Math.sin(i * 1.52)
+        const y = ground(u, v)
+        const r = 0.22 + 1.15 * Math.sin(a * 1.27) ** 6
+        if (v > shore(u) - 3 || i % 6 === 0)
+          props.place('boulder', u, y - 0.08, v, r * 1.6, r, r * 1.25, 0xaaa799, a)
+        else props.cover.add(u, v, i % 2 ? 'plume' : 'sedge', 0.6 + 0.62 * r)
+      }
   lake.mesh(scene, waterMat, false)
   stream.mesh(scene, waterMat, false)
   for (let i = 0; i < 3300; i++) {
@@ -195,17 +274,86 @@ export function landscape(scene: T.Scene, props: Props) {
     const x = lakeSide ? x0 : river(z) + pick([-1, 1]) * width(z) * (0.52 + random() * 0.91)
     if (lakeSide && piers.some(pier => Math.abs(pier.x - x) < 13)) continue
     const r = 0.5 + random() ** 3 * (lakeSide ? 3 : 6)
+    const tint = pick([0xeee6cc, 0xfffdec, 0xc6d4cd, 0xffffff])
+    const yaw = random() * 6
+    // Keep the working beach clear of boulders. Draw the same random
+    // numbers here so stones elsewhere on the shore stay in place.
+    if (lakeSide && x > 450 && x < 472 && z < 918) continue
+    // Beyond the river mesh, stones must sit on the sloping bank. Using
+    // water height there leaves them suspended beside the village bridge.
+    const village = x > 140 && x < 685 && z > 621 && z < 951
+    const terrainY = village ? props.cover.terrain.elevation(x, z) : ground(x, z)
+    const lowerRiver = village && !lakeSide && z<875
+    if (lowerRiver && riverStairs.occupied(x,z,.94*r)) continue
+    const inStream = !lakeSide && Math.abs(x - river(z)) < width(z) + 1
+    const y = inStream ? Math.max(water(z) - 0.4, terrainY) : terrainY
+    // Bed the river stones into the bank. Stamp the contact into the
+    // skylight field too, beyond the range of the cached sun shadow.
+    if (village) {
+      castShade(x, z, 1.65 * r, .96)
+      castShade(x - .29 * r, z - .33 * r, 1.14 * r, .9)
+    }
+    if (lowerRiver && inStream && Math.abs(y-water(z))<.32*r) wakes.add(x,z,Math.min(3.2,r*.81))
     props.place(
-      'boulder',
+      lowerRiver?'riverStone':'boulder',
       x,
-      lakeSide ? ground(x, z) : Math.max(water(z) - 0.4, ground(x, z)),
+      lowerRiver ? y - r*(terrainY>water(z)+1.2?.41:terrainY>water(z)?.269:.073) : village ? y - .18 * r : y,
       z,
       r * 1.6,
       r,
       r * 1.2,
-      pick([0xeee6cc, 0xfffdec, 0xc6d4cd, 0xffffff]),
-      random() * 6
+      lowerRiver ? color(tint,.74+.25*Math.sin(yaw*18)) : tint,
+      yaw
     )
+  }
+  for(const {x,z,r,yaw,height,shade} of waterStones()) {
+    const surface=water(z)+.04
+    const bottom=props.cover.terrain.elevation(x,z)
+    if (bottom>surface) continue
+    const y = surface-.14*r
+    props.place(r<.8?'pebble':'riverStone',x,y,z,1.61*r,height*r,1.27*r,
+      color(r<.73?0xc1b499:0xbdbab2,shade),yaw)
+    wakes.add(x,z,r)
+    castShade(x,z,r*1.48,.93)
+  }
+  // Alternate shingle bars with clumps of sedge. The feet of the
+  // plants use the actual terrain triangles including the new gravel.
+  for(let i=0;i<2200;i++){
+    const z=667+i*.084
+    const side=i%2?1:-1
+    const patch=Math.sin(z*.29+side)+.62*Math.cos(z*.87)
+    const offset=2.27+patch+7.13*Math.sin(i*2.174)**3
+    const x=river(z)+side*(width(z)+offset)
+    const road=nearby(x,z)
+    if((road.d<8.4&&x<603)||(side<0&&x<567)||riverStairs.occupied(x,z,.65))continue
+    const y=props.cover.terrain.elevation(x,z)
+    const dry=y-water(z)
+    if(dry<-.47)continue
+    const r=.186+.197*Math.sin(i*1.472)**2+.84*Math.cos(i*.31434)**10
+    if(offset<1.6 || (i%4===0&&patch<.46)){
+      props.place('pebble',x,y-r*.155,z,r*1.61,r,r*1.17,
+        color(i%3?0xadaba3:0x9e8d75,.66+.54*Math.sin(i*1.79)**2),i*.647)
+      if(r>.49)castShade(x,z,r*1.47,.81)
+      continue
+    }
+    const size=.97+.36*patch+.46*Math.sin(i*7.3)
+    const h=road.d<9?size*.54:size
+    if(i%8===0&&patch>-.26&&offset>3.1&&road.d>10){
+      props.place('branch', x,y+.73*h,z,3.54*h,2.4*h,3.25*h,0xacc17e,i)
+      castShade(x,z,2.67*h,.68)
+    }
+    else if(i%7===0&&patch>-.52) props.place('fern',x,y+.38*h,z,h*1.57,h*1.28,h*1.46,0x9eba6d,i)
+    else props.cover.add(x,z,i%3?'plume':'sedge',h*1.377)
+  }
+  // Reeds collect against the outcrops on the steep opposite bank.
+  for(let i=0;i<620;i++) {
+    const z=706+i*.1017
+    const x=river(z)+width(z)+3.42+3.13*Math.sin(i*2.35)
+    if(nearby(x,z).d<9.5) continue
+    const y=props.cover.terrain.elevation(x,z)
+    const size=.87+.63*Math.cos(z*.32)**2+.29*Math.sin(i*1.7)
+    if(i%5===0) props.place(i%15?'fern':'boxwood',x,y+.41*size,z,size*1.75,size*1.14,size*1.26,0xa3b887,i)
+    else props.cover.add(x,z,i%4?'plume':'sedge',size*1.41)
   }
   return waterMat.uniforms.time
 }
@@ -220,15 +368,16 @@ const skyShader = `
     float a = atan(-d.x,d.z) - bearing;
     a = atan(sin(a),cos(a));
 
-    float u = .5 + a / 1.48;
+    float u = .5 + a / 1.17;
 
     float elevation = asin(clamp(d.y,-1.,1.));
-    float v = .064 + (elevation + cameraPosition.y / 3900.) * 2.26;
+    float v = .04 + (elevation + cameraPosition.y / 3900.) * 2.94;
+    v -= .29*max(0.,v-.76);
     vec3 sky = texture2D(skyMap,vec2(u,clamp(v,.005,.998))).rgb;
     float sweep = (a < 0. ? a+6.283185 : a) - .63;
     vec3 hills = texture2D(clouds,vec2(sweep*.598,clamp(v,.005,.998))).rgb;
-    sky = mix(sky,hills,smoothstep(.57,.74,abs(a)));
-    return mix(sky, vec3(.005,.145,.69),smoothstep(.88,1.28,v));
+    sky = mix(sky,hills,smoothstep(.44,.585,abs(a)));
+    return mix(sky, mix(vec3(.115,.315,.68),vec3(.035,.145,.42),smoothstep(.98,2.1,v)),smoothstep(.9,1.08,v));
   }
 `
 
@@ -239,8 +388,13 @@ export function horizon(scene: T.Scene) {
       uniforms: { skyMap: { value: panorama }, clouds: { value: clouds } },
       side: T.BackSide,
       depthWrite: false,
+      // Pin the panorama to the far plane even for short-range mirrors.
       vertexShader: `varying vec3 dir;
-        void main(){dir=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+        void main(){
+          dir=position;
+          vec4 clip=projectionMatrix*vec4(mat3(viewMatrix)*dir,1.);
+          gl_Position=clip.xyww;
+        }`,
       fragmentShader: `
         ${skyShader}
         varying vec3 dir;
@@ -250,7 +404,8 @@ export function horizon(scene: T.Scene) {
         }`
     })
   )
-  sky.renderOrder = -5
+  // Depth-test the distant panorama after opaque surfaces and before glass.
+  sky.renderOrder = 5
   scene.add(sky)
   return sky
 }

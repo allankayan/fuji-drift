@@ -52,6 +52,8 @@ export function renderCar(previous: Car, current: Car, alpha: number) {
     'heave',
     'frontSpin',
     'rearSpin',
+    'mudLeft',
+    'mudRight',
     'cameraYaw',
     'cameraSpeed',
     'cameraLean',
@@ -128,7 +130,7 @@ export function chaseCamera(
   baseFov?: number
 ) {
   // At 76° horizontal FOV the blockout fills ~21% of a 16:9 frame.
-  const behind = pose.rig?.behind ?? 7.15
+  const behind = pose.rig?.behind ?? 6.95
   const height = pose.rig?.height ?? 1.72
   const fov = baseFov === undefined ? camera.fov : baseFov + (pose.rig?.fovBoost ?? 0)
   if (camera.fov !== fov) {
@@ -159,7 +161,7 @@ export function chaseCamera(
   if (pose.rig) camera.rotateZ(pose.rig.bank)
 }
 
-export async function loadCar(clouds: T.Texture) {
+export async function loadCar(reflection: T.Texture) {
   const url = new URL('../assets/r34/r34.glb', import.meta.url)
   const mask = new URL('../assets/r34/spray.webp', import.meta.url)
   const [{ scene: car }, spray] = await Promise.all([
@@ -169,7 +171,7 @@ export async function loadCar(clouds: T.Texture) {
   spray.wrapS = T.RepeatWrapping
   spray.anisotropy = 4
   car.scale.setScalar(1 / meters)
-  const brakeLights = finishCar(car, clouds, spray)
+  const updateFinish = finishCar(car, reflection, spray)
   const wheels = ['FL', 'FR', 'RL', 'RR'].map((id) => car.getObjectByName('Wheel' + id)!)
   const uprights = ['FL', 'FR'].map((id) => car.getObjectByName('Upright' + id)!)
   const chassis = car.getObjectByName('Chassis')!
@@ -186,7 +188,7 @@ export async function loadCar(clouds: T.Texture) {
       })
       chassis.position.y = driving?.heave ?? 0
       chassis.rotation.set(driving?.pitch ?? 0, 0, driving?.roll ?? 0)
-      brakeLights(!!driving?.braking)
+      updateFinish(!!driving?.braking, driving?.mudLeft, driving?.mudRight)
       for (const upright of uprights) upright.rotation.y = steer
     }
   }

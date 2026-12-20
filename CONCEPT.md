@@ -16,7 +16,7 @@ Use a [chase camera](references/viewport.jpg) with the car low in the frame and 
 
 ## Counterclockwise lap
 
-The [chase gallery](concept/north-shore-spots.html#lap) pairs the current build with three photorealistic studies. The key to each shot is what the player can see before turning in.
+The [chase gallery](concept/north-shore-spots.html#lap) pairs the current build with three photorealistic studies. The [additional route studies](concept/north-shore-spots.html#studies) cover the village, farms, pier and forest. The key to each shot is what the player can see before turning in.
 
 - **0.50 km · [Eastern piers](concept/photoreal/04-eastern-piers.png)**. As Cherry Lane drops away, two cream canopies catch the morning sun to the right of the racing line. The gravel sweeps left past the utility poles.
 - **2.28 km · [Upper shrine](concept/photoreal/05-upper-shrine.png)**. The gate faces the car on the descent from the lookout. White paper streamers stand out against the dark hall. Keep the mirror and the line around the left hairpin clear.

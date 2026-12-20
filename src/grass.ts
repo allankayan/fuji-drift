@@ -120,6 +120,15 @@ export const grassVertex = `
   vec2 id = floor(cameraPosition.xz/spacing) + vec2(gl_InstanceID%count,gl_InstanceID/count) - ring.y*.5;
   vec3 seed = hashCell(id);
   vec2 xz = (id + .07 + .86*seed.xy)*spacing;
+  // Most ring roots are out of frame. Reject them before fetching
+  // elevation or doing the more expensive wind and skylight work.
+  vec2 relative = xz-cameraPosition.xz;
+  float front = dot(relative,-vec2(viewMatrix[0].z,viewMatrix[2].z));
+  float side = abs(dot(relative,vec2(viewMatrix[0].x,viewMatrix[2].x)));
+  float margin = 4.+spacing*2.+abs(viewMatrix[1].z)*reach;
+  if (front+margin < side*projectionMatrix[0].x || dot(relative,relative)>reach*reach) {
+    gl_Position=vec4(2.,2.,2.,1.); return;
+  }
   vec2 grid = (xz-gridOrigin.xy)/gridOrigin.z;
   ivec2 cellId = ivec2(floor(grid));
   if(any(lessThan(grid,vec2(0.))) || any(greaterThanEqual(cellId,textureSize(groundGrid,0)-1))) {
@@ -143,11 +152,20 @@ export const grassVertex = `
   // Follow the contour on steep slopes so wide tufts never hang in the air.
   if(dot(slope,slope)>.32) axis = normalize(vec2(-slope.y,slope.x)+axis*.47);
   float inset = smoothstep(.08,.52,surface.z)*smoothstep(.0,.06,surface.y);
-  float growth = .89+.17*sin(xz.x*.58+xz.y*.21)+.13*sin(xz.y*.87-xz.x*.16);
+  float growth = .83+.32*sin(xz.x*.58+xz.y*.21)+.21*sin(xz.y*.87-xz.x*.16)+.28*seed.x;
   float rise = ring.z>0. ? smoothstep(ring.z*.46,ring.z*.85,dist) : 1.;
-  root.w = (.37+.34*min(spacing,2.4))*(.76+.5*seed.y)*growth*inset*rise;
+  // The viewing angle is relative to the local slope. At a grazing
+  // angle the tufts merge into a continuous verge. Looking down, keep
+  // the clumps small and round so the grass never draws dark stripes.
+  float grazing = (cameraPosition.y-root.y+dot(slope,relative))/max(dist,1.);
+  float topView = smoothstep(.07,.46,grazing);
+  float exposed = topView*smoothstep(8.,42.,dist);
+  root.w = (1.-.59*exposed)*(.36+.38*min(spacing,2.4))*(.76+.5*seed.y)*growth*inset*rise;
   float patchWidth = min(2.5*spacing,mix(6.,1.7,smoothstep(.35,1.,length(slope))));
-  vec2 width = axis*min(patchWidth,surface.z*1.65)*(.76+.4*seed.x);
-  float variety = seed.x>.74 ? 1. : 0.;
+  // Match width to height through the cross-fade between rings as well.
+  float diameter = min(patchWidth, max(.01,root.w*mix(3.4,1.36,topView)));
+  vec2 width = axis*min(diameter,surface.z*1.65)*(.76+.4*seed.x);
+  float drift = .24*sin(.41*xz.x+.26*xz.y)+.21*cos(.39*xz.y-.18*xz.x);
+  float variety = step(.58,seed.x+drift);
   vec4 span = vec4(width.x,dot(slope,width),width.y,variety);
 `

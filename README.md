@@ -1,6 +1,6 @@
 # Fuji Dirt Rally — North Shore
 
-Drive the [Skyline GT-R](assets/r34/README.md) around a 3.56 km Three.js circuit in the foothills of Mount Fuji. The [photorealistic concept gallery](concept/north-shore-spots.html) shows the new [art direction](CONCEPT.md). The playable build still uses the original illustrated assets.
+Drive the [Skyline GT-R](assets/r34/README.md) around a 3.56 km Three.js circuit in the foothills of Mount Fuji. Explore the [camera gallery](concept/north-shore-spots.html) or [compare the concepts and live game captures](concept/gameplay/comparison.jpg).
 
 Use Node 22.18+ and run `npm ci`, then `npm run dev`. Run `npm test` for the route, camera, driving and full-lap tests. Run `npm run build` to type-check and create the static site in `dist/`.
 
@@ -27,6 +27,8 @@ On a standard gamepad, use the left stick for steering, the right trigger for th
 For a first lap, ease off the throttle before a bend and use short steering taps. Release the key as the car points toward the exit. For tight hairpins, brake on approach and get back on the throttle as you unwind the steering. Holding full lock scrubs speed, so a smooth line pays off.
 
 ### Drifting
+
+The R34 starts clean. The [surface gallery](concept/gameplay/surfaces.jpg) shows how the road changes from firm lakeside gravel to damp clay under the cedars. Wheel spray builds up on the arches, sills, wheels and rear bumper as you cover dirt. Mud collects fastest in the shaded switchbacks and near the stream, especially during slides. **R** keeps the accumulated mud when recovering the car. **Shift + R** starts a clean run. Replay seeks restore the deposits at the selected time. These surface effects leave the handling model unchanged.
 
 Steady throttle keeps the rear planted through most gravel turns. To make the rear step out in a fast bend, turn in first, then lift sharply for a moment. Feed the throttle back in as the car rotates. Steer against the slide to catch it and unwind as the tires regain grip. In tighter turns, use a short handbrake tap.
 
@@ -60,7 +62,8 @@ Press **L** for the experienced driver, or use **Views → Watch a lap** to choo
 - Press **C** from the map or open `#chase` for the downhill switchback just after the shrine.
 - In chase view, drag to orbit the car and press **C** or double-click to recenter.
 - Use Space to play or pause, the slider to seek, or the arrow keys to step along the road. Hold Shift for larger steps.
-- Choose **Views** for all thirteen camera positions. **1–9** and **0** jump to the first ten. Drag to look around.
+- Choose **Views** for all 22 camera positions. **1–9** and **0** jump to the first ten. Drag to look around.
+- Open **Views → Village** for [nine village views](assets/world/orchard-lane.md). Direct links include `#farm-stand`, `#orchard-lane`, `#orchard`, `#lake-lane`, `#landing`, `#river-steps`, `#inn-path`, `#rooftops` and `#village-overlook`. Starting a drive returns you to the corresponding entrance on the circuit.
 - Choose **R34 · Chase views → Village approach** or open `#shop` for the [shop at 3.30 km](concept/gameplay/01-village-shop.jpg). Press **1** to see the storefront and the path down to the western pier from the road.
 - For the [counterclockwise location studies](concept/north-shore-spots.html#counterclockwise), choose **11 · Lower bridge eastbound**, **12 · Sunflower climb** or **13 · Cedar descent**. Compare them with views **9**, **7** and **3** from the other side.
 - Choose **2 · Shrine approach** to look up the steps from the upper cedar hairpin. In the chase preview the torii comes into view around 2.26 km, then passes on the right as the road turns left.
@@ -71,7 +74,7 @@ Press **L** for the experienced driver, or use **Views → Watch a lap** to choo
 
 A damped chase camera follows the direction of travel through drifts, with a small amount of body rotation. It lowers and widens its view at speed, pulls back under acceleration and closes up on the brakes. The car and camera interpolate between the same physics ticks so that uneven render timing doesn't put them out of step.
 
-During automatic playback the [camera rig](src/chase.ts) follows the direction of a longer stretch of road than the wheelbase so the rear quarter comes into view on bends. The eye is 7.15 m behind the axle midpoint and about 1.72 m above the road. At 16:9 the horizontal field of view is 76°. The rear bumper sits near 84% of the image height with the controls hidden. The downhill preset uses the first western switchback around 2.34 km, facing the lake and Fuji.
+During automatic playback the [camera rig](src/chase.ts) follows the direction of a longer stretch of road than the wheelbase so the rear quarter comes into view on bends. The eye is 6.95 m behind the axle midpoint and about 1.72 m above the road. At 16:9 the horizontal field of view is 76°. The rear bumper sits near 84% of the image height with the controls hidden. The downhill preset uses the first western switchback around 2.34 km, facing the lake and Fuji.
 
 ## Editing the layout
 
@@ -81,6 +84,10 @@ In [src/map.ts](src/map.ts), the road knots are `[x, z, height]` in the 1448 × 
 
 ## Environment artwork
 
-The [world texture directory](assets/world/README.md) contains the WebP files and generation prompts. The game loads these locally. The two panoramas share a horizon with the lake shader. The bearing of Fuji changes with the camera position. The roadside mirrors share one small render target, updated for a nearby bend.
+The [environment library](assets/world/photoreal.md) includes the new route studies, local WebP textures, surface normals and prompts. The lake and sky share the same panoramas. Fuji’s bearing changes with camera position. Shade from trees and buildings is baked into a field at startup. The road and car reflect the surrounding scene through a 256-pixel-per-face cube map. The overhead view follows the trees reflected in the rear glass as the car moves. The other five views take turns updating. The car casts a separate moving shadow so the larger landscape shadow map can stay cached between bends.
+
+[Compare the village before and after the remodel](concept/gameplay/current/village-comparison.jpg) or [match the eight house types to their concepts](assets/world/village.md). The village includes timber workshops with attached bays, plaster storehouses, inns with balconies, and farmhouses with shaded verandas. The windows share the reflection probe with the car and road. The signs use Japanese system fonts. See also the [bridges, shrine, timber yard and pier](concept/gameplay/infrastructure.jpg).
+
+The renderer caps the drawing buffer at 2.304 million pixels and device pixel ratio at 1.65. When the moving average falls below 56 fps the game steps down to 85% or 70% of full render resolution, with a floor of 900,000 pixels on large displays. If the game stays below 46 fps at 70% for two seconds it can drop to 60% with a 640,000-pixel floor. Reduced resolutions use edge smoothing in the camera pass in place of multisampling. It tries a higher resolution after six smooth seconds and waits longer between attempts if the frame rate drops again. Stationary views return to full resolution. The renderer keeps tree trunks in view and gradually replaces individual 3D sunflowers with distant silhouettes. It fades smaller plants and branches before culling a group. Sun shadows fade within the area shared by consecutive shadow maps. The renderer shares a quarter-resolution pass between light shafts and lens diffusion. The [camera pass](src/lens.ts) adds contact shading, colour grading and motion blur using the scene depth.
 
 The [route diagram](concept/north-shore-layout.png) traces the playable centerline and surface changes in the [original coordinate system](concept/original/north-shore-aerial.png). The [revised aerial concept](concept/north-shore-aerial.png) shows the shrine on the upper western hairpin and the piers on either side of the village. Landmark positions in the artwork are approximate. The in-game cameras use [views](src/map.ts). The rice terraces and guardrail offsets in the same file drive both the rendered geometry and clearance checks.

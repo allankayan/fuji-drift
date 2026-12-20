@@ -21,6 +21,38 @@ test('the game export keeps the wheel rig, track widths and wheelbase', () => {
   assert.ok(names.includes('Chassis'))
 })
 
+test('all four wheels have matching rims, rotors and separate fixed calipers', () => {
+  function geometry(name: string) {
+    const node = gltf.nodes.find((part: { name: string }) => part.name === name)
+    const counts = new Map<string, number>()
+    for (const primitive of gltf.meshes[node.mesh].primitives) {
+      counts.set(gltf.materials[primitive.material].name, gltf.accessors[primitive.indices].count)
+    }
+    return counts
+  }
+  const wheel = geometry('Wheel.FL.Parts')
+  const upright = geometry('Upright.FL.Parts')
+  for (const name of ['Gunmetal', 'Machined alloy', 'Brake disc', 'Sidewalls', 'Badge chrome', 'Stop • lens']) {
+    assert.ok(wheel.has(name))
+  }
+  assert.ok(upright.has('Brembo • gold') && !wheel.has('Brembo • gold'))
+  for (const corner of ['FR', 'RL', 'RR']) {
+    assert.deepEqual(geometry(`Wheel.${corner}.Parts`), wheel)
+    assert.deepEqual(geometry(`Upright.${corner}.Parts`), upright)
+  }
+})
+
+test('body paint uses the exported contact shading and has no outline hull', () => {
+  assert.ok(!gltf.materials.some((mat: { name: string }) => mat.name === 'Contour'))
+  const body = gltf.nodes.find((node: { name: string }) => node.name === 'Bodywork')
+  const paint = gltf.meshes[body.mesh].primitives.find(
+    (part: { material: number }) => gltf.materials[part.material].name === 'TV2 • Bayside blue'
+  )
+  const { POSITION, COLOR_0 } = paint.attributes
+  assert.equal(gltf.accessors[COLOR_0].count, gltf.accessors[POSITION].count)
+  assert.equal(model().parts.get('TV2 • Bayside blue')!.material.vertexColors, true)
+})
+
 test('the GLB has transparent glazing and embeds only the optics and tire maps', () => {
   const glass = gltf.materials.find((mat: { name: string }) => mat.name === 'Smoked glass')
   assert.equal(glass.alphaMode, 'BLEND')
@@ -56,7 +88,7 @@ test('the game draws both sides of the tinted glass without a window image', () 
 test('braking brightens the rings and upper stop without lighting the emblems', () => {
   const { parts, brake } = model()
   function colors() {
-    return ['Brake optics', 'High stop', 'Stop • lens', 'Ruby optics'].map((name) => {
+    return ['Brake optics', 'High stop', 'Stop • lens', 'Ruby optics', 'Badge chrome'].map((name) => {
       const mat = parts.get(name)!.material
       assert.ok('color' in mat)
       return mat.color.clone()

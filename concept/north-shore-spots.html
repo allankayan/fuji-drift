@@ -2,6 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23ffbe38' d='M9 6h13l-9 20H0zm16 0h6l-9 20h-6z'/%3E%3C/svg%3E" />
 <title>North shore · Camera positions</title>
 <style>
   * { box-sizing:border-box }
@@ -36,7 +37,7 @@
   p { margin:6px 0 0; color:#d5e0e1 }
   strong { font-weight:550; color:#ffcf61 }
   a { color:#ffcf61; text-underline-offset:3px }
-  #targets,#driving,#lap,#counterclockwise { margin-top:28px; padding-top:14px; border-top:1px solid #354952 }
+  #targets,#driving,#lap,#counterclockwise,#studies { margin-top:28px; padding-top:14px; border-top:1px solid #354952 }
   label { color:#ffcf61; cursor:pointer }
   input { vertical-align:middle; accent-color:#ffcf61 }
   h2 { font-size:20px; font-weight:550; margin:0 }
@@ -77,6 +78,7 @@
       <label><input id="original" type="checkbox"> Original artwork</label>
       <a href="#counterclockwise">New approaches ↓</a>
       <a href="#lap">Chase views ↓</a>
+      <a href="#studies">Route studies ↓</a>
       <a href="#targets">8 locations ↓</a>
       <a href="#driving">R34 ↓</a>
     </div>
@@ -106,10 +108,73 @@
       <h2>Counterclockwise lap · Chase views</h2>
       <div class="legend">
         <label><input id="game" type="checkbox"> Show in-game screenshots</label>
+        <a href="gameplay/comparison.jpg">Compare side by side ↗</a>
+        <a href="gameplay/surfaces.jpg">Gravel and mud ↗</a>
         <a href="#cameras">Camera map ↑</a>
       </div>
     </header>
     <div class="frames"></div>
+  </div>
+  <div id="studies">
+    <header>
+      <h2>Route studies · Landscape and village</h2>
+      <div class="legend">
+        <a href="gameplay/current/village-comparison.jpg">Village before and after ↗</a>
+        <a href="gameplay/current/street-comparison.jpg">Street details before and after ↗</a>
+        <a href="gameplay/infrastructure.jpg">Bridges and landmarks ↗</a>
+        <a href="#cameras">Camera map ↑</a>
+      </div>
+    </header>
+    <div class="frames">
+      <a href="photoreal/07-village-and-farms.webp">
+        <img src="photoreal/07-village-and-farms.webp" loading="lazy" alt="Village grid, farm curve, rice terraces and the return to the lake">
+        <span>Village and farms<small>Concepts</small></span>
+      </a>
+      <a href="photoreal/08-pier-and-forest.webp">
+        <img src="photoreal/08-pier-and-forest.webp" loading="lazy" alt="Fishing pier, northern climb, timber yard and wet forest bend">
+        <span>Pier and forest<small>Concepts</small></span>
+      </a>
+      <a href="photoreal/09-village-road.webp">
+        <img src="photoreal/09-village-road.webp" loading="lazy" alt="Cottage, workshop, farmhouse and storehouse · Concepts">
+        <span>Roadside houses<small>Concepts</small></span>
+      </a>
+      <a href="gameplay/current/09-village-road.jpg">
+        <img src="gameplay/current/09-village-road.jpg" loading="lazy" alt="Cottage, workshop, farmhouse and storehouse · In game">
+        <span>Roadside houses<small>In game</small></span>
+      </a>
+      <a href="photoreal/10-village-lake.webp">
+        <img src="photoreal/10-village-lake.webp" loading="lazy" alt="Inn, courtyard house, fishing shed and townhouse · Concepts">
+        <span>Lakeside houses<small>Concepts</small></span>
+      </a>
+      <a href="gameplay/current/10-village-lake.jpg">
+        <img src="gameplay/current/10-village-lake.jpg" loading="lazy" alt="Inn, courtyard house, fishing shed and townhouse · In game">
+        <span>Lakeside houses<small>In game</small></span>
+      </a>
+      <a href="gameplay/current/village-gardens.jpg">
+        <img src="gameplay/current/village-gardens.jpg" loading="lazy" alt="Kitchen gardens, stone walls, laundry and a roadside vegetable stall">
+        <span>Village gardens<small>In game</small></span>
+      </a>
+      <a href="gameplay/current/gardens-comparison.jpg">
+        <img src="gameplay/current/gardens-comparison.jpg" loading="lazy" alt="Village streets and paths before on the left and after on the right">
+        <span>Streets and paths<small>Before and after</small></span>
+      </a>
+      <a href="photoreal/12-village-junctions.webp">
+        <img src="photoreal/12-village-junctions.webp" loading="lazy" alt="Tiled gates, farm stand, lake lane and noticeboard">
+        <span>Village junctions<small>Concepts</small></span>
+      </a>
+      <a href="gameplay/current/12-village-junctions.jpg">
+        <img src="gameplay/current/12-village-junctions.jpg" loading="lazy" alt="Garden entrance, produce stand and two lane junctions in the game">
+        <span>Village junctions<small>In game</small></span>
+      </a>
+      <a href="photoreal/13-orchard-and-shop.webp">
+        <img src="photoreal/13-orchard-and-shop.webp" loading="lazy" alt="Flowering pears, downhill view, grocery forecourt and orchard lane">
+        <span>Orchard and shop<small>Concepts</small></span>
+      </a>
+      <a href="gameplay/current/13-orchard-and-shop.jpg">
+        <img src="gameplay/current/13-orchard-and-shop.jpg" loading="lazy" alt="Orchard, view toward Fuji, grocery and uphill lane in the game">
+        <span>Orchard and shop<small>In game</small></span>
+      </a>
+    </div>
   </div>
   <div id="targets">
     <header>
@@ -173,7 +238,7 @@ const lapViews=[
 function showLap(){
   const mode=game.checked?'In-game screenshot':'Photorealistic concept';
   document.querySelector('#lap .frames').innerHTML=lapViews.map(([file,name,km,alt])=>{
-    const path=game.checked?'gameplay/'+file+'.jpg':'photoreal/'+file+'.png';
+    const path=game.checked?'gameplay/current/'+file+'.jpg':'photoreal/'+file+'.png';
     return `<a href="${path}" aria-label="Open ${name} · ${mode}">
       <img src="${path}" alt="${alt}" loading="lazy">
       <span>${name}<small>${km} km</small></span></a>`;
@@ -220,6 +285,8 @@ function showArtwork(){
   document.querySelector('a[href="#counterclockwise"]').hidden=original.checked;
   showApproaches();
   document.querySelector('#lap').hidden=original.checked;
+  document.querySelector('#studies').hidden=original.checked;
+  document.querySelector('a[href="#studies"]').hidden=original.checked;
   document.querySelector('a[href="#lap"]').hidden=original.checked;
   map.querySelector('img').alt=original.checked
     ? 'Village piers below the cedar switchbacks, with farm terraces to the east.'

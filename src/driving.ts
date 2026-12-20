@@ -1,4 +1,4 @@
-import { bridges, clamp, frame, lerp, meters, nearby, rails, smooth, surface, wrap } from './map.ts'
+import { bridgeClearance, bridges, clamp, frame, lerp, meters, moisture, nearby, rails, smooth, surface, wrap } from './map.ts'
 
 export const step = 1 / 120
 export const wheelbase = 2.665
@@ -42,6 +42,8 @@ export function spawn(s: number, direction: Direction = 'counterclockwise') {
     wheelAngle: 0,
     frontSpin: 0,
     rearSpin: 0,
+    mudLeft: 0,
+    mudRight: 0,
     roll: 0,
     pitch: 0,
     gas: 0,
@@ -79,7 +81,7 @@ function contact(car: Car) {
     across = nx * cos + nz * sin
   const bridge = bridges.some((b) => Math.abs(car.s - b.s) < b.half + 2.5)
   const rail = rails.find((r) => r.side === side && car.s >= r.start - 2 && car.s <= r.start + r.run + 2)
-  const edge = bridge ? 5.85 : rail ? rail.offset - 0.2 : 8
+  const edge = bridge ? bridgeClearance : rail ? rail.offset - 0.2 : 8
   const extent = (0.9 * Math.abs(across) + 2.3 * Math.abs(along)) / meters
   const penetration = (car.x - p.x) * nx + (car.z - p.z) * nz + extent - edge
   if (penetration <= 0) return false
@@ -220,6 +222,15 @@ export function drive(car: Car, input: Input) {
   const hit = contact(car)
 
   const velocity = Math.hypot(car.forward, car.sideways)
+  // Keep the deposits in the fixed-step snapshot so seeking through a
+  // replay reproduces the same splatter. Slides throw more to one side.
+  if (material === 'Gravel' && velocity > 0.1) {
+    const spray = moisture(car.x, car.z) * velocity * step * (0.00095 + 0.00138 * smooth(velocity, 5, 23))
+    const drift = clamp(car.sideways * 0.17, -1, 1)
+    const throwRate = 1 + 1.65 * Math.abs(drift) + 0.6 * car.skid
+    car.mudLeft += (1 - car.mudLeft) * spray * (throwRate + drift)
+    car.mudRight += (1 - car.mudRight) * spray * (throwRate - drift)
+  }
   const surge = (velocity - Math.hypot(u, v)) / step
   car.pitch += (clamp(surge * Math.sign(u), -12, 10) * 0.004 - car.pitch) * step * 8
 

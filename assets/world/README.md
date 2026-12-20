@@ -1,5 +1,9 @@
 # North Shore textures
 
+See the [new environment library](photoreal.md) for the current landscape, route studies, relief maps and generation prompts. The original artwork below includes some secondary surfaces still used in the scene.
+
+## Original illustrated assets
+
 The built-in imagegen tool generated the originals for the game. The files here are WebP exports. The two opaque material sheets were split along their quadrants with a small inset to exclude adjacent pixels. The transparent plant sheets retain their alpha.
 
 The horizon used [the chase concept](../../concept/original/switchbacks-chase.png) as a style reference. The branch sprays and sunlit bark used both [Cedar Hairpin](../../concept/original/targets/03-cedar-hairpin.png) and [Cherry Lane](../../concept/original/targets/08-cherry-lane.png) as style references. The cedar foliage used [Timber Yard](../../concept/original/targets/06-timber-yard.png) and [Cedar Hairpin](../../concept/original/targets/03-cedar-hairpin.png). The other sheets were generated from text. The prompts below are the ones used for the selected assets.
