@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { groundGLSL, type GrassMap } from './grass.ts'
 import { leafShadows } from './light.ts'
 
 // Put each fork on a bowed surface around the base of the bush. A few
@@ -128,8 +129,41 @@ export function waxyLeaves(map: T.Texture, time: { value: number }) {
   return mat
 }
 
-// Buttress roots radiate into the soil. Embed their tips so a changing
-// camber does not expose a ring of flat-ended cones around each tree.
+// The first ring joins the trunk. As the root spreads, follow the same
+// terrain triangle as the grass. Apply the bend to the sun pass too.
+export function rootBark(source: T.MeshPhongMaterial, soil: GrassMap) {
+  const bark = source.clone()
+  const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking })
+  const prepare = source.onBeforeCompile.bind(source)
+  function bend(shader: T.WebGLProgramParametersWithUniforms, lit: boolean) {
+    shader.uniforms.groundGrid = { value: soil.grid }
+    shader.uniforms.gridOrigin = { value: soil.origin }
+    shader.vertexShader = groundGLSL + shader.vertexShader.replace(
+      '#include <begin_vertex>', `
+      #include <begin_vertex>
+      vec3 foot = (instanceMatrix * vec4(position,1.)).xyz;
+      vec2 grid = (foot.xz-gridOrigin.xy)/gridOrigin.z;
+      vec2 slope;
+      float surface = groundAt(clamp(grid,vec2(0.),vec2(textureSize(groundGrid,0))-1.001),slope).x;
+      float bend = smoothstep(.12,.55,uv.y);
+      float scaleY = length(instanceMatrix[1].xyz);
+      transformed.y += bend*clamp((surface-instanceMatrix[3].y)/scaleY,-2.,.78);
+      ${lit ? `
+        vec3 n = vNormal*mat3(viewMatrix);
+        n.xz -= n.y*bend*slope;
+        vNormal = mat3(viewMatrix)*normalize(n);
+      ` : ''}
+    `)
+  }
+  bark.onBeforeCompile = (shader, renderer) => {
+    prepare(shader, renderer)
+    bend(shader, true)
+  }
+  depth.onBeforeCompile = shader => bend(shader, false)
+  return { bark, depth }
+}
+
+// Two woody shoulders blend into a low winding ridge and a buried tip.
 export function buttress() {
   const position: number[] = [],
     uv: number[] = [],
@@ -137,11 +171,11 @@ export function buttress() {
   const sides = 6
   const path = [
     [0.276, 1.08, 0.146],
-    [0.425, 0.46, 0.217],
-    [0.64, 0.143, 0.208],
-    [0.918, 0.041, 0.134],
-    [1.32, -0.082, 0.071],
-    [1.61, -0.412, 0.013]
+    [0.425, 0.48, 0.227],
+    [0.64, 0.192, 0.211],
+    [0.918, 0.063, 0.152],
+    [1.32, 0.015, 0.081],
+    [1.61, -0.216, 0.018]
   ]
   for (let i = 0; i < 6; i++) {
     const theta = i * 2.39996

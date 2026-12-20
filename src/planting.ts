@@ -1,4 +1,5 @@
 import { channelInset, channelEdge, channelWidth } from './channels.ts'
+import type { GrassMap } from './grass.ts'
 import { at, bridges, length, frame, ground, lookout, millEdge, inPaddy, nearby, river, shore, shrine, shrinePoint, width } from './map.ts'
 
 export function field(x: number, z: number) {
@@ -32,6 +33,12 @@ export function woodland(x: number, z: number) {
   if (millEdge(x, z) < 4) return false
   if (x > 338 && x < 398 && z > 275 && z < 327) return false
   return true
+}
+
+// Does daylight reach the lower branches from a clearing?
+export function woodlandEdge(x: number, z: number) {
+  return !woodland(x, z) || !woodland(x + 15, z) || !woodland(x - 15, z) ||
+    !woodland(x, z + 15) || !woodland(x, z - 15)
 }
 
 export const cherryStart = nearby(975, 715).s
@@ -391,6 +398,47 @@ export function forest(plan: Planting) {
 }
 
 export type Cover = 'grass' | 'sedge' | 'plume' | 'leaves' | 'daisy' | 'buttercup' | 'puff' | 'blue'
+
+// Regrowth follows the trees rather than the road. Keep whole colonies
+// out of cultivated land, with clear ground here and there under the cedars.
+export function understory(
+  trees: Tree[],
+  soil: GrassMap,
+  add: (x: number, y: number, z: number, height: number, yaw: number, fern: boolean) => void
+) {
+  let seed: number
+  const next = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+  // The western orchard starts farther south, below a grassy hollow.
+  // Keep the natural fringe of the forest above the first row of pears.
+  const orchard = (u: number, v: number) => u > 136 && u < 625 && v > (u < 229 ? 633 : 603)
+  for (const tree of trees) {
+    const { x, z } = tree
+    if (tree.species === 'cherry' || orchard(x, z)) continue
+    // At an open edge daylight reaches the lower branches. Smaller
+    // pioneers spread into the grass in the gaps between mature trees.
+    // A seed per parent keeps neighbouring stands independent.
+    seed = Math.imul(Math.floor(x * 257), 73856093) ^ Math.imul(Math.floor(z * 257), 19349663)
+    const edge = woodlandEdge(x, z)
+    const wet = .53 + .24 * Math.sin(.104 * x + .052 * z) + .21 * Math.cos(.083 * z - .069 * x)
+    if (next() > wet + (edge ? .73 : .29)) continue
+    const count = (edge ? 6 : 2) + Math.floor(4 * wet + 2 * next())
+    const size = Math.min(tree.h * .31, (edge ? 1.2 : .69) + .87 * wet + 1.13 * next())
+    const angle = 6.28 * next()
+    for (let i = 0; i < count; i++) {
+      const a = angle + (next() - .5) * 2.67
+      const d = 1.4 + next() * (edge ? 10.6 : 6.9)
+      const u = x + d * Math.cos(a), v = z + d * Math.sin(a)
+      const fern = i % 3 === 1
+      const h = size * (.41 + next() ** 2 * 1.63) * (fern ? .48 : 1)
+      if (orchard(u, v) || !soil.canPlant(u, v, 1.08 * h) || field(u, v) || inPaddy(u, v) || millEdge(u, v) < 3) continue
+      if (Math.abs(u - river(v)) < width(v) + 7 || shore(u) - v < 11) continue
+      if (Math.hypot(u - shrine.x, v - shrine.z) < 42 || Math.hypot(u - lookout.x, v - lookout.z) < 26) continue
+      const y = soil.elevation(u, v)
+      if (y <= .2 || y + 1.72 * h > tree.y + tree.h) continue
+      add(u, y, v, h, a, fern)
+    }
+  }
+}
 
 // Run before forest reserves the tree roots. The grass can grow right up
 // to the trunks, while side roads and buildings keep their clearances.

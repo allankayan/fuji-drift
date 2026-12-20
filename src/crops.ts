@@ -1,6 +1,44 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
+// Young rice grows in separate fans. Each blade has a dark submerged
+// root, arched green middle and a narrow, more translucent tip. The far
+// index skips the middle pair, keeping the very same roots and tips.
+export function seedlings() {
+  const positions: number[] = [], colors: number[] = [], normals: number[] = [], bends: number[] = []
+  const fine: number[] = [], coarse: number[] = []
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.4, u = Math.sin(a), v = Math.cos(a)
+    const reach = .127 + .31 * Math.sin(i * 7.9) ** 2
+    const h = 1.05 - .69 * reach + .148 * Math.cos(4.7 * i)
+    const width = .023 + .009 * Math.sin(a * 2.17) ** 2
+    const k = positions.length / 3
+    for (const [t, edge] of [[0, -1], [0, 1], [.57, -.72], [.57, .72], [1, 0]]) {
+      const r = .038 + reach * t
+      const across = width * edge
+      positions.push(u * r + v * across, -.57 + t * h, v * r - u * across)
+      // Separate the curvature from the chord so it can fade away
+      // before switching to a single triangle in the distance.
+      const curve = reach * t * (t - 1)
+      bends.push(u * curve, -.53 * curve, v * curve)
+      normals.push(u, t * reach * 2, v)
+      const light = (.096 + .98 * t) * (1 + .14 * edge + .19 * Math.cos(a))
+      colors.push(light * (.61 + .51 * t), light, .51 * light)
+    }
+    fine.push(k, k + 1, k + 2, k + 2, k + 1, k + 3, k + 2, k + 3, k + 4)
+    coarse.push(k, k + 1, k + 4)
+  }
+  const detailed = new T.BufferGeometry(), far = new T.BufferGeometry()
+  detailed.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  detailed.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  detailed.setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
+  detailed.setAttribute('bend', new T.Float32BufferAttribute(bends, 3))
+  far.attributes = { ...detailed.attributes }
+  detailed.setIndex(fine)
+  far.setIndex(coarse)
+  return { detailed, far }
+}
+
 // Map a patch of hatake.webp to a plant, leaving a gutter around each
 // cutout. The cabbage rosette cups up around the heart in the top view.
 function leaves(x: number, y: number, width: number, height: number, cols: number, rows: number) {

@@ -2,7 +2,7 @@ import { walledStore } from './lots.ts'
 import * as T from 'three'
 import { Props, pick, V } from './geometry.ts'
 import { castShade } from './light.ts'
-import { at, ground, nearby } from './map.ts'
+import { at, ground, inPaddy, nearby } from './map.ts'
 
 const wood = 0x695243,
   dark = 0x372f29
@@ -330,6 +330,27 @@ export function builders(props: Props) {
             box(k, p.y - y + h * 0.5, depth + 0.81, 0.54, h, 0.54, j % 2 ? 0x93492b : 0x585956, 0, 'pole')
             box(k, p.y - y + h, depth + 0.81, 0.63, 0.1, 0.63, j % 2 ? 0xa35f40 : 0x686867, 0, 'pole')
             props.place(j === 1 ? 'hydrangea' : 'fern', p.x, p.y + h + 0.34, p.z, 1.03, 1.11, 1.04, 0xecddb7, j)
+          }
+        }
+        // The buildings on the open pasture have tall footings downhill.
+        // Let scrub colonise their corners, keeping steps and tracks open.
+        if (x > 775 && !special) {
+          const a = angle + i * Math.PI * .5
+          for (let k = 0; k < width; k++) {
+            const u = k - width * .5 + .31 * Math.sin(k * 13 + z)
+            if (door && Math.abs(u) < .38 * width) continue
+            const patch = Math.cos(u * .81 + a * 4 + x) + .47 * Math.sin(k * 1.53 + z)
+            if (patch < -.68) continue
+            const v = depth + 1.71 + .54 * Math.sin(k * 3.82 + x)
+            const px = x + Math.cos(a) * u + Math.sin(a) * v
+            const pz = z + Math.cos(a) * v - Math.sin(a) * u
+            const soil = props.cover.terrain
+            if (!soil.canPlant(px, pz, .54) || inPaddy(px, pz)) continue
+            const py = soil.elevation(px, pz)
+            const size = .94 + .53 * patch + Math.min(.95, Math.max(0, y - py) * .32)
+            const plant = patch > .16 ? 'scrub' : k % 3 ? 'woodFern' : 'fleabane'
+            props.place(plant, px, py + size * .33, pz, size * 1.56, size, size * 1.13, 0xcace97, px)
+            castShade(px, pz, size * 1.22, .61)
           }
         }
         if (along || road.d < 60) {

@@ -1,14 +1,15 @@
 import { orchards } from './orchard.ts'
 import {treeShade} from './homesteads.ts'
 import { yardTrees } from './gardens.ts'
-import { castShade } from './light.ts'
+import { castShade, projectCrown } from './light.ts'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { carSpace, cherryWood } from './materials.ts'
+import { cherryWood } from './materials.ts'
+import { airflow, carSpace } from './vehicleLighting.ts'
 import { roadProjection } from './tracks.ts'
 import { Props, V, color, pick, random } from './geometry.ts'
-import { cherryRun, cherryStart, field, forest, meadows, type Tree } from './planting.ts'
-import { frame, ground, millEdge, inPaddy, length, nearby, river, shopEdge, shore, shrine, shrinePoint, roadProfile, width } from './map.ts'
+import { cherryRun, cherryStart, field, forest, meadows, understory, woodlandEdge, type Tree } from './planting.ts'
+import { frame, ground, millEdge, inPaddy, length, lookoutDistance, nearby, river, shopEdge, shore, shrine, shrinePoint, roadProfile, width } from './map.ts'
 
 const up = new V(0, 1, 0)
 function spray(
@@ -37,7 +38,7 @@ function limb(props: Props, a: T.Vector3, b: T.Vector3, diameter: number, tint: 
   const axis = b.clone().sub(a)
   const mid = a.clone().lerp(b, 0.5)
   props.place(
-    'limb',
+    'forkArm',
     mid.x,
     mid.y,
     mid.z,
@@ -183,6 +184,32 @@ function spurs(props: Props, tree: Tree, diameter: number) {
   }
 }
 
+// Fallen timber settles into the bank in short, connected sections.
+// Check every joint against paths, and seat it on the rendered triangle.
+function deadwood(props: Props, tree: Tree) {
+  const { x, z, angle } = tree
+  const soil = props.cover.terrain
+  const a = angle * 3.71
+  const r = .087 + .2 * Math.cos(x * .74 + z) ** 2
+  let u = x + 3.43 * Math.cos(a), v = z + 3.43 * Math.sin(a)
+  let start = new V(u, soil.elevation(u, v) + r * .26, v)
+  if (!soil.canPlant(u, v, 1.14) || Math.abs(start.y - tree.y) > 3.1) return
+  for (let i = 0; i < 3; i++) {
+    const yaw = a + 1.47 + .22 * Math.sin(i * 1.56 + x)
+    const thickness = r * (1 - .24 * i)
+    u += 1.49 * Math.cos(yaw)
+    v += 1.49 * Math.sin(yaw)
+    if (!soil.canPlant(u, v, 1.14)) break
+    const end = new V(u, soil.elevation(u, v) + thickness * .23, v)
+    const mid = start.clone().lerp(end, .5)
+    if (Math.abs(end.y - start.y) > 1.3 || mid.y - soil.elevation(mid.x, mid.z) > r) break
+    const axis = end.clone().sub(start)
+    props.place('deadwood', mid.x, mid.y, mid.z, thickness, axis.length() + .04, thickness,
+      0xb6b58c, new T.Quaternion().setFromUnitVectors(up, axis.normalize()))
+    start = end
+  }
+}
+
 // The kerbs catch petals blown off the roadside cherries. Keep them in
 // small irregular drifts, with just a few carried into the wheel tracks.
 // This stream is independent of both tree growth and airborne petals.
@@ -216,10 +243,12 @@ function grow(props: Props, tree: Tree) {
   const cedar = species === 'cedar',
     cherry = species === 'cherry'
   treeShade(x,z,h,cedar)
+  projectCrown(x, y, z, h, cedar)
   castShade(x, z, h * 0.63, 0.46)
   castShade(x, z, h * 0.145, 0.84)
   const diameter = h * (cedar ? (detail ? 0.044 : 0.046) : cherry ? 0.095 + 0.02 * random() : 0.068)
-  const fork = h * (cedar ? 0.72 : cherry ? 0.275 + random() * 0.055 : 0.46)
+  const young = cedar ? 1 - T.MathUtils.smoothstep(h, 5, 18) : 0
+  const fork = h * (cedar ? .72 - .29 * young : cherry ? 0.275 + random() * 0.055 : 0.46)
   const bark = cherry ? 0xdfd5c6 : 0xe7e2da
   props.place(
     cherry ? 'fork' : detail ? 'trunk' : 'distantTrunk',
@@ -236,27 +265,32 @@ function grow(props: Props, tree: Tree) {
   // Ferns and small maples beneath the canopy, leaving openings to the lake.
   if (detail && (cedar || cherry)) {
     props.place('buttress',x,y-.06,z,diameter,diameter,diameter,0xccc6a9,-angle)
+    if (cedar && x < 565 && z < 535 && Math.sin(angle * 2.67) > -.18) deadwood(props, tree)
     const height = cherry ? 0.8 : 1.8
     for (let i = 0; i < 5; i++) {
       const a = angle + i * 2.4
       const u = x + diameter * Math.cos(a),
         v = z + diameter * Math.sin(a)
       if (nearby(u, v).d < 8.4) continue
-      const base = ground(u, v)
+      const base = props.cover.terrain.elevation(u, v)
       if (Math.abs(y - base) > 1.5) continue
-      props.place('fern', u, base + 0.24, v, 2.8, height * 1.25, 2.6, 0xe0f3aa, a)
-      if(i===2 && cedar && x<562 && z<535){
-        const q=1.38+.35*Math.cos(x*3.1)
-        props.place('swordFern',u,base+.09,v,q,1.27*q,q,0xb7c591,a+.83)
-      }
-      if (i % 2 === 0) props.place('wildflowers', u, base + 0.33, v, 2.4, height, 2.6, 0xfffce0, a)
-      if (!cherry) spray(props, 'sunLeaves', new V(u, base + 0.14, v), a, 3.5, 0.3)
+      const r = height * (.78 + .19 * Math.cos(a * 3.1))
+      if (i % 2 === 0) props.place('fern', u, base + .26 * r, v, 1.55 * r, r, 1.34 * r, 0xc3dd9e, a)
+      if (i === 2 && cedar && x < 562 && z < 535)
+        props.place('swordFern', u, base + .025, v, r, 1.14 * r, r, 0xadba84, a + .83)
+      if (i === 1 || (cherry && i === 3))
+        props.place('wildflowers', u, base + .26 * r, v, 1.42 * r, .72 * r, 1.34 * r, 0xf1efd0, a)
+      if (cedar && i === 3) spray(props, 'shadeLeaves', new V(u, base + .06, v), a, 1.75 * r, .33)
     }
   }
   if (cherry) {
     sakuraDrift(props,x,z)
     stem.addScaledVector(new V(Math.cos(angle), 0, Math.sin(angle)), diameter * 1.14)
     return sakura(props, tree, stem, diameter)
+  }
+  if (!cedar) {
+    stem.addScaledVector(new V(Math.cos(angle), 0, Math.sin(angle)), diameter * .28)
+    stem.y -= .23 * fork
   }
   if (detail && !cedar) {
     // The lower limbs extend beyond the crown over the field margins.
@@ -269,9 +303,14 @@ function grow(props: Props, tree: Tree) {
   }
   const tint = color(pick([0xe0eadc, 0xc4ced3, 0xfffce5, 0xe9f1ff]), 0.88 + random() * 0.42)
   if (cedar) {
-    const w = h * (0.33 + random() * 0.23)
-    const crownHeight = h * (0.59 + 0.14 * Math.sin(angle))
-    props.place('cedar', x, y + h - crownHeight / 2, z, w, crownHeight, w, tint, angle)
+    // Young trees keep a wider skirt of live branches close to the earth.
+    const w = h * (0.33 + random() * 0.23 + young * .42)
+    const crownHeight = h * (.59 + (.14 - .076 * young) * Math.sin(angle) + young * .28)
+    const light = young * (.85 + .34 * Math.cos(angle * 4.12))
+    tint.r += light
+    tint.g += light
+    tint.b += .51 * light
+    props.place(h < 12 ? 'youngCedar' : 'cedar', x, y + h - crownHeight / 2, z, w, crownHeight, w, tint, angle)
     if (!detail) return
     spurs(props, tree, diameter)
     // Low leafy shoots at the edge of the opening catch the sun below
@@ -297,6 +336,8 @@ function grow(props: Props, tree: Tree) {
     return
   }
   const count = detail ? 5 : 3
+  const exposed = !detail && woodlandEdge(x, z)
+  const fringe = (detail || exposed) && lookoutDistance(stem) > 24
   for (let j = 0; j < count; j++) {
     const a = angle + j * 2.4
     const top = j === count - 1
@@ -306,10 +347,35 @@ function grow(props: Props, tree: Tree) {
       y + h * (top ? 0.84 : 0.57 + random() * 0.2),
       stem.z + reach * Math.sin(a)
     )
-    if (detail) limb(props, stem, tip, diameter * 0.54, bark)
-    const w = h * (0.57 + random() * 0.21)
-    props.place('maple', tip.x, tip.y, tip.z, w, w * 0.73, w, tint, a)
-    if (detail) spray(props, 'sunLeaves', tip, a, w * 0.73, -0.45)
+    if (detail || exposed) {
+      const joint = stem.clone().lerp(tip, .48 + .11 * Math.sin(a * 2.71))
+      const bend = .074 * h * Math.cos(a * 3.14)
+      joint.x += bend * Math.sin(a)
+      joint.z -= bend * Math.cos(a)
+      limb(props, stem, joint, diameter * .62, bark)
+      limb(props, joint, tip, diameter * .36, bark)
+      // Short branches turn away from the main limb and hang below the
+      // crown. Vary their drop so the underside opens between the forks.
+      if (fringe && !top) {
+        const side = Math.sin(a * 2.8) < 0 ? 1 : -1
+        spray(props, 'shadeLeaves', joint, a + side * 1.15, h * .33, .55 * side, .27 + .16 * Math.cos(a))
+        if (exposed) {
+          // A short second fork on isolated trees breaks the open space
+          // between the leader and the lower scaffold branches.
+          const b = a + side * 1.57
+          const end = joint.clone().add(new V(Math.cos(b), .69, Math.sin(b)).multiplyScalar(h * .18))
+          limb(props, joint, end, diameter * .26, bark)
+          props.place('branch', end.x, end.y, end.z, .41 * h, .27 * h, .39 * h, tint, b)
+        }
+      }
+    } else limb(props, stem, tip, diameter * .54, bark)
+    const w = h * ((detail ? .42 : .57) + random() * .21)
+    props.place(detail ? 'maple' : 'branch', tip.x, tip.y, tip.z, w, w * .68, w, tint, a)
+    if (detail) spray(props, j % 3 ? 'sunLeaves' : 'shadeLeaves', tip, a, w * .67, -.45)
+    if (fringe) {
+      const side = j % 2 ? 1 : -1
+      spray(props, 'sunLeaves', tip, a + side * .97, w * (.57 + .11 * Math.sin(a)), .87 * side, .16)
+    }
   }
 }
 
@@ -397,7 +463,31 @@ function sunflowerFields(props: Props) {
 
 export function plant(props: Props) {
   meadows(props.planting, (x, z, kind, height) => props.cover.add(x, z, kind, height))
-  for (const tree of forest(props.planting)) grow(props, tree)
+  const trees = forest(props.planting)
+  for (const tree of trees) grow(props, tree)
+  understory(trees, props.cover.terrain, (x, y, z, h, a, fern) => {
+    const hue = Math.cos(x * 1.38 - z * .94)
+    const tint = color(fern ? 0xc3ca84 : 0xb9c48e, .94 + .27 * hue)
+    const form = Math.cos(x * 1.15 + z * 2.93)
+    if (fern) {
+      props.place('fern', x, y + .32 * h, z, 1.72 * h, h, 1.56 * h, tint, a)
+      if (form > .41 && h > .81)
+        props.place('swordFern', x, y, z, 1.18 * h, 1.31 * h, 1.18 * h, 0xd8db9e, a + .78)
+    } else if (h > 1.1 && form > .3) {
+      const height = 1.58 * h
+      props.place('saplingStem', x, y, z, h, height, h, 0xada181, a)
+      props.place('sapling', x, y, z, height, height, height, 0xe7f4ce, a)
+      castShade(x, z, h * 1.13, .47)
+    } else {
+      // Mix loose broadleaf growth with dense shrubs. Vary their
+      // silhouettes independently of their height along the bank.
+      const loose = form < -.34
+      const height = h * (.91 + .21 * Math.sin(z * 1.43 + x))
+      props.place(loose ? 'thicket' : 'scrub', x, y + .27 * height, z, (1.59 + .31 * hue) * h,
+        height, 1.37 * h, loose ? 0xb2c29f : tint, a)
+      castShade(x, z, h * 1.17, .65)
+    }
+  })
   sunflowerFields(props)
   // Fill the shaded paths and shoreline gardens without closing the lanes.
   for (const [x, z, r] of [
@@ -586,7 +676,6 @@ export function petals(scene: T.Scene, road:T.BufferGeometry) {
   })
   const petal = new T.Object3D()
   const project=roadProjection(road)
-  const airflow={value:0}
   const groundPetals=new T.MeshLambertMaterial({side:T.DoubleSide})
   groundPetals.onBeforeCompile=shader=>{
     shader.uniforms.carSpace={value:carSpace}

@@ -226,18 +226,25 @@ export function roadsides(scene: T.Scene, props: Props) {
         }
         // Let the understorey spill over the lip beneath the cedar trunks.
         if (t === 0 && x === 316 && rise > 1.5) {
-          const fan = offset(side * (toe + rise * 0.35 - 0.43))
-          const size = 1.17 + 0.46 * Math.cos(i * 1.229)
-          props.place('swordFern', fan.x, y + 0.35, fan.z, size, size * 1.35, size, 0xebf4d8, i * 0.21)
-          props.place('branch', q.x, y + 0.32, q.z, 3.8, 2 + Math.cos(i * 0.72), 3.7, 0xa0c09b, i)
-          props.place('fern', q.x, y - 0.04, q.z, 3.1, 2.4, 3.4, 0xeaffb0, i * 0.73)
-          if (i % 9 < 3) props.place('hydrangea', q.x, y + 0.57, q.z, 3.6, 2.8, 3, 0xffd5ec, i)
-          if (i % 3 === 0) props.place('sunLeaves', q.x, y + 0.4, q.z, 4, 2, 4, 0xffffff, i)
+          const fan = offset(side * (toe + rise * .36 - .12))
+          const size = 1.07 + .46 * Math.cos(i * 1.229)
+          props.place('swordFern', fan.x, y - .06, fan.z, size, size * 1.14, size, 0xc3d696, i * .73)
+          if (Math.cos(i * 1.52) > -.24)
+            props.place('fern', q.x, y + .09, q.z, 1.88 * size, size, 1.6 * size, 0xd4e7a5, i)
+          else
+            props.place('shadeLeaves', q.x, y, q.z, size * 1.52, size, size, 0xcad3b7, i * 1.37)
         }
         if (t === 0.25 && rise > 1.5) {
-          props.place('meadow', q.x, y + 0.36, q.z, 3, 1.9, 3, 0xeaffbb, i)
-          if (i % 3 === 0) props.place('fern', q.x, y + 0.52, q.z, 4, 2.9, 4, 0xffffff, i)
-          if (i % 5 === 0) props.place('wildflowers', q.x, y + 0.5, q.z, 2, 2, 2, 0xffffff, i)
+          // Root the taller shrubs uphill from the ferns, in small
+          // colonies interrupted by gaps along the top of the cut.
+          const patch = Math.cos(i * .49) + .42 * Math.sin(i * 1.694)
+          const size = 1.42 + .37 * patch + .38 * Math.sin(i * 3.77)
+          if (x === 316 && patch > .61)
+            props.place('hydrangea', q.x, y + .29 * size, q.z, 1.14 * size, size, size, 0xf2e5fc, i)
+          else if (patch > -.51)
+            props.place('scrub', q.x, y + .33 * size, q.z, 1.57 * size, size, 1.42 * size, 0xb9c698, i)
+          else
+            props.place('woodFern', q.x, y + .31 * size, q.z, 1.88 * size, size, size, 0xcde3ae, i)
           if (i % 8 === 0 && (x !== 316 || i % 24 === 0)) {
             props.planting.banks.push({ x: q.x, y, z: q.z })
           }

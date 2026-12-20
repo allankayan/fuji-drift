@@ -1,4 +1,5 @@
 import { lookoutDistance } from './map.ts'
+import { sunDirection } from './daylight.ts'
 import * as T from 'three'
 
 // Static skylight occlusion. Broad penumbrae beneath crowns and tighter
@@ -29,6 +30,81 @@ export const shadeGLSL = `
     return texture2D(canopyShade, (p+240.5)/vec2(1920.,1200.)).r;
   }
 `
+
+// Project crowns along the sun onto the y=0 plane. Receivers use the same
+// projection at their actual elevation, so shade follows the hillside. One
+// metre texels resolve individual trees beyond the cached near shadow map.
+const sunWidth = 2112, sunHeight = 1472
+const sx = sunDirection.x / sunDirection.y, sz = sunDirection.z / sunDirection.y
+// Red stores accumulated coverage. Green stores the elevation at which
+// the sun ray first meets the canopy, including the high northern ridge.
+const elevationRange = 340
+const density = new Uint8Array(2 * sunWidth * sunHeight)
+export const forestShadow = new T.DataTexture(density, sunWidth, sunHeight, T.RGFormat)
+forestShadow.magFilter = T.LinearFilter
+forestShadow.minFilter = T.LinearMipmapLinearFilter
+forestShadow.generateMipmaps = true
+forestShadow.needsUpdate = true
+
+export function projectCrown(x: number, y: number, z: number, h: number, cedar: boolean) {
+  const radius = h * (cedar ? .255 : .436)
+  // Overlapping lobes give the tall, narrow conifers longer shadows.
+  for (let l = 0; l < 4; l++) {
+    const level = y + h * (cedar ? .45 + .142 * l : .56 + .09 * l)
+    const u = x + 432 - sx * level + .22 * radius * Math.sin(x + l * 2.4)
+    const v = z + 480 - sz * level + .22 * radius * Math.cos(x + l * 2.4)
+    const r = radius * (cedar ? 1 - .155 * l : .89)
+    const inv = 1 / (r * r)
+    const height = Math.min(255, Math.round((level + .5*r) * 255 / elevationRange))
+    for (let j = Math.max(0, Math.ceil(v - r)); j <= v + r && j < sunHeight; j++) {
+      for (let i = Math.max(0, Math.ceil(u - r)); i <= u + r && i < sunWidth; i++) {
+        const t = 1 - ((i - u) ** 2 + (j - v) ** 2) * inv
+        if (t <= 0) continue
+        const k = 2 * (j * sunWidth + i)
+        density[k] += Math.round((255 - density[k]) * t * (cedar ? .89 : .58))
+        density[k+1] = Math.max(density[k+1], height)
+      }
+    }
+  }
+}
+
+export const forestGLSL = `
+  uniform sampler2D forestShadow;
+  float crownShadow(vec3 p) {
+    vec2 uv = (p.xz - p.y*vec2(${sx},${sz}) + vec2(432.5,480.5)) / vec2(${sunWidth}.,${sunHeight}.);
+    vec2 sampleRG = texture2D(forestShadow, uv).rg;
+    // Exposed tips and the high side of a cutting can be above the
+    // projected crown. Thin layers transmit more light than deep stands.
+    float depth = sampleRG.g*${elevationRange}. - p.y;
+    float opacity = smoothstep(-1.,4.,depth)*(.58+.32*smoothstep(3.,21.,depth));
+    return sampleRG.r*opacity;
+  }
+`
+
+// Evaluate the low-frequency light at vertices. Keep the fine, moving
+// shadow lookup on individual leaves only within the sun camera's reach.
+export function woodlandLight(shader: T.WebGLProgramParametersWithUniforms, foliage = false) {
+  shader.uniforms.forestShadow = { value: forestShadow }
+  shader.uniforms.fadeSun = localShadows
+  const varying = 'varying float forestLight;\n'
+  shader.vertexShader = varying + forestGLSL + 'uniform float fadeSun;\n' +
+    shader.vertexShader.replace('#include <project_vertex>', `
+      #include <project_vertex>
+      vec3 site = (instanceMatrix * vec4(transformed,1.)).xyz;
+      float distant = smoothstep(37.,57.,length(mvPosition.xyz));
+      forestLight = 1.;
+      if (distant > 0.) {
+        // Tall boughs can sit above the branches casting the shadow.
+        // Let their exposed tips catch sunlight above the darker interior.
+        ${foliage ? 'distant *= 1.-.61*smoothstep(2.,8.,length(instanceMatrix[1].xyz))*smoothstep(-.2,.46,position.y);' : ''}
+        forestLight -= .88*fadeSun*distant*crownShadow(site);
+      }
+    `)
+  shader.fragmentShader = varying + shader.fragmentShader.replace('#include <lights_fragment_end>', `
+    #include <lights_fragment_end>
+    reflectedLight.directDiffuse *= forestLight;
+  `)
+}
 
 // A damp western valley, with clearings at the ridge and lake. Use a
 // continuous weight for light, mist and dust when entering the woods.

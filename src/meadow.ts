@@ -1,10 +1,13 @@
-import { bladeFan, bladeMaterial, type Ring } from './blades.ts'
+import { bladeFan, bladeMaterial, curvedReach, straightIndex, type Ring } from './blades.ts'
 import { vergeFlowers } from './wildflowers.ts'
-import { canopyShade, shadeGLSL, leafShadows } from './light.ts'
+import { fallenSpray, litterMaterial } from './litter.ts'
+import { canopyShade, shadeGLSL, leafShadows, forestGLSL, forestShadow, localShadows } from './light.ts'
+import { skylight } from './daylight.ts'
 import * as T from 'three'
-import { reeds, seedGrass, vergeArt, weeds } from './materials.ts'
-import { GrassMap, grassCells, grassUniforms, grassVertex, landStep } from './grass.ts'
+import { bed, reeds, springArt, vergeArt, weeds } from './materials.ts'
+import { GrassMap, blockSize, brushVerge, grassBlocks, grassUniforms, grassVertex, landStep } from './grass.ts'
 import { type Cover } from './planting.ts'
+import { NearbyBatches } from './visibility.ts'
 
 // Atlas order, left to right. Crop each slot down to the painted blade tips
 // and stem bases so all species share the same pivot at ground level.
@@ -21,20 +24,31 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
   material.onBeforeCompile = shader => {
     leafShadows(shader)
     shader.uniforms.canopyShade = { value: canopyShade }
+    shader.uniforms.forestShadow = { value: forestShadow }
+    shader.uniforms.sunVector = skylight
+    shader.uniforms.patchMap = { value: bed }
+    shader.uniforms.fadeSun = localShadows
     shader.uniforms.windTime = time
     shader.uniforms.reach = { value: reach }
     if (ring) {
-      shader.uniforms.weeds = { value: seedGrass }
+      shader.uniforms.weeds = { value: springArt }
       shader.uniforms.groundGrid = { value: ring.grid }
       shader.uniforms.gridOrigin = { value: ring.origin }
       shader.uniforms.ring = { value: ring.layout }
-    } else shader.uniforms.weeds = { value: weeds }
+    } else {
+      shader.uniforms.weeds = { value: weeds }
+      shader.uniforms.wildArt = { value: springArt }
+    }
     shader.vertexShader =
       `
       ${shadeGLSL}
-      uniform float windTime, reach;
+      ${forestGLSL}
+      uniform float windTime, reach, fadeSun;
+      uniform vec4 sunVector;
+      uniform sampler2D patchMap;
       ${ring ? grassUniforms : 'attribute vec4 root, span;'}
       varying vec3 tint;
+      varying float sunlit;
       varying float flower;
       varying float herb;
     ` +
@@ -42,6 +56,7 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
         '#include <begin_vertex>',
         `
       ${ring ? grassVertex : ''}
+      float shade = shelter(root.xz);
       ${
         ring
           ? `
@@ -52,11 +67,32 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
       vMapUv = vec2(mix(start,stop,uv.x), .154+.797*uv.y);
       // Tufts with a denser basal layer hold their coverage into the
       // distance. Shorter than the surrounding wind-blown seed heads.
-      herb=step(.803-.093*drift,fract(seed.z*6.92+seed.x*1.72));
-      if(herb>.5) {
-        vMapUv = vec2(.5*flower+.006+.488*uv.x, .113+.678*uv.y);
-        root.w*=.76+.14*seed.y;
-        span.xyz*=1.24;
+      float species = fract(seed.z*6.92+seed.x*1.72);
+      herb = float(shade > .37 || species < .86);
+      if (herb > .5) {
+        // A flush of fern and mugwort below the trees, small pockets of
+        // fleabane or buttercup on the drier, brighter breaks in the grass.
+        float colony = .81*drift+.19*moisture;
+        flower=step(shade,.37)*step(.72,colony+.28*seed.x);
+        float right = flower > 0. ? step(.42,.52*seed.z+.48*moisture) : step(shade > .37 ? .54 : .69,seed.y);
+        vMapUv = (vec2(right,1.-flower)+.012+.976*uv)*.5;
+        if (shade > .37) {
+          // Ferns follow damp seams. Between colonies the soil is bare
+          // enough to see the fallen needles and the roots of the trees.
+          float fernPatch = smoothstep(.31,.67,moisture*.72+drift*.28);
+          if (seed.x > .15+.72*fernPatch) { gl_Position=vec4(2.,2.,2.,1.); return; }
+          root.w *= 1.06+.81*fernPatch;
+          span.xyz *= 1.31;
+        } else {
+          // Higher flowering stems catch the light above shorter grasses.
+          // Broaden the distant groups to fill the spaces between clumps.
+          float flush = smoothstep(.33,.68,.71*drift+.29*moisture);
+          float field = smoothstep(25.,57.,dist);
+          root.w *= 1.04 + flower*.18 + field*(.057+.34*flush);
+          span.xyz *= .96 + field*(.17+.28*flush);
+        }
+      } else {
+        root.w*=.98;
       }
       `
           : `
@@ -67,7 +103,13 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
       float bottom = slot < 4. ? 462. : 486.;
       float top = 15.;
       vMapUv = (cell + vec2(.006+.988*uv.x, mix(bottom,top,uv.y)/512.)) * vec2(.5,.25);
-      if (herb > 0.) {
+      if (slot==2. || slot==4. || slot==5.) {
+        // The fine sprays have clean gaps around each blossom and seed.
+        // Keep their stems against the soil even at the edge of a bank.
+        herb = 2.;
+        vMapUv = vec2(slot==5. ? .5 : 0.,slot==2. ? 0. : .5)
+               + .006+.488*vec2(uv.x,1.-uv.y);
+      } else if (herb > 0.) {
         // Mugwort and white clover share the second sheet.
         flower = float(slot==10.);
         cell.y -= 4.;
@@ -82,38 +124,51 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
       // Bend the patch in plan and lean its upper blades out from the roots.
       // Shared gusts cross the slope, with a faster ripple at the tips.
       float eyeDistance = distance(cameraPosition,root.xyz);
+      if (eyeDistance >= reach) { gl_Position=vec4(2.,2.,2.,1.); return; }
       float fade = 1.-smoothstep(.61*reach,reach,eyeDistance);
-      float shade = shelter(root.xz);
-      float h = root.w * fade * (1.-.61*shade);
+      float h = root.w * fade * (1.-.49*shade);
       float t = uv.y;
-      ${ring ? 'span.xyz *= (.51+.49*fade)*(1.-.25*shade);' : ''}
-      vec3 transformed = root.xyz + span.xyz * position.x;
-      vec2 across = vec2(-span.z,span.x);
+      // Collapse width as well as height so the last few pixels of a
+      // fading tuft never form a flat stripe across an inclined bank.
+      vec3 widthVector = span.xyz * sqrt(fade)*(1.-.27*shade);
+      vec3 transformed = root.xyz + widthVector * position.x;
+      if (eyeDistance < 20.) transformed += brush(root.xyz,h*t);
+      vec2 across = vec2(-widthVector.z,widthVector.x);
       ${
         ring
-          ? 'transformed.xz += normalize(across)*t*h*.34;'
+          ? 'transformed.xz += vec2(-axis.y,axis.x)*t*h*.23;'
           : 'transformed.xz += across * (.13*t*fade - .56*position.x*position.x);'
       }
       float gust = sin(dot(transformed.xz,vec2(.34,.22))-1.85*windTime);
       float ripple = sin(dot(transformed.xz,vec2(1.7,-1.1))-3.2*windTime);
       transformed.xz += vec2(.86,.5)*h*t*t*(.14*gust+.053*ripple);
-      transformed.y += (t-.095)*h - .036;
+      transformed.y += (t-.068)*h - .035;
 
-      float patchLight = sin(root.x*.91 + root.z*.51) + .68*cos(root.z*1.12-root.x*.47);
-      float light = .81 + .26*patchLight + .12*gust;
-      tint = mix(vec3(.12,.18,.16),vec3(1.16,1.24,.82),smoothstep(.0,.84,t))*light;
-      // Distant clumps lose contrast as their blades merge into the slope.
-      tint = mix(tint,vec3(.95,1.,.92),.69*smoothstep(32.,155.,eyeDistance));
-      tint = mix(tint,vec3(1.55,1.51,1.38),flower*t);
-      tint *= (1.-.64*shade)*mix(vec3(.69,.85,.77),vec3(1.18,1.,.83),smoothstep(-1.5,1.5,patchLight));
-      ${ring ? 'tint *= mix(vec3(.52,.72,.68),vec3(1.26,1.05,.82),smoothstep(.15,.64,surface.y));' : ''}
+      // The same noise drives the underlying turf and the standing grass.
+      float patchLight = ${ring ? 'moisture' : 'texture2D(patchMap,root.xz*.086).r'};
+      float dry = texture2D(patchMap,root.xz*.009).r+.51*(patchLight-.5);
+      float light = .64 + .71*patchLight + .09*gust;
+      tint = mix(vec3(.21,.32,.23),vec3(1.21,1.29,.94),smoothstep(.0,.81,t))*light;
+      tint *= mix(vec3(.52,.84,.83),vec3(1.18,1.04,.83),smoothstep(.31,.83,dry));
+      tint = mix(tint,vec3(1.27,1.35,1.29),flower*t);
+      tint *= (1.-.58*shade);
+      float back = max(0.,dot(normalize(root.xyz-cameraPosition),sunVector.xyz));
+      sunlit = (1.-.86*fadeSun*smoothstep(37.,57.,eyeDistance)*crownShadow(root.xyz))*(1.+.82*t*back*back);
+      ${ring ? `
+        vec3 tilt = normalize(vec3(-slope.x,1.75,-slope.y));
+        vNormal = normalMatrix * tilt;
+        tint *= mix(vec3(.54,.77,.69),vec3(1.12,1.08,.82),smoothstep(.12,.58,surface.y));
+      ` : ''}
     `
       )
+    brushVerge(shader)
     shader.fragmentShader =
-      'varying vec3 tint; varying float flower;\n' +
+      'varying vec3 tint; varying float flower, sunlit;\n' +
       'uniform sampler2D weeds; varying float herb;\n' +
+      (ring ? '' : 'uniform sampler2D wildArt;\n') +
       shader.fragmentShader
         .replace('#include <map_fragment>', `
+          ${ring ? '' : 'if (herb > 1.5) diffuseColor *= texture2D(wildArt, vMapUv); else'}
           diffuseColor *= herb > 0. ? texture2D(weeds, vMapUv) : texture2D(map, vMapUv);
         `)
         .replace(
@@ -122,17 +177,22 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
         ${
           ring
             ? `
-        diffuseColor.a = smoothstep(.043+.2*herb,.41+.36*herb,diffuseColor.a);
-        diffuseColor.rgb *= mix(vec3(.79,.94,.84),vec3(.86,1.01,.92),herb);
+        float bloom = flower*herb*smoothstep(.33,.72,vMapUv.y*2.);
+        diffuseColor.a = smoothstep(.045+.025*herb,.32+.15*herb-.11*bloom,diffuseColor.a);
+        diffuseColor.rgb *= mix(vec3(.46,.61,.52),vec3(.66,.79,.64),herb);
+        diffuseColor.rgb *= mix(vec3(1.),vec3(1.05,.82,.16),bloom*step(.5,vMapUv.x));
         `
             : `
-        if (herb > 0.) {
+        if (herb > 1.5) {
+          diffuseColor.a = smoothstep(.16,.71,diffuseColor.a);
+          diffuseColor.rgb *= vec3(.91,.97,.87);
+        } else if (herb > 0.) {
           // Keep the fine stems of clover and mugwort through the first mip levels.
           diffuseColor.a = smoothstep(.09,.55,diffuseColor.a);
           diffuseColor.rgb *= vec3(.91,.99,.89);
         } else {
           float fringe = smoothstep(.15,.43,diffuseColor.b);
-          diffuseColor.a = smoothstep(.59,.94,diffuseColor.a-.45*fringe*(1.-.73*flower));
+          diffuseColor.a = smoothstep(.64,.96,diffuseColor.a-.51*fringe*(1.-.59*flower));
           diffuseColor.rgb = max(vec3(.005), diffuseColor.rgb - diffuseColor.b*vec3(.73,.65,.56)*(1.-.57*flower));
         }
         `
@@ -145,7 +205,7 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
           '#include <normal_fragment_begin>',
           `
         #include <normal_fragment_begin>
-        normal = mat3(viewMatrix)*vec3(0.,1.,0.);
+        normal = ${ring ? 'normalize(vNormal)' : 'mat3(viewMatrix)*vec3(0.,1.,0.)'};
       `
         )
         .replace(
@@ -153,7 +213,7 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
           `
         #include <lights_fragment_end>
         reflectedLight.indirectDiffuse *= vec3(.79,.91,1.25);
-        reflectedLight.directDiffuse *= vec3(1.14,1.08,1.02);
+        reflectedLight.directDiffuse *= vec3(1.14,1.08,1.02)*sunlit;
       `
         )
   }
@@ -162,41 +222,52 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
 
 type Tile = { roots: number[]; spans: number[]; bounds: T.Box3 }
 
-// Blend between increasingly wide grass patches. No per-frame CPU planting
-// or instance uploads are needed, even when jumping to a distant camera.
+// Only the visible block addresses change. All planting stays on the GPU.
 function grassRings(scene: T.Scene, time: { value: number }, map: GrassMap, outer: boolean) {
-  const grid = new T.DataTexture(map.data, map.width, map.height, T.RGBAFormat, T.FloatType)
-  grid.needsUpdate = true
-  const origin = new T.Vector3(map.x, map.z, map.step)
+  const { grid, origin } = map
   const plane = new T.PlaneGeometry()
   for (let i = 0; i < 4; i++) plane.attributes.normal.setXYZ(i, 0, 1, 0)
-  const meshes: { mesh: T.Mesh; reach: number }[] = []
-  let previous = 0
-  for (const [spacing, reach, fan] of [
-    [0.218, 15, bladeFan(9, true)],
-    [0.41, 34, bladeFan(7, false)],
-    [0.83, 72, bladeFan(6, false)],
-    [1.73, 139, plane],
-    [3.8, 225, plane]
-  ] as const) {
-    const offsets = new T.InstancedBufferAttribute(grassCells(spacing, reach), 2)
+  const meshes: ((eye: T.Vector3, frustum: T.Frustum, edge: number) => void)[] = []
+  function layer(spacing: number, previous: number, reach: number, fan: T.BufferGeometry,
+    material: (reach: number, ring: Ring) => T.Material) {
+    const { blocks, collect } = grassBlocks(map, spacing, reach, fan === plane ? 4 : 2, previous)
+    const offsets = new T.InstancedBufferAttribute(blocks, 2, false, blockSize ** 2)
+    offsets.setUsage(T.DynamicDrawUsage)
     const geometry = new T.InstancedBufferGeometry()
     geometry.index = fan.index
     geometry.attributes = { ...fan.attributes }
     geometry.setAttribute('cellOffset', offsets)
-    geometry.instanceCount = offsets.count
     const layout = new T.Vector2(spacing, previous)
-    const material = fan === plane ? meadowMaterial : bladeMaterial
-    const mesh = new T.Mesh(geometry, material(time, reach, { grid, origin, layout }))
+    const mesh = new T.Mesh(geometry, material(reach, { grid, origin, layout }))
     mesh.receiveShadow = true
     mesh.frustumCulled = false
+    mesh.renderOrder = 1
     scene.add(mesh)
-    meshes.push({ mesh, reach })
-    previous = reach
+    meshes.push((eye, frustum, edge) => {
+      mesh.visible = eye.y < reach + map.highest && (!outer || edge < reach)
+      if (!mesh.visible) return
+      const count = collect(eye, frustum)
+      geometry.instanceCount = count * offsets.meshPerAttribute
+      mesh.visible = count > 0
+      if (!count) return
+      offsets.clearUpdateRanges()
+      offsets.addUpdateRange(0, count * 2)
+      offsets.needsUpdate = true
+    })
   }
-  return (eye: T.Vector3) => {
+  const blades = bladeMaterial.bind(null, time)
+  const flowers = meadowMaterial.bind(null, time)
+  layer(.218, 0, 15, bladeFan(9, true), blades)
+  layer(.41, 15, 34, bladeFan(7, false), blades)
+  layer(.59, 34, 68, bladeFan(6, false), blades)
+  layer(1.02, 68, 126, bladeFan(5, false), blades)
+  layer(1.78, 126, 212, bladeFan(4, false), blades)
+  layer(.87, 25, 82, plane, flowers)
+  layer(1.62, 82, 169, plane, flowers)
+  if (!outer) layer(1.24, 0, 26, fallenSpray(), litterMaterial)
+  return (eye: T.Vector3, frustum: T.Frustum) => {
     const edge = Math.min(eye.x + 240, 1680 - eye.x, eye.z + 240, 960 - eye.z)
-    for (const { mesh, reach } of meshes) mesh.visible = eye.y < reach + map.highest && (!outer || edge < reach)
+    for (const update of meshes) update(eye, frustum, edge)
   }
 }
 
@@ -216,10 +287,13 @@ export class GroundCover {
     // Keep occasional broad leaves among the grass on damp banks.
     if (kind === 'grass' && seed < .13 && height > .44 && Math.sin(.512*x+.23*z) + .57*Math.cos(.83*z-.17*x) > -.5)
       slot = 9
+    if (kind === 'leaves' && seed < .58) slot = 9
     if (kind === 'daisy' && seed < .37) slot = 10
+    if ((kind === 'plume' && seed < .32) || (kind === 'puff' && seed < .46)) slot = 11
     if (slot === 10) height *= .62
     const grass = slot === 0 || slot === 1
-    const aspect = slot === 10 ? 2.64 : grass ? 1.74 + .62 * seed : kind === 'plume' ? 1.36 : 1.68
+    const aspect = slot === 10 ? 2.64 : grass ? 1.74 + .62 * seed :
+      slot === 2 || slot === 4 || slot === 5 ? .96 + .24 * seed : 1.68
     const w = height * aspect
     const dx = Math.cos(angle) * w,
       dz = Math.sin(angle) * w
@@ -230,7 +304,7 @@ export class GroundCover {
         : 0
     if (Math.abs(dy) > w * 1.25) return
     // Tighter bounds keep dense banks out of the near pass around bends.
-    const size = grass ? 12 : 48
+    const size = grass ? 12 : level === undefined ? 32 : 48
     const tiles = grass ? this.verge : this.tiles
     const key = 2 * (Math.floor(x / size) + Math.floor(z / size) * 1024) + Number(!grass && level !== undefined)
     if (!tiles.has(key)) tiles.set(key, { roots: [], spans: [], bounds: new T.Box3() })
@@ -254,15 +328,19 @@ export class GroundCover {
     // High terraces and wall caps remain visible across the valley.
     const ranges = [83, 151]
     const materials = ranges.map(distance => meadowMaterial(time, distance))
-    const fieldFlowers = vergeFlowers(time)
+    const fieldFlowers = vergeFlowers(time, this.terrain)
     const blades = bladeFan(17, true)
+    const straight = straightIndex(blades)
     const grass = bladeMaterial(time, vergeReach)
     // Subdivision lets the blade tips bend independently of their roots.
     const patch = new T.PlaneGeometry(1, 1, 2, 2)
     // Use the same upward normal for shadow bias on both sides.
     const normals = patch.attributes.normal
     for (let i = 0; i < normals.count; i++) normals.setXYZ(i, 0, 1, 0)
-    const meshes: { mesh: T.Mesh; distance: number; bounds: T.Sphere }[] = []
+    const batches = new NearbyBatches()
+    function bladeDetail(mesh: T.Mesh, range: number) {
+      mesh.geometry.index = range > curvedReach ? straight : blades.index
+    }
     function batch({ roots, spans, bounds }: Tile, shape: T.BufferGeometry, material: T.Material, distance: number) {
       const geometry = new T.InstancedBufferGeometry()
       geometry.index = shape.index
@@ -270,32 +348,39 @@ export class GroundCover {
       geometry.setAttribute('root', new T.InstancedBufferAttribute(new Float32Array(roots), 4))
       geometry.setAttribute('span', new T.InstancedBufferAttribute(new Float32Array(spans), 4))
       geometry.instanceCount = roots.length / 4
-      geometry.boundingSphere = bounds.expandByScalar(2).getBoundingSphere(new T.Sphere())
+      geometry.boundingBox = bounds.expandByScalar(2)
+      geometry.boundingSphere = bounds.getBoundingSphere(new T.Sphere())
       const mesh = new T.Mesh(geometry, material)
       mesh.receiveShadow = true
-      scene.add(mesh)
-      meshes.push({ mesh, distance, bounds: geometry.boundingSphere })
-      return geometry.boundingSphere
+      batches.add({ mesh, reach: distance, bounds, detail: shape === blades ? bladeDetail : undefined })
+      return bounds
     }
     for (const [key, tile] of this.tiles) {
       const bounds = batch(tile, patch, materials[key & 1], ranges[key & 1])
       if (!(key & 1)) {
-        const stems = fieldFlowers(tile.roots, tile.spans, slots)
-        if (stems) {
-          scene.add(stems)
-          meshes.push({ mesh: stems, distance: 54, bounds })
+        for (const plume of [false, true]) {
+          const stems = fieldFlowers(tile.roots, tile.spans, slots, plume)
+          if (!stems) continue
+          batches.add({ mesh: stems, reach: 42, bounds })
         }
       }
     }
     for (const tile of this.verge.values()) batch(tile, blades, grass, vergeReach)
     this.verge.clear()
     this.tiles.clear()
+    batches.attach(scene)
     const updateGrass = grassRings(scene, time, this.terrain, false)
     const updateHills = grassRings(scene, time, this.hills, true)
-    return (eye: T.Vector3) => {
-      updateGrass(eye)
-      updateHills(eye)
-      for (const { mesh, distance, bounds } of meshes) mesh.visible = bounds.distanceToPoint(eye) < distance
+    const frustum = new T.Frustum(), clip = new T.Matrix4()
+    return (camera: T.Camera) => {
+      const eye = camera.position
+      camera.updateMatrixWorld()
+      frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+      updateGrass(eye, frustum)
+      updateHills(eye, frustum)
+      // Narrow strips on a steep bank can have a very large bounding
+      // sphere. Test the actual tile and submit only its visible detail.
+      batches.cull(eye, frustum)
     }
   }
 }

@@ -3,7 +3,7 @@ import { terrainDetail } from './terrain-detail.ts'
 import * as T from 'three'
 import { bed as ripples, clouds, eastRidge, westRidge, westernPass, kohan, panorama, terrain, riverTerrain, mudbank, retainingWall } from './materials.ts'
 import { Grid, Props, color, pick, random } from './geometry.ts'
-import { bridges, frame, paddies, ground, lookout, millEdge, nearby, piers, river, shopEdge, shore, smooth, water, width } from './map.ts'
+import { bridges, frame, paddies, inPaddy, ground, lookout, millEdge, nearby, piers, river, shopEdge, shore, smooth, water, width } from './map.ts'
 import { canopyShade, castShade, shadeGLSL } from './light.ts'
 import { landStep } from './grass.ts'
 import { netRacks } from './gardens.ts'
@@ -266,7 +266,29 @@ export function landscape(scene: T.Scene, props: Props) {
           const h=.29+.18*Math.cos(2.46*phase)
           props.cover.add(a,b,i%4?'sedge':'leaves',h,y+lip)
         }
-        if(i%5===1)props.place('foxtail',a,y+lip+.12,b,.5,.5,.48,0xcbce8f,phase)
+        if(Math.abs(i)%5===1)props.place('foxtail',a,y+lip+.12,b,.5,.5,.48,0xcbce8f,phase)
+        // Sedge roots hold the lip of an exposed terrace. Let fern tips
+        // hang down over the stones, with breaks where water runs off.
+        const drop = y - props.cover.terrain.elevation(u+x*2.7/w, v+z*2.7/d)
+        const patch = Math.cos(phase*.79) + .58*Math.sin(u*1.73 - v*.27)
+        if (drop > .81 && patch > -.27 && i%2) {
+          const h = .46 + .25*patch + .21*Math.sin(phase*7)**2
+          props.cover.add(a,b,i%3 ? 'leaves' : 'plume',h,y+lip-.11)
+          if (patch > .41 && i%3)
+            props.place('fern',a,y+lip+.14*h,b,1.66*h,h,1.38*h,0xb6cb6e,phase)
+        }
+        // The narrow bank below a wall has more area than its footprint
+        // on the map. Plant along its contours between the flooded beds.
+        if (drop > 1.55 && i%2 === 0) {
+          const reach = 2.96 + .61*Math.sin(phase*5.31)
+          const px = along ? u : u + sign*reach, pz = along ? v + sign*reach : v
+          if (inPaddy(px,pz) || nearby(px,pz).d < 8.5) continue
+          const base = props.cover.terrain.elevation(px,pz)
+          const h = 1.29 + .48*patch
+          props.cover.add(px,pz,i%3 ? 'leaves' : 'plume',h,base,along ? 0 : Math.PI/2)
+          if (patch > .25)
+            props.place('thicket',px,base+.24*h,pz,1.54*h,h,h,0xacc382,phase)
+        }
       }
     }
     rim.mesh(scene,mudbank)
@@ -281,11 +303,13 @@ export function landscape(scene: T.Scene, props: Props) {
     // Narrow upright leaves in rows, with open water between them.
     for (let i=-w+.72; i<w-.31; i+=.83)
       for (let j=-d+.69; j<d-.31; j+=.96) {
-        const phase = i*7.31+j*19.22
-        if(Math.cos(phase*23.4)>.96)continue
-        const h=.51+.095*Math.sin(phase)+.07*Math.sin(.82*i+j)
-        props.place('rice',cx+i+.063*Math.sin(j),y+.46*h,cz+j+.056*Math.cos(phase),h,h,h,
-          color(0xa6c758,.82+.31*Math.cos(phase*1.7)),phase)
+        const phase = i*7.31 + j*19.22 + cx
+        const growth = Math.cos(.57*i-.11*j) + .54*Math.sin(.88*j+cz)
+        if (Math.cos(phase*23.4) > .96 + .05*growth) continue
+        const h = .55 + .093*Math.sin(phase) + .076*growth
+        const w = h * (1.13 + .22*Math.sin(2.6*phase))
+        props.place('rice',cx+i+.063*Math.sin(j),y+.46*h,cz+j+.056*Math.cos(phase),w,h,w,
+          color(growth > .27 ? 0x88af39 : 0x9baa3c, .94+.23*Math.cos(phase*1.7)),phase)
       }
     bed.mesh(scene, waterMat, false)
   }
@@ -384,14 +408,28 @@ export function landscape(scene: T.Scene, props: Props) {
     else props.cover.add(x,z,i%3?'plume':'sedge',h*1.377)
   }
   // Reeds collect against the outcrops on the steep opposite bank.
-  for(let i=0;i<620;i++) {
-    const z=706+i*.1017
-    const x=river(z)+width(z)+3.42+3.13*Math.sin(i*2.35)
-    if(nearby(x,z).d<9.5) continue
-    const y=props.cover.terrain.elevation(x,z)
-    const size=.87+.63*Math.cos(z*.32)**2+.29*Math.sin(i*1.7)
-    if(i%5===0) props.place(i%15?'fern':'boxwood',x,y+.41*size,z,size*1.75,size*1.14,size*1.26,0xa3b887,i)
-    else props.cover.add(x,z,i%4?'plume':'sedge',size*1.41)
+  // Ferns follow the waterline and give way to twiggy shrubs uphill.
+  for (let i = 0; i < 620; i++) {
+    const z = 706 + i * .1017
+    const x = river(z) + width(z) + 3.42 + 3.13 * Math.sin(i * 2.35)
+    if (nearby(x, z).d < 9.5) continue
+    const y = props.cover.terrain.elevation(x, z)
+    const rise = y - water(z)
+    const patch = Math.cos(z * .32) + .42 * Math.sin(1.7 * z + x)
+    const h = .83 + .28 * patch + .31 * Math.sin(i * 1.7)
+    if (i % 5) {
+      props.cover.add(x, z, i % 4 ? 'plume' : 'sedge', h * 1.43)
+    } else if (rise > .03 && patch > -.94) {
+      if (rise > 1.24 && i % 3 === 0) {
+        props.place('thicket', x, y + .24 * h, z, 2.52 * h, 1.38 * h, 1.84 * h, 0xacc687, i)
+        props.place('shadeLeaves', x, y, z, 1.47 * h, .83 * h, h, 0xdef1be, i + .62)
+        castShade(x, z, 1.4 * h, .54)
+      } else {
+        props.place('woodFern', x, y + .31 * h, z, 1.72 * h, h, h, 0x8db88d, i)
+        if (patch > -.31)
+          props.place('swordFern', x, y, z, 1.27 * h, 1.46 * h, 1.27 * h, 0xc3ca8d, i + .79)
+      }
+    }
   }
   return waterMat.uniforms.time
 }

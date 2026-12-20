@@ -1,5 +1,62 @@
 import * as T from 'three'
 
+type Batch = {
+  mesh: T.Mesh
+  bounds: T.Box3
+  reach: number
+  detail?: (mesh: T.Mesh, distance: number) => void
+}
+
+// Each member is a static batch in world space. Keep the whole set in
+// the scene for shader warmup, but skip matrix walks through hidden
+// regions on every reflection, mirror and main camera pass.
+class Region extends T.Group {
+  zone = new T.Box3()
+  batches: Batch[] = []
+  override updateMatrixWorld(force?: boolean) {
+    if (this.visible || force) super.updateMatrixWorld(force)
+  }
+}
+
+export class NearbyBatches {
+  private regions = new Map<number, Region>()
+  private zone = new T.Box3()
+
+  add(batch: Batch) {
+    const { mesh, bounds, reach } = batch
+    // Group by the centre of each box. The union includes the full
+    // footprint plus the material's fade distance in every direction.
+    const side = 96
+    const x = Math.floor((bounds.min.x + bounds.max.x) / (2 * side))
+    const z = Math.floor((bounds.min.z + bounds.max.z) / (2 * side))
+    const key = x + 1024 * z
+    let region = this.regions.get(key)
+    if (!region) {
+      region = new Region()
+      this.regions.set(key, region)
+    }
+    region.add(mesh)
+    region.zone.union(this.zone.copy(bounds).expandByScalar(reach))
+    region.batches.push(batch)
+  }
+
+  attach(parent: T.Object3D) {
+    for (const region of this.regions.values()) parent.add(region)
+  }
+
+  cull(eye: T.Vector3, frustum?: T.Frustum) {
+    for (const region of this.regions.values()) {
+      region.visible = region.zone.containsPoint(eye)
+      if (!region.visible) continue
+      for (const { mesh, bounds, reach, detail } of region.batches) {
+        const range = bounds.distanceToPoint(eye)
+        mesh.visible = range < reach && (!frustum || frustum.intersectsBox(bounds))
+        if (mesh.visible && detail) detail(mesh, range)
+      }
+    }
+  }
+}
+
 // In the multisampled pass fade the coverage of the mask itself. In the
 // lighter temporal pass rotate the threshold with the projection samples.
 export const coverage = { value: new T.Vector2() }

@@ -1,8 +1,8 @@
 import { facade, siding, surroundings } from './architecture.ts'
 import { erosion } from './erosion.ts'
 import { skylight } from './daylight.ts'
-import { chassisToShadow, rearLight, shadowProjection, silhouette } from './vehicleLighting.ts'
-import { canopyShade, localShadows, shadeGLSL } from './light.ts'
+import { carSpace, chassisToShadow, rearLight, shadowProjection, silhouette } from './vehicleLighting.ts'
+import { canopyShade, forestGLSL, forestShadow, localShadows, shadeGLSL, woodlandLight } from './light.ts'
 import {yardMap,surveyUV} from './homesteads.ts'
 import * as T from 'three'
 
@@ -58,7 +58,6 @@ const relief = normalTile('wash')
 relief.wrapS = relief.wrapT = T.MirroredRepeatWrapping
 export const bed = erosion()
 export const reeds = paint('susuki', 1, 2)
-export const seedGrass = paint('orchard', 1, 2)
 const asphalt = paint('binder', 1, 12)
 // The road also needs two shadow maps and a reflection probe. Put the
 // surveyed hard surfaces on one sampler, including separate mip chains.
@@ -79,6 +78,7 @@ const slab = paint('kyoryo',1,12)
 slab.wrapS=slab.wrapT=T.RepeatWrapping
 const patches = paint('patches', 1, 8)
 const humus = paint('ochiba', 1, 8)
+const duff = paint('duff', 1, 4)
 gravel.wrapS = gravel.wrapT = asphalt.wrapS = asphalt.wrapT = T.RepeatWrapping
 const chips = paint('flaking', 1, 8)
 const pitting = surfaceTile('flaking')
@@ -152,6 +152,7 @@ export const mirrorPaint = new T.MeshPhongMaterial({
   specular: 0x565253, shininess: 27, side: T.DoubleSide
 })
 const grass = paint('kaya')
+const pasture = paint('grass', 1, 4)
 const stone = paint('basalt')
 stone.wrapS = stone.wrapT = T.RepeatWrapping
 const cedar = paint('cladding')
@@ -210,6 +211,20 @@ export const entry = facade(paint('machiya', 1, 8), 'entry')
 export const store = facade(paint('shouten', 1, 8), 'shop')
 export const bark = new T.MeshLambertMaterial({ map: paint('sugiBark') })
 bark.map!.wrapS = bark.map!.wrapT = T.RepeatWrapping
+bark.onBeforeCompile = shader => {
+  woodlandLight(shader)
+  shader.vertexShader = 'varying vec3 woodTint;\n' + shader.vertexShader.replace('#include <uv_vertex>', `
+    #include <uv_vertex>
+    vec2 shift = fract(instanceMatrix[3].xz * vec2(.337,.671));
+    vMapUv += shift;
+    float shade = smoothstep(-.08,.32,position.y);
+    woodTint = mix(vec3(.26,.39,.23),vec3(.76,.71,.64),shade)*(.61+.57*shift.x);
+  `)
+  shader.fragmentShader = 'varying vec3 woodTint;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
+    #include <map_fragment>
+    diffuseColor.rgb *= woodTint;
+  `)
+}
 export const pearArt = paint('nashi', 1, 2)
 export const vegetables = paint('hatake', 1, 4)
 export const harbour = paint('harbour', 1, 8)
@@ -247,34 +262,45 @@ cherryWood.onBeforeCompile = shader => {
     specularStrength *= 1. - .82 * wood.b;
   `)
 }
-// Sample a different vertical strip per tree, keeping the base in shade.
+// The flare at the base is a separate, terrain-conforming mesh. Project
+// moss in world space so the patches cross from the trunk onto its roots.
 forestBark.onBeforeCompile = shader => {
-  shader.uniforms.moss = { value: humus }
+  woodlandLight(shader)
+  shader.uniforms.moss = { value: duff }
+  shader.uniforms.dampness = { value: bed }
+  const varyings = 'varying vec2 mossUV; varying float rootHeight;\n'
   shader.vertexShader =
-    'varying float rootShade;\n' +
+    varyings +
     shader.vertexShader.replace(
       '#include <uv_vertex>',
       `#include <uv_vertex>
      vec2 shift = fract(instanceMatrix[3].xz * vec2(.337,.671));
      vMapUv = vMapUv*vec2(2.,1.4) + shift;
      vNormalMapUv = vMapUv;
-     rootShade = smoothstep(-.02,.36,position.y);`
-    )
+     rootHeight = position.y * length(instanceMatrix[1].xyz);`
+    ).replace('#include <project_vertex>', `
+      #include <project_vertex>
+      vec3 woodPos = (instanceMatrix*vec4(transformed,1.)).xyz;
+      mossUV = (woodPos.xz + vec2(.38,-.79)*woodPos.y)*.69;
+    `)
   shader.fragmentShader =
-    'uniform sampler2D moss; varying float rootShade;\n' +
+    varyings + 'uniform sampler2D moss, dampness;\n' +
     shader.fragmentShader.replace('#include <normal_fragment_maps>',`
       vec4 ridges=texture2D(normalMap,vNormalMapUv);
-      normal=normalize(tbn*vec3(ridges.rg*2.-1.,.865));
-      specularStrength *= (1.-.73*ridges.b);
+      float foot = 1.-smoothstep(.23,2.47,rootHeight);
+      float ledge = (normal*mat3(viewMatrix)).y;
+      // Favour wet crevices and the upper surfaces of exposed roots.
+      vec3 velvet = texture2D(moss,mossUV).rgb;
+      float wet = texture2D(dampness,mossUV*.37).r;
+      float growth = smoothstep(.66,.93,wet+.23*ledge+.24*(1.-ridges.a)+.68*(velvet.g-velvet.r));
+      growth *= foot*(.47+.48*smoothstep(-.19,.67,ledge));
+      normal=normalize(tbn*vec3((ridges.rg*2.-1.)*(1.-.55*growth),.865));
+      specularStrength *= (1.-.73*ridges.b)*(1.-.89*growth);
       diffuseColor.rgb *= .46+.84*ridges.a;
-    `).replace(
-      '#include <map_fragment>',
-      `#include <map_fragment>
-     vec3 mossy = texture2D(moss,vMapUv*vec2(1.2,1.8)).rgb;
-     float lichens = smoothstep(.133,.194,mossy.g + .10*(1.-rootShade));
-     diffuseColor.rgb = mix(diffuseColor.rgb,mossy*vec3(.46,1.63,.43),lichens*(1.-.92*rootShade));
-     diffuseColor.rgb *= mix(vec3(.59,.71,.46),vec3(1.24,1.21,1.14),rootShade);`
-    )
+      diffuseColor.rgb *= mix(vec3(.47,.57,.45),vec3(1.04,1.02,.94),smoothstep(.03,3.8,rootHeight));
+      vec3 cushion = vec3(.47,.86,.12)*(.037+1.23*velvet.g);
+      diffuseColor.rgb = mix(diffuseColor.rgb,cushion,growth);
+    `)
 }
 // One shared sheet supplies end grain, woven tarp, kerbs and shingle.
 export const margins = paint('margins', 1, 6)
@@ -450,10 +476,6 @@ export async function uploadArtwork(renderer:T.WebGLRenderer, progress:(fraction
   renderer.domElement.addEventListener('webglcontextrestored',fillPavement)
 }
 
-// Project the moving footprint onto the actual receiving surfaces. A separate
-// flat shadow plane intersects the road when the tires straddle the verge.
-export const carSpace = new T.Matrix4()
-
 // The landscape shadow map only updates every few dozen metres. Project a
 // separate small mask from the actual car, reusing its wheel and body meshes.
 export function carShadow(car: T.Object3D, sun: T.Vector3) {
@@ -584,23 +606,28 @@ function terrainMaterial(road: boolean, river = false) {
   material.customProgramCacheKey = () => (road ? 'road' : river ? 'riverbank' : 'ground')
   material.onBeforeCompile = shader => {
     shader.uniforms.detail = { value: road ? asphalt : grass }
+    // Keep tree shade continuous across the edges of cuttings and paths.
+    // The path UVs follow the ribbon, so sample litter in world space.
+    shader.uniforms.patchMap = { value: bed }
+    shader.uniforms.humus = { value: humus }
+    shader.uniforms.fadeSun = localShadows
+    shader.uniforms.forestShadow = { value: forestShadow }
+    shader.uniforms.canopyShade = { value: canopyShade }
+    shader.vertexShader = 'varying vec3 slopeUV;\n' + shader.vertexShader.replace(
+      '#include <uv_vertex>', `
+        #include <uv_vertex>
+        slopeUV = position / 7.;`)
+    shader.fragmentShader = shadeGLSL + forestGLSL +
+      'varying vec3 slopeUV; uniform sampler2D humus, patchMap;\n' + shader.fragmentShader
+    if (road) shader.fragmentShader = 'uniform float fadeSun;\n' + shader.fragmentShader
     if (!road) {
       shader.uniforms.yards={value:yardMap}
       shader.uniforms.fields={value:fields}
-      shader.uniforms.patchMap={value:bed}
-      shader.uniforms.fadeSun=localShadows
-      shader.uniforms.humus = { value: humus }
+      shader.uniforms.duff = { value: duff }
+      shader.uniforms.sward = { value: pasture }
       shader.uniforms.beach = { value: margins }
-      shader.uniforms.canopyShade = { value: canopyShade }
-      shader.vertexShader =
-        'varying vec3 slopeUV;\n' +
-        shader.vertexShader.replace(
-          '#include <uv_vertex>',
-          `#include <uv_vertex>
-         slopeUV = position / 7.;`
-        )
       shader.fragmentShader =
-        shadeGLSL + shoreGLSL + 'varying vec3 slopeUV; uniform sampler2D humus, fields, patchMap;\n' + shader.fragmentShader
+        shoreGLSL + 'uniform sampler2D duff, sward, fields;\n' + shader.fragmentShader
     }
     shader.fragmentShader =
       'uniform sampler2D detail;\n' +
@@ -614,6 +641,14 @@ function terrainMaterial(road: boolean, river = false) {
         vec3 tar = texture2D(detail, vMapUv * 1.65).rgb;
         float paved = 1. - smoothstep(.21, .46, vColor.r);
         diffuseColor.rgb *= mix(dirt * vec3(1.48,1.58,1.89), tar * 7., paved);
+        vec2 groundXZ = slopeUV.xz*7.;
+        float shade = shelter(groundXZ);
+        float tussock = texture2D(patchMap,groundXZ*.086).r;
+        float clover = texture2D(patchMap,groundXZ*.39).r;
+        float rim = smoothstep(.23,.52,abs(vMapUv.x-.5)+.21*(clover-.48));
+        float litter = shade*(.15+.73*rim+.26*(tussock-.5));
+        vec3 fallen = texture2D(humus,slopeUV.xz*1.95).rgb*vec3(1.21,1.31,1.17);
+        diffuseColor.rgb = mix(diffuseColor.rgb,fallen,litter)*(1.-.52*shade);
       `
           : `
         vec3 n = abs(normalize(cross(dFdx(slopeUV),dFdy(slopeUV))));
@@ -632,15 +667,29 @@ function terrainMaterial(road: boolean, river = false) {
         vec2 groundXZ = slopeUV.xz*7.;
         float dryness = texture2D(patchMap,groundXZ*.009).r;
         float tussock = texture2D(patchMap,groundXZ*.086).r;
-        float straw = smoothstep(.34,.83,dryness+.42*(tussock-.5));
-        pasture *= mix(vec3(.59,.82,.83),vec3(1.19,1.04,.89),straw)*(.82+.34*tussock);
+        float clover = texture2D(patchMap,groundXZ*.39).r;
+        float straw = smoothstep(.31,.83,dryness+.51*(tussock-.5)+.28*(clover-.5));
+        pasture *= mix(vec3(.56,.78,.85),vec3(1.21,1.03,.82),straw)*(.51+.49*tussock+.46*clover);
+        // A larger footprint keeps individual tufts legible beyond the
+        // geometric blades. Distort low frequencies to hide repeating clumps.
+        vec2 rootsUV = mat2(.038,.023,-.023,.038)*groundXZ+.072*vec2(dryness,tussock);
+        float blades = texture2D(sward,rootsUV,-.37).g;
+        float distant = smoothstep(18.,74.,length(vViewPosition));
+        pasture *= mix(1.,clamp(.19+3.51*blades,.48,1.68),.34+.48*distant);
         // Patchy spring grass between the houses stays green from above,
         // under the sparse tips that show above the closely cut lawn.
         float village = (1.-smoothstep(191.,244.,abs(slopeUV.x*7.-384.)))
                          *smoothstep(558.,626.,slopeUV.z*7.);
         pasture *= mix(vec3(1.),vec3(.69,1.04,.84),village);
-        vec3 litter = floorTile * vec3(4.41,3.34,13.) + vec3(.028,.026,.067);
-        vec3 growth = mix(pasture,litter,smoothstep(.05,.56,shade+.68*bank));
+        // Fern colonies, wet moss and leaf litter extend through the
+        // shade of a stand, with broken borders around individual trees.
+        vec2 mossUV = mat2(.69,-.72,.72,.69)*(slopeUV.xz+n.xz*slopeUV.y);
+        vec3 moss = texture2D(duff,mossUV,-.35).rgb;
+        float damp = smoothstep(.34,.81,.64*tussock+.37*clover+.08*bank+.23*(moss.g-.1));
+        vec3 litter = floorTile * vec3(5.23,3.39,11.9) + vec3(.022,.02,.036);
+        litter = mix(litter,moss*vec3(1.81,2.37,8.1),.093+.84*damp);
+        float cover = smoothstep(.12,.77,shade+.59*bank+.35*(tussock-.5)+.24*(clover-.5));
+        vec3 growth = mix(pasture,litter,cover);
         // Moist north faces, dry grass on the brows of the terraces.
         // Sample a second projection on steep faces to avoid vertical streaks.
         if (bank > .01) {
@@ -653,8 +702,24 @@ function terrainMaterial(road: boolean, river = false) {
         }
       `
       )
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `
+      #include <lights_fragment_end>
+      float canopy = crownShadow(slopeUV*7.);
+      float beyond = fadeSun*smoothstep(37.,57.,length(vViewPosition));
+      float gaps = smoothstep(.23,.87,clover+.38*(tussock-.5));
+      reflectedLight.directDiffuse *= 1.-beyond*canopy*(.98-.31*gaps);
+      reflectedLight.indirectDiffuse *= 1.-.07*shade;
+    `)
     if(!road) {
       shader.fragmentShader=shader.fragmentShader
+        .replace('#include <normal_fragment_maps>', `
+          // Small-scale relief fades as the footprint crosses several blades.
+          float height = mix(grass.g,moss.g,cover);
+          vec3 relief = cross(dFdx(vViewPosition),normal)*dFdy(height)
+                      + cross(normal,dFdy(vViewPosition))*dFdx(height);
+          float area = max(1e-5,abs(dot(cross(dFdx(vViewPosition),dFdy(vViewPosition)),normal)));
+          normal = normalize(normal + relief * (.041*lawn/area));
+        `)
         .replace('void main() {',yardGLSL+'void main() {')
         .replace('#include <color_fragment>', `
           #include <color_fragment>

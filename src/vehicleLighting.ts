@@ -9,6 +9,9 @@ export const silhouette = new T.WebGLRenderTarget(resolution, resolution, {
 })
 export const shadowProjection = new T.Matrix4()
 export const chassisToShadow = new T.Matrix4()
+// Shared by projected shadows, falling petals and the grass at the tyres.
+export const carSpace = new T.Matrix4()
+export const airflow = { value: 0 }
 // Shared by the car's stop rings and their reflection in standing water.
 export const rearLight = { value: 0 }
 

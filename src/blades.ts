@@ -1,9 +1,18 @@
 import * as T from 'three'
-import { grassRoot, grassUniforms } from './grass.ts'
-import { canopyShade, leafShadows, shadeGLSL } from './light.ts'
+import { brushVerge, grassRoot, grassUniforms } from './grass.ts'
+import { canopyShade, forestGLSL, forestShadow, localShadows, leafShadows, shadeGLSL } from './light.ts'
 import { skylight } from './daylight.ts'
 
 export type Ring = { grid: T.DataTexture; origin: T.Vector3; layout: T.Vector2 }
+
+// Collapse the bend onto the straight chord before dropping the middle
+// row from the verge index. Each triangle retains its own root and tip.
+export const curvedReach = 16
+export function straightIndex(fan: T.BufferGeometry) {
+  const index = []
+  for (let k = 0; k < fan.attributes.position.count; k += 5) index.push(k, k + 1, k + 4)
+  return new T.Uint16BufferAttribute(index, 1)
+}
 
 // A fan of ribbons with independent roots, lean, twist and length. At
 // middle distance each ribbon collapses to a single pointed triangle.
@@ -55,9 +64,12 @@ export function bladeMaterial(time: { value: number }, reach: number, ring?: Rin
       shader.uniforms.groundGrid = { value: ring.grid }
       shader.uniforms.gridOrigin = { value: ring.origin }
       shader.uniforms.ring = { value: ring.layout }
+      shader.uniforms.forestShadow = { value: forestShadow }
+      shader.uniforms.fadeSun = localShadows
     }
-    const varyings = 'varying vec3 pigment; varying float transmission;\n'
+    const varyings = 'varying vec3 pigment; varying float transmission, sunlight;\n'
     shader.vertexShader = varyings + shadeGLSL + `
+      ${ring ? forestGLSL + 'uniform float fadeSun;' : ''}
       uniform float windTime, reach;
       uniform vec4 sunVector;
       attribute vec4 blade;
@@ -65,9 +77,9 @@ export function bladeMaterial(time: { value: number }, reach: number, ring?: Rin
     ` + shader.vertexShader.replace('#include <begin_vertex>', `
       ${ring ? grassRoot + `
         // The coarser rings stand in for several overlapping tufts.
-        float height = (.39+.28*spacing) * growth * (.61+.75*seed.y) * inset * rise;
-        vec2 spread = vec2(min(.55*spacing,.79*surface.z));
-        float breadth = .051 * spacing;
+        float height = (.41+.22*min(spacing,1.)) * growth * (.66+.66*seed.y) * inset * rise;
+        vec2 spread = vec2(min(.53*spacing,.79*surface.z));
+        float breadth = min(.055,.041*spacing);
         float fertility = smoothstep(.08,.44,surface.y);
       ` : `
         float dist = distance(cameraPosition,root.xyz);
@@ -87,16 +99,20 @@ export function bladeMaterial(time: { value: number }, reach: number, ring?: Rin
       float shade = shelter(p);
       float fade = 1.-smoothstep(.66*reach,reach,dist);
       float t = position.y;
-      float h = height * position.z * (1.-.56*shade) * fade;
+      float h = height * position.z * (1.-.57*shade)*fade;
+      h *= 1.-.57*smoothstep(.42,.93,shade);
       // The whole patch bends with the gust. Finer turbulence and twist
       // act mainly on the lighter tip, leaving the base in the soil.
       float gust = sin(dot(p,vec2(.34,.22))-1.85*windTime);
       float flutter = sin(dot(p,vec2(2.4,-1.7))-3.2*windTime+blade.w);
-      vec2 bend = direction*(.14+.68*blade.z*blade.z) + vec2(.86,.5)*(.27*gust+.1*flutter);
-      vec2 tangent = normalize(vec2(-direction.y,direction.x)+direction*(blade.w+.64*t));
-      vec2 edge = tangent * position.x * breadth * (.86+.25*blade.w);
-      vec2 offset = edge + bend*h*t*(.24+.76*t);
+      vec2 bend = direction*(.14+.68*blade.z*blade.z) + vec2(.86,.5)*(.22*gust+.084*flutter);
+      float straight = ${ring ? '0.' : `smoothstep(10.,${curvedReach}.,dist)`};
+      vec2 tangent = normalize(vec2(-direction.y,direction.x)+direction*(blade.w+.64*t*(1.-straight)));
+      float side = mix(position.x,sign(position.x)*(1.-t),straight);
+      vec2 edge = tangent * side * breadth * (.86+.25*blade.w)*sqrt(fade);
+      vec2 offset = edge + bend*h*t*mix(.24+.76*t,1.,straight);
       vec3 transformed = vec3(p.x+offset.x,root.y+dot(foot,slope)-.025+h*t,p.y+offset.y);
+      if (dist < 20.) transformed += brush(vec3(p.x,root.y+dot(foot,slope),p.y),h*t);
 
       // Wrapped leaf normals soften edge-on lighting. Forward scattering
       // catches the sun through the thin upper leaf, inside the shadow term.
@@ -104,20 +120,32 @@ export function bladeMaterial(time: { value: number }, reach: number, ring?: Rin
       vec3 view = normalize(cameraPosition-root.xyz);
       float back = max(0.,dot(-view,sunVector.xyz));
       transmission = t * back*back * (.48+.76*abs(dot(leaf,sunVector.xyz)));
-      vNormal = normalMatrix * normalize(vec3(0.,1.,0.)+leaf*.51);
-      float tone = .5+.26*sin(dot(p,vec2(.74,.49)))+.18*cos(dot(p,vec2(1.33,-.83)));
-      float dry = smoothstep(.43,1.08,tone+.23*blade.w-.18*fertility-.46*shade);
-      vec3 green = mix(vec3(.051,.125,.027),vec3(.215,.36,.047),fertility);
-      vec3 tip = mix(green,vec3(.49,.414,.106),dry);
-      pigment = mix(vec3(.016,.029,.009),tip,t*(1.46-.46*t))
-                * (.82+.21*blade.w+.14*gust+.23*tone)*(1.-.48*shade);
+      vNormal = normalMatrix * normalize(vec3(-.39*slope.x,1.,-.39*slope.y)+leaf*.57);
+      float tone = .5+.26*sin(dot(p,vec2(.41,.21)))+.23*cos(dot(p,vec2(1.13,-.83)));
+      float dry = smoothstep(.39,1.04,tone+.21*blade.w-.13*fertility-.46*shade);
+      vec3 green = mix(vec3(.055,.122,.025),vec3(.201,.323,.044),fertility);
+      vec3 tip = mix(green,vec3(.51,.371,.097),dry);
+      float far = smoothstep(22.,88.,dist);
+      vec3 straw = mix(vec3(.018,.034,.008),green*.57,far);
+      tip = mix(tip,green*1.04,.59*far);
+      transmission *= 1.-.57*far;
+      pigment = mix(straw,tip,t*(1.46-.46*t))
+                * (.76+.23*blade.w+.12*gust+.27*tone)*(1.-.48*shade);
+      sunlight = 1.;
+      ${ring ? `
+        if (dist>37.) {
+          float dim = fadeSun*smoothstep(37.,57.,dist)*crownShadow(root.xyz);
+          sunlight -= .88*dim;
+        }
+      ` : ''}
     `)
+    brushVerge(shader)
     shader.fragmentShader = varyings + shader.fragmentShader
       .replace('#include <color_fragment>', 'diffuseColor.rgb *= pigment;')
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);')
       .replace('#include <lights_fragment_end>', `
         #include <lights_fragment_end>
-        reflectedLight.directDiffuse *= 1.+vec3(1.65,1.32,.54)*transmission;
+        reflectedLight.directDiffuse *= sunlight*(1.+vec3(1.65,1.32,.54)*transmission);
       `)
   }
   return mat

@@ -48,7 +48,33 @@ export function sunflower(tilt: number, phase: number) {
     }
     parts.push(leaf.rotateY(j * 2.4 + phase).translate(0, y, bend(y)))
   }
-  const plant = mergeGeometries(parts)
-  plant.computeVertexNormals()
-  return plant
+  const detailed = mergeGeometries(parts)
+  detailed.computeVertexNormals()
+
+  // Skip intermediate rows once the stalk is about one pixel wide.
+  // Reuse the original vertices so texture coordinates, normals and the
+  // curled rim of the flower survive the change to the middle distance.
+  const indices: number[] = []
+  let base = 0
+  function grid(part: T.BufferGeometry, rows: number[], columns: number[]) {
+    const stride = columns[columns.length - 1] + 1
+    for (let j = 1; j < rows.length; j++) {
+      const top = base + stride * rows[j - 1], bottom = base + stride * rows[j]
+      for (let i = 1; i < columns.length; i++) {
+        const l = columns[i - 1], r = columns[i]
+        // All the vertices on each pole of the calyx coincide.
+        if (part !== calyx || j > 1) indices.push(top + l, bottom + l, top + r)
+        if (part !== calyx || j < rows.length - 1) indices.push(bottom + l, bottom + r, top + r)
+      }
+    }
+    base += part.attributes.position.count
+  }
+  grid(stalk, [0, 1, 3, 6, 9], [0, 2, 4, 6])
+  grid(calyx, [0, 2, 3, 5], [0, 2, 4, 6, 8, 10])
+  grid(bloom, [0, 2, 4, 6, 8], [0, 2, 4, 6, 8])
+  for (const leaf of parts.slice(3)) grid(leaf, [0, 1, 3], [0, 1, 2])
+  const far = new T.BufferGeometry()
+  far.attributes = { ...detailed.attributes }
+  far.setIndex(indices)
+  return { detailed, far }
 }

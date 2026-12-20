@@ -600,8 +600,8 @@ let resting = 0
 // camera, including materials first seen around a bend or in a mirror.
 async function prepareDrive() {
   positionCamera()
-  props.cull(camera.position)
-  showMeadow(camera.position)
+  props.cull(camera, scene.fog ? fog.density : 0)
+  showMeadow(camera)
   drawShadow(renderer)
   probe.update(vehicle.car.visible ? vehicle.car : camera)
   sky.position.copy(camera.position)
@@ -647,8 +647,8 @@ renderer.setAnimationLoop((now) => {
   windTime.value = time.value = now / 1000
   floatBoats(time.value,camera.position)
   flutter(time.value,camera.position,mode==='drive'||replay ? car.forward : mode==='route'&&playing?22:0)
-  showMeadow(camera.position)
-  props.cull(camera.position)
+  showMeadow(camera)
+  props.cull(camera, scene.fog ? fog.density : 0)
   if (mode !== 'map') probe.update(vehicle.car.visible ? vehicle.car : camera)
   sky.position.copy(camera.position)
   if(mode!=='map') reflectBoats(camera)

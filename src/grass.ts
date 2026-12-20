@@ -1,4 +1,29 @@
 import { lerp } from './map.ts'
+import { airflow, carSpace } from './vehicleLighting.ts'
+import { Box3, DataTexture, FloatType, type Frustum, RGBAFormat, Vector3, type WebGLProgramParametersWithUniforms } from 'three'
+
+// Use the same speed and vehicle transform as the loose petals. The
+// pressure field is relative to the chassis so pausing or seeking a replay
+// needs no simulation history. The tips spring back behind the rear axle.
+export function brushVerge(shader: WebGLProgramParametersWithUniforms) {
+  shader.uniforms.carSpace = { value: carSpace }
+  shader.uniforms.airflow = airflow
+  shader.vertexShader = `
+    uniform mat4 carSpace;
+    uniform float airflow;
+    vec3 brush(vec3 foot, float height) {
+      vec3 p = (carSpace * vec4(foot,1.)).xyz;
+      if (abs(p.x)>3. || abs(p.z)>9. || abs(p.y)>1.7) return vec3(0.);
+      float contact = length(max(abs(p.xz)-vec2(.88,2.24),0.));
+      float press = 1.-smoothstep(.0,.54,contact);
+      float wake = airflow*smoothstep(-2.8,.7,p.z)*(1.-smoothstep(2.4,8.7,p.z));
+      wake *= 1.-smoothstep(.86,2.87,abs(p.x));
+      float side = clamp(p.x*3.,-1.,1.)*(.46*press+(.26+.12*sin(2.3*p.z))*wake);
+      vec3 push = vec3(side,-max(.97*press,.27*wake),.31*wake);
+      return (push*mat3(carSpace)) * max(0.,height);
+    }
+  ` + shader.vertexShader
+}
 
 // Match each elevation grid exactly, including its shared tile boundaries.
 // Keep building clearance separate from the path and water clearance.
@@ -11,6 +36,8 @@ export class GrassMap {
   readonly width: number
   readonly height: number
   readonly data: Float32Array
+  readonly grid: DataTexture
+  readonly origin: Vector3
   highest = -Infinity
 
   constructor(x: number, z: number, step: number, width: number, height: number) {
@@ -20,6 +47,11 @@ export class GrassMap {
     this.width = width
     this.height = height
     this.data = new Float32Array(width * height * 4)
+    // Both the cedar roots and the grass use the final terrain samples.
+    // Fill the CPU array during construction, then upload it only once.
+    this.grid = new DataTexture(this.data, width, height, RGBAFormat, FloatType)
+    this.grid.needsUpdate = true
+    this.origin = new Vector3(x, z, step)
   }
 
   set(x: number, z: number, y: number, color: { r: number; g: number }, clearance: number) {
@@ -54,13 +86,23 @@ export class GrassMap {
   // The terrain triangles share the NW–SE diagonal. The shader below uses
   // the same interpolation as these individually planted roadside tufts.
   elevation(x: number, z: number) {
+    return this.sample(x, z, 0)
+  }
+
+  canPlant(x: number, z: number, radius: number) {
+    if (x < this.x || x > this.x + (this.width - 1) * this.step ||
+        z < this.z || z > this.z + (this.height - 1) * this.step) return false
+    return this.sample(x, z, 1) > .04 && this.sample(x, z, 2) > radius && this.sample(x, z, 3) > radius
+  }
+
+  private sample(x: number, z: number, channel: number) {
     const u = (x - this.x) / this.step,
       v = (z - this.z) / this.step
     const i = Math.min(this.width - 2, Math.floor(u)),
       j = Math.min(this.height - 2, Math.floor(v))
     const dx = u - i,
       dz = v - j
-    const k = 4 * (j * this.width + i)
+    const k = 4 * (j * this.width + i) + channel
     const a = this.data[k],
       b = this.data[k + 4 * (this.width + 1)]
     return dx > dz
@@ -118,11 +160,94 @@ export function grassCells(spacing: number, reach: number) {
   return new Int16Array(cells)
 }
 
-// Each ring is a stable world lattice. Moving the eye recycles only the
-// outermost rows, where the blades have already faded out.
-export const grassUniforms = `
+// One instance attribute addresses an entire 8x8 block. Test the bounds
+// of the terrain samples that can contribute to it, including both ends
+// of the interpolation. A block can span the edge of a road or a cliff.
+export const blockSize = 8
+export function grassBlocks(map: GrassMap, spacing: number, reach: number, padding: number, previous = 0) {
+  const stride = spacing * blockSize
+  const offsets = grassCells(stride, reach)
+  const blocks = new Int16Array(offsets.length)
+  const box = new Box3()
+  // The terrain is static after planting. Reuse its height intervals
+  // until the camera crosses a block boundary, including during an orbit.
+  const intervals = new Float32Array(offsets.length * 2)
+  let ox = Infinity, oz = Infinity, size = 0
+  function scan() {
+    const { data, step, width, height } = map
+    size = 0
+    for (let k = 0; k < offsets.length; k += 2) {
+      const u = ox + offsets[k], v = oz + offsets[k + 1]
+      const x = u * stride, z = v * stride
+      const left = Math.max(0, Math.floor((x - map.x) / step))
+      const top = Math.max(0, Math.floor((z - map.z) / step))
+      const right = Math.min(width - 1, Math.ceil((x + stride - map.x) / step))
+      const bottom = Math.min(height - 1, Math.ceil((z + stride - map.z) / step))
+      let low = Infinity, high = -Infinity, green = -Infinity, path = -Infinity, building = -Infinity
+      for (let j = top; j <= bottom; j++) {
+        for (let i = left; i <= right; i++) {
+          const a = 4 * (j * width + i)
+          low = Math.min(low, data[a])
+          high = Math.max(high, data[a])
+          green = Math.max(green, data[a + 1])
+          path = Math.max(path, data[a + 2])
+          building = Math.max(building, data[a + 3])
+        }
+      }
+      if (green <= .005 || path <= .12 || building <= .12 || high < .03) continue
+      intervals[size++] = u
+      intervals[size++] = v
+      intervals[size++] = low
+      intervals[size++] = high
+    }
+  }
+  function collect(eye: Vector3, frustum: Frustum) {
+    const cx = Math.floor(eye.x / stride), cz = Math.floor(eye.z / stride)
+    if (cx !== ox || cz !== oz) {
+      ox = cx
+      oz = cz
+      scan()
+    }
+    let count = 0
+    for (let k = 0; k < size; k += 4) {
+      const u = intervals[k], v = intervals[k + 1]
+      const x = u * stride, z = v * stride
+      const low = intervals[k + 2], high = intervals[k + 3]
+      if (previous > 0) {
+        const dx = Math.max(eye.x - x, x + stride - eye.x)
+        const dz = Math.max(eye.z - z, z + stride - eye.z)
+        const dy = Math.max(eye.y - low, high - eye.y)
+        if (dx * dx + dy * dy + dz * dz < (previous * .46) ** 2) continue
+      }
+      box.min.set(x, low, z)
+      box.max.set(x + stride, high, z + stride)
+      if (box.distanceToPoint(eye) > reach || !frustum.intersectsBox(box.expandByScalar(padding))) continue
+      blocks[count++] = u * blockSize
+      blocks[count++] = v * blockSize
+    }
+    return count / 2
+  }
+  return { blocks, collect }
+}
+
+export const groundGLSL = `
   uniform sampler2D groundGrid;
   uniform vec3 gridOrigin;
+  vec4 groundAt(vec2 grid, out vec2 slope) {
+    ivec2 cellId = ivec2(floor(grid));
+    vec2 f = fract(grid);
+    vec4 a = texelFetch(groundGrid,cellId,0);
+    vec4 b = texelFetch(groundGrid,cellId+ivec2(1),0);
+    bool east = f.x>f.y;
+    vec4 c = texelFetch(groundGrid,cellId+(east ? ivec2(1,0) : ivec2(0,1)),0);
+    slope = (east ? vec2(c.x-a.x,b.x-c.x) : vec2(b.x-c.x,c.x-a.x))/gridOrigin.z;
+    return mix(a,b,min(f.x,f.y)) + abs(f.x-f.y)*(c-a);
+  }
+`
+
+// Jitter and species depend only on the world cell, never its position
+// in the compacted list. The GPU expands each block into individual roots.
+export const grassUniforms = groundGLSL + `
   uniform vec2 ring;
   attribute vec2 cellOffset;
   vec3 hashCell(vec2 p) {
@@ -133,37 +258,26 @@ export const grassUniforms = `
 `
 export const grassRoot = `
   float spacing = ring.x;
-  vec2 id = floor(cameraPosition.xz/spacing) + cellOffset;
-  // Most ring roots are out of frame. Reject them before fetching
-  // elevation or doing the more expensive wind and skylight work.
+  vec2 id = cellOffset + vec2(gl_InstanceID % ${blockSize}, gl_InstanceID / ${blockSize} % ${blockSize});
   vec2 relative = (id+.5)*spacing-cameraPosition.xz;
-  float front = dot(relative,-vec2(viewMatrix[0].z,viewMatrix[2].z));
-  float side = abs(dot(relative,vec2(viewMatrix[0].x,viewMatrix[2].x)));
-  float margin = 1.5+spacing*(2.+projectionMatrix[0].x)+abs(viewMatrix[1].z)*reach;
-  if (front+margin < side*projectionMatrix[0].x) {
+  if (length(relative) > reach+spacing) {
     gl_Position=vec4(2.,2.,2.,1.); return;
   }
   vec3 seed = hashCell(id);
   vec2 xz = (id + .07 + .86*seed.xy)*spacing;
-  relative = xz-cameraPosition.xz;
   vec2 grid = (xz-gridOrigin.xy)/gridOrigin.z;
   ivec2 cellId = ivec2(floor(grid));
   if(any(lessThan(grid,vec2(0.))) || any(greaterThanEqual(cellId,textureSize(groundGrid,0)-1))) {
     gl_Position=vec4(2.,2.,2.,1.); return;
   }
-  vec2 f = fract(grid);
-  vec4 a = texelFetch(groundGrid,cellId,0);
-  vec4 b = texelFetch(groundGrid,cellId+ivec2(1),0);
-  bool east = f.x>f.y;
-  vec4 c = texelFetch(groundGrid,cellId+(east ? ivec2(1,0) : ivec2(0,1)),0);
-  vec4 surface = mix(a,b,min(f.x,f.y)) + abs(f.x-f.y)*(c-a);
+  vec2 slope;
+  vec4 surface = groundAt(grid,slope);
   surface.z = min(surface.z,surface.w);
   vec4 root = vec4(xz.x,surface.x,xz.y,0.);
   float dist = distance(cameraPosition,root.xyz);
   if(surface.y <= .005 || surface.z <= .12 || dist >= reach || dist < ring.y*.46 || surface.x < .03) {
     gl_Position=vec4(2.,2.,2.,1.); return;
   }
-  vec2 slope = (east ? vec2(c.x-a.x,b.x-c.x) : vec2(b.x-c.x,c.x-a.x))/gridOrigin.z;
   float angle = seed.z*6.283185;
   vec2 axis = vec2(cos(angle),sin(angle));
   float inset = smoothstep(.08,.52,surface.z)*smoothstep(.0,.06,surface.y);
@@ -171,20 +285,16 @@ export const grassRoot = `
   float rise = ring.y>0. ? smoothstep(ring.y*.46,ring.y*.85,dist) : 1.;
 `
 export const grassVertex = grassRoot + `
-  // Follow the contour on steep slopes so wide tufts never hang in the air.
-  if(dot(slope,slope)>.32) axis = normalize(vec2(-slope.y,slope.x)+axis*.47);
-  // The viewing angle is relative to the local slope. At a grazing
-  // angle the tufts merge into a continuous verge. Looking down, keep
-  // the clumps small and round so the grass never draws dark stripes.
-  float grazing = (cameraPosition.y-root.y+dot(slope,relative))/max(dist,1.);
-  float topView = smoothstep(.07,.46,grazing);
-  float exposed = topView*smoothstep(8.,42.,dist);
-  root.w = (1.-.6*exposed)*(.45+.21*min(spacing,2.2))*(.68+.56*seed.y)*growth*inset*rise;
-  float patchWidth = min(2.5*spacing,mix(6.,1.7,smoothstep(.35,1.,length(slope))));
-  // Match width to height through the cross-fade between rings as well.
-  float diameter = min(patchWidth, max(.01,root.w*mix(2.42,1.38,topView)));
-  vec2 width = axis*min(diameter,surface.z*1.65)*(.76+.4*seed.x);
-  float drift = .24*sin(.41*xz.x+.26*xz.y)+.21*cos(.39*xz.y-.18*xz.x);
-  float variety = step(.58,seed.x+drift);
+  // Keep the basal layer dense even on exposed slopes. Near ridges
+  // follow the contour, leaving the seed heads upright across the grade.
+  float grade = length(slope);
+  if(grade>.73) axis = normalize(vec2(-slope.y,slope.x)+axis*.66);
+  float moisture = texture2D(patchMap,xz*.086).r;
+  float drift = texture2D(patchMap,xz*.024).r;
+  float tufts = mix(.56,1.32,moisture)*(.83+.38*seed.y);
+  root.w = (.59+.12*spacing)*mix(tufts,growth,.32)*inset*rise;
+  float diameter = min(1.67*spacing,root.w*(1.04+.72*seed.z));
+  vec2 width = axis*min(diameter,surface.z*1.52);
+  float variety = step(.67,seed.x*.64+.56*drift+.28*(moisture-.5));
   vec4 span = vec4(width.x,dot(slope,width),width.y,variety);
 `

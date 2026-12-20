@@ -1,9 +1,54 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { frame, ground, inPaddy, nearby, river, shore, shrine, shrinePoint, width } from '../src/map.ts'
-import { cherryRun, cherryStart, field, forest, meadows, Planting } from '../src/planting.ts'
+import { GrassMap } from '../src/grass.ts'
+import { cherryRun, cherryStart, field, forest, meadows, Planting, understory, type Tree } from '../src/planting.ts'
 
 const trees = forest(new Planting())
+
+test('fern and scrub colonies follow the ground and leave paths and buildings clear', () => {
+  const soil = new GrassMap(180, 370, 2.5, 25, 25)
+  for (let x = 180; x <= 240; x += 2.5)
+    for (let z = 370; z <= 430; z += 2.5)
+      soil.set(x, z, 22 + .45 * (z - 400), { r: .1, g: .24 }, Math.abs(x - 210) - 2)
+  soil.clear(224, 400, 6, 8, 0, true)
+  const stand: Tree[] = []
+  for (let x = 185; x < 240; x += 7)
+    for (let z = 375; z < 430; z += 7)
+      stand.push({ x, z, y: soil.elevation(x, z), h: 24, species: 'cedar', angle: 0, detail: false })
+  function grow() {
+    const sites: number[][] = []
+    understory(stand, soil, (x, y, z, h, a, fern) => {
+      assert.equal(y, soil.elevation(x, z))
+      assert.ok(h > 0 && Math.abs(x - 210) > 2 + h)
+      assert.ok(Math.abs(x - 224) > 6 + h || Math.abs(z - 400) > 8 + h)
+      sites.push([x, y, z, h, a, Number(fern)])
+    })
+    return sites
+  }
+  const first = grow()
+  assert.ok(first.some(site => site[5] === 1))
+  assert.ok(first.some(site => site[5] === 0))
+  assert.deepEqual(grow(), first)
+  stand.reverse()
+  const byPosition = (a: number[], b: number[]) => a[0] - b[0] || a[2] - b[2]
+  assert.deepEqual(grow().sort(byPosition), first.sort(byPosition))
+})
+
+test('regrowth fills the hollow but leaves the western pear rows clear', () => {
+  const soil = new GrassMap(142, 575, 2.5, 31, 31)
+  for (let x = 142; x <= 217; x += 2.5)
+    for (let z = 575; z <= 650; z += 2.5)
+      soil.set(x, z, 15, { r: .1, g: .24 }, 5)
+  const stand: Tree[] = []
+  for (let x = 152; x < 207; x += 7)
+    for (let z = 585; z < 646; z += 7)
+      stand.push({ x, z, y: 15, h: 24, species: 'cedar', angle: 0, detail: false })
+  const sites: number[] = []
+  understory(stand, soil, (_x, _y, z) => sites.push(z))
+  assert.ok(sites.some(z => z > 615))
+  assert.ok(sites.every(z => z <= 633))
+})
 
 test('trees are rooted on land outside the driving surface, fields and water', () => {
   for (const { x, y, z, h, species } of trees) {
