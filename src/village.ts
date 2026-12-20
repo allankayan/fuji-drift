@@ -328,7 +328,7 @@ const fronts = {
   cottage
 }
 
-function build(props: Props, lot: Lot, variant: number) {
+function build(props: Props, lot: Lot, variant: number, services: Vector3[]) {
   const [kind, x, z, width, depth, angle, mirrored = variant % 2 === 1] = lot
   const farm = kind === 'farm',
     court = kind === 'court',
@@ -466,6 +466,20 @@ function build(props: Props, lot: Lot, variant: number) {
     end(u, 1.91, t + 0.15, 0.49, 0.74, 0.29, 0x968e7d, 0, 'casing')
     end(u, 1.98, t + 0.307, 0.466, 0.515, 1, 0xf3ece6, 0, 'powerMeter')
     end(u, h / 2, t + 0.11, 0.048, h, 0.048, 0xb9ae97, 0, 'pole')
+    if (variant < 15) {
+      // Strap the service mast to the eave above the meter, just
+      // beyond the tiles. The power line hangs from the upper eye.
+      const base = point(offset-facing*(t+.11),h-.29,edge-1.32)
+      const arm = point(offset-facing*(t+1.57),h-.29,edge-1.32)
+      const eye = arm.clone().add(new V(0,1.48,0))
+      props.beam(base,arm,.066,0x64615a,true)
+      props.beam(arm,eye,.08,0x6a6860,true)
+      props.beam(base.clone().add(new V(0,-.68,0)),arm,.052,0x4a4741)
+      for (const dh of [-.19,-.085,.06]) {
+        props.place('peg',eye.x,eye.y+dh,eye.z,.146,.069,.146,dh<0?0xc2bbb1:0x56514b)
+      }
+      services.push(eye)
+    }
     if (service) {
       const wall=new V(service.x,floor,service.z)
       if(service.tanks) cylinders(props,wall,service.yaw,-facing)
@@ -547,6 +561,8 @@ function build(props: Props, lot: Lot, variant: number) {
 }
 
 export function village(props: Props) {
-  lots.forEach((lot, i) => build(props, lot, i))
+  const feeds: Vector3[]=[]
+  lots.forEach((lot, i) => build(props, lot, i, feeds))
   storehouse(props)
+  return feeds
 }

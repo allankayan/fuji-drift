@@ -12,7 +12,7 @@ Explore the [North Shore camera map and concept gallery](concept/north-shore-spo
 
 Lift to bring the rear around, balance the slide with the throttle, then feel all four wheels pull the Skyline out. Gravel rattles against the wheel arches. On tarmac the chatter falls away, the tires bite and the steering feels more direct.
 
-Use a [chase camera](references/viewport.jpg) with the car low in the frame and room to read the road ahead. As the rear swings out, let the camera follow the direction of travel so the driver can see the exit throughout the slide.
+Driving and replays are third-person only. Use a [chase camera](references/viewport.jpg) with the car low in the frame and room to read the road ahead. As the rear swings out, let the camera follow the direction of travel so the driver can see the exit throughout the slide.
 
 ## Clockwise lap
 

@@ -1,9 +1,10 @@
 import { bridgeClearance, bridges, clamp, frame, lerp, meters, moisture, nearby, rails, smooth, surface, wrap } from './map.ts'
+import { idle, powertrain } from './powertrain.ts'
+import { radius, runningGear, suspend, wheelbase } from './ride.ts'
 
 export const step = 1 / 120
-export const wheelbase = 2.665
+export { wheelbase }
 const half = wheelbase / 2
-const radius = 0.3266
 const gravity = 9.81
 const friction = { Asphalt: 1.87, Concrete: 1.73, Gravel: 1.55 }
 
@@ -33,19 +34,19 @@ export function spawn(s: number, direction: Direction = 'clockwise') {
     cameraSurge: 0,
     cameraLean: 0,
     grade: dir.y,
-    heave: 0,
-    heaveRate: 0,
+    ...runningGear(s,p.x,p.z,yaw),
     forward: 0,
     sideways: 0,
     yawRate: 0,
     steering: 0,
     wheelAngle: 0,
-    frontSpin: 0,
-    rearSpin: 0,
     mudLeft: 0,
     mudRight: 0,
-    roll: 0,
-    pitch: 0,
+    gear: 1,
+    rpm: idle,
+    shiftTime: 0,
+    boost: 0,
+    impact: 0,
     gas: 0,
     transfer: 0,
     lift: 0,
@@ -89,6 +90,7 @@ function contact(car: Car) {
   car.z -= penetration * nz
   const impact = along * car.forward + across * car.sideways
   if (impact <= 0) return true
+  car.impact = Math.max(car.impact,impact)
   car.forward -= 1.12 * impact * along
   car.sideways -= 1.12 * impact * across
   // A glancing scrape stays recoverable. Riding a barrier into a corner
@@ -146,7 +148,10 @@ function integrate(car: Car, input: Input, grip: number, slope: number, drag: nu
   // Front scrub limits acceleration on turn-in. Once the rear steps
   // out, let the driver meter power through the slide.
   const bite = 1 - car.skid
-  const power = Math.min(10.3, (216 + 42 * smooth(speed, 26, 40)) / Math.max(1, speed))
+  const torque = powertrain(car,step,backing,slide)
+  // With the wheels spinning, a change in torque mostly changes the
+  // speed of the wheels. Only the remaining bite reaches the road.
+  const power = lerp(torque,1,.7*car.skid)*Math.min(10.3, (216 + 42 * smooth(speed, 26, 40)) / Math.max(1, speed))
   const scrub = fast * smooth(Math.abs(frontSlip), 0.09, 0.22)
   const thrust = car.braking ? 0 : car.gas * power * (1 - 0.8 * bite * scrub)
   const brake = footBrake * 0.94 * grip
@@ -197,14 +202,17 @@ function integrate(car: Car, input: Input, grip: number, slope: number, drag: nu
   car.z += ((Math.sin(car.yaw) * car.sideways - Math.cos(car.yaw) * car.forward) * step) / meters
 
   car.frontSpin -= (car.forward * step) / radius
-  if (!lock) car.rearSpin -= (car.forward * (1 + 0.3 * slide * car.gas) * step) / radius
-  const cornering = lerp(rolling * forward, lateral, fast)
-  car.roll += (clamp(cornering * 0.0035, -0.06, 0.06) - car.roll) * step * 9
+  car.frontDiff += .74*turn/radius
+  if (!lock) {
+    car.rearSpin -= (car.forward * (1 + 0.3 * slide * car.gas) * step) / radius
+    car.rearDiff += .745*turn/radius
+  }
+  return lerp(rolling * forward, lateral, fast)
 }
 
 // Return whether a physical boundary constrained the car this tick.
 export function drive(car: Car, input: Input) {
-  const { dir } = frame(car.s)
+  const { dir, p } = frame(car.s)
   const u = car.forward,
     v = car.sideways
   const sin = Math.sin(car.yaw),
@@ -216,9 +224,15 @@ export function drive(car: Car, input: Input) {
   const verge = smooth(distance, 6 - 0.75 / meters, 6.5)
   const loose = smooth(distance, 6, 7)
   const material = surface(car.s)
-  const grip = gravity * lerp(friction[material], 0.92, loose)
-  const drag = 0.34 + 0.0024 * u * u + verge * (1 + Math.abs(u) * 0.5)
-  integrate(car, input, grip, slope, drag, material === 'Gravel')
+  const damp = material === 'Gravel' ? smooth(moisture(p.x,p.z),.33,.94) : 0
+  // Affect peak tire adhesion most. Once the tires slide through the
+  // surface film, shearing loose aggregate accounts for most resistance.
+  const adhesion = 1 - .88*Math.max(car.skid,car.lock)
+  const load = lerp(1,car.verticalLoad,.17*adhesion)
+  const grip = gravity * lerp(friction[material]*(1+(.004-.031*damp)*adhesion), 0.92, loose)*load
+  const drag = 0.34 + 0.0024 * u * u + verge * (1 + Math.abs(u) * 0.5) + .07*damp
+  const lateral = integrate(car, input, grip, slope, drag, material === 'Gravel')
+  car.impact *= Math.exp(-14*step)
   const hit = contact(car)
 
   const velocity = Math.hypot(car.forward, car.sideways)
@@ -232,15 +246,13 @@ export function drive(car: Car, input: Input) {
     car.mudRight += (1 - car.mudRight) * spray * (throwRate - drift)
   }
   const surge = (velocity - Math.hypot(u, v)) / step
-  car.pitch += (clamp(surge * Math.sign(u), -12, 10) * 0.004 - car.pitch) * step * 8
 
   // Drive a damped suspension spring with vertical acceleration over
   // crests and dips. Keep the wheels on the deck and move the sprung mass.
   const alongRoad = (dir.x * sin - dir.z * cos) * u + (dir.x * cos + dir.z * sin) * v
   const bump = clamp(((dir.y - car.grade) * alongRoad) / step, -12, 12)
   car.grade = dir.y
-  car.heaveRate -= (bump + 170 * car.heave + 17 * car.heaveRate) * step
-  car.heave += car.heaveRate * step
+  suspend(car,step,bump,surge*Math.sign(u),lateral)
 
   // A damped boom follows travel with a little body yaw. Keep its angular
   // velocity continuous through countersteer and sudden grip changes.

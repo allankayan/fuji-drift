@@ -309,7 +309,7 @@ function pier(x: number, run: number, approach: Point[]) {
   const z = shore(x) - 5
   const end = z + run
   const path: Point[] = [...approach, [x, z - 1]]
-  const boats = [-1, 1].map(side => ({ side, x: x + side * 6.5, z: end - 26 + side * 5 }))
+  const boats = [-1, 1].map(side => ({ side, x: x + side * 4.53, z: end - 26 + side * 5 }))
   return { x, z, end, path, boats }
 }
 // The village cart tracks lead straight onto the two western piers.

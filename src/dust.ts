@@ -1,105 +1,261 @@
-import { fines } from './materials.ts'
 import * as T from 'three'
+import { dustArt } from './materials.ts'
+import { canopyShade, shadeGLSL } from './light.ts'
 import { type Car, slip } from './driving.ts'
 import { meters, moisture, smooth, surface } from './map.ts'
+import { roadProjection, tracks } from './tracks.ts'
 
-// Leave puffs in world space at the rear contact patches. Fade before the
-// camera overtakes them so the driver can still see through a long slide.
-export function gravelDust(scene: T.Scene) {
-  const puffs = Array.from({ length: 20 }, () => {
-    const sprite = new T.Sprite(new T.SpriteMaterial({ map: fines, color: 0xb6aca2, depthWrite: false }))
-    scene.add(sprite)
-    sprite.visible = false
-    return { sprite, age: 1, strength: 0, drift: 0 }
+const maxClouds = 144,
+  maxStones = 280
+
+// All particles share one instanced draw. Project their world-space centres
+// before turning the billboards, so old plumes remain in the corner.
+function powder(scene: T.Scene) {
+  const panel = new T.PlaneGeometry(1, 1)
+  const geometry = new T.InstancedBufferGeometry()
+  geometry.attributes = panel.attributes
+  geometry.index = panel.index
+  const center = new T.InstancedBufferAttribute(new Float32Array(maxClouds * 4), 4).setUsage(
+    T.DynamicDrawUsage
+  )
+  const detail = new T.InstancedBufferAttribute(new Float32Array(maxClouds * 4), 4).setUsage(
+    T.DynamicDrawUsage
+  )
+  geometry.setAttribute('center', center)
+  geometry.setAttribute('detail', detail)
+  const material = new T.ShaderMaterial({
+    uniforms: { dustArt: { value: dustArt }, canopyShade: { value: canopyShade } },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      ${shadeGLSL}
+      attribute vec4 center, detail;
+      varying vec2 cell;
+      varying vec4 tint;
+      void main(){
+        vec4 view=viewMatrix*vec4(center.xyz,1.);
+        float shade=shelter(center.xz);
+        float angle=detail.x;
+        vec2 puff=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*position.xy;
+        float wet=detail.w;
+        view.xy+=puff*vec2(1.11,.90-.28*wet)*center.w;
+        cell=vec2(mod(detail.z,2.),floor(.5*detail.z))*.5+.011+.478*uv;
+        float open=1.-.84*shade;
+        vec3 sun=mix(vec3(.86,.621,.396),vec3(.397,.339,.27),wet);
+        vec3 color=mix(vec3(.102,.089,.085),sun,open)*(.83+.31*puff.y);
+        float visible=smoothstep(.86,2.44,-view.z);
+        tint=vec4(color,detail.y*visible);
+        gl_Position=projectionMatrix*view;
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D dustArt;
+      varying vec2 cell;
+      varying vec4 tint;
+      void main(){
+        float density = texture2D(dustArt,cell).g;
+        float alpha = tint.a*smoothstep(.029,.87,density);
+        gl_FragColor = vec4(tint.rgb,alpha);
+        #include <colorspace_fragment>
+      }
+    `
   })
-  // Keep the chips low and local to the rear tires. They settle back
-  // onto the grade instead of following the car through the turn.
+  const mesh = new T.Mesh(geometry, material)
+  mesh.frustumCulled = mesh.visible = false
+  mesh.renderOrder = 3
+  scene.add(mesh)
+  return { mesh, center, detail }
+}
+
+// The particle generator has its own small random sequence. Changing frame
+// rate only changes the number emitted per draw, not the rate per metre.
+export function gravelDust(scene: T.Scene, road: T.BufferGeometry) {
+  const project = roadProjection(road)
+  const trail = tracks(scene, project)
+  const { mesh, center, detail } = powder(scene)
+  const puffs = Array.from({ length: maxClouds }, () => ({
+    origin: new T.Vector3(),
+    velocity: new T.Vector3(),
+    angle: 0,
+    speed: 0,
+    cell: 0,
+    age: 0,
+    life: 0,
+    size: 0,
+    density: 0,
+    wet: 0
+  }))
+  const stones = Array.from({ length: maxStones }, () => ({
+    origin: new T.Vector3(),
+    velocity: new T.Vector3(),
+    age: 1,
+    size: 0,
+    lift: 0,
+    water: false
+  }))
   const chips = new T.InstancedMesh(
     new T.IcosahedronGeometry(0.5),
-    new T.MeshLambertMaterial({ flatShading: true }),
-    96
+    new T.MeshPhongMaterial({ flatShading: true, shininess: 50, specular: 0x55514f }),
+    maxStones
   )
-  chips.frustumCulled = false
+  chips.frustumCulled = chips.visible = false
   chips.receiveShadow = true
   chips.instanceMatrix.setUsage(T.DynamicDrawUsage)
   scene.add(chips)
-  const shades = [0x4e3e32, 0x684732, 0x382e23, 0x453526].map(c => new T.Color(c))
-  const stones = Array.from({ length: chips.count }, (_, i) => ({
-    start: new T.Vector3(),
-    velocity: new T.Vector3(),
-    shade: shades[i % shades.length],
-    age: 1,
-    lift: 0,
-    size: 0
-  }))
-  const chip = new T.Object3D()
-  let nextStone = 0
-  let index = 0,
-    emitted = 0
-  return function update(dt: number, model: T.Object3D, car?: Car) {
-    chips.count = 0
-    for (const stone of stones) {
-      stone.age = car ? stone.age + dt : 1
-      const t = stone.age
-      const height = t * (stone.lift - 4.905 * t)
-      if (height <= 0) continue
-      chip.position.copy(stone.start).addScaledVector(stone.velocity, t)
-      chip.position.y += height / meters
-      chip.rotation.set(t * 19, stone.size * 90, t * 26)
-      const r = stone.size * Math.min(1, height * 24)
-      chip.scale.set(r, r * 0.62, r * 1.25)
-      chip.updateMatrix()
-      chips.setColorAt(chips.count, stone.shade)
-      chips.setMatrixAt(chips.count++, chip.matrix)
-    }
-    chips.visible = chips.count > 0
-    if (chips.visible) {
-      chips.instanceColor!.needsUpdate = true
-      chips.instanceMatrix.needsUpdate = true
-    }
-    for (const puff of puffs) {
-      const { sprite } = puff
-      if (!sprite.visible) continue
-      puff.age += dt
-      const t = puff.age / 0.37
-      sprite.visible = !!car && t < 1
-      sprite.position.y += dt * 0.85
-      sprite.position.x += dt * puff.drift
-      sprite.scale.setScalar((0.78 + 3.65 * t) * (0.65 + puff.strength))
-      sprite.material.opacity = puff.strength * (1 - t) ** 2 * 0.62
-    }
-    if (!car || car.forward < 3 || surface(car.s) !== 'Gravel') return
-    const strength = smooth(car.forward, 3, 12) * (0.32 + 0.52 * smooth(Math.abs(slip(car)), 0.04, 0.35))
-    emitted += dt * Math.min(44, car.forward * 2.5)
-    while (emitted >= 1) {
-      emitted--
-      const puff = puffs[index++ % puffs.length]
-      puff.age = 0
-      puff.drift = Math.random() * 2 - 1
-      const mud = moisture(car.x, car.z)
-      puff.strength = strength * (0.32 - 0.27 * mud)
-      const { sprite } = puff
-      sprite.position
-        .set(index % 2 ? -0.75 : 0.75, 0.17, 1.55 + Math.random() * 0.55)
+  const shades = [0x584735, 0x806348, 0xa59583, 0x453526, 0x554738, 0x9c978b].map((c) => new T.Color(c))
+  const chip = new T.Object3D(),
+    point = new T.Vector3()
+  const previous = [new T.Vector3(), new T.Vector3()]
+  const wheels = [new T.Vector3(), new T.Vector3()]
+  let puffIndex = 0,
+    stoneIndex = 0,
+    carry = 0,
+    seeded = false,
+    seed = 287
+  function random() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+  function clear() {
+    seeded = mesh.visible = chips.visible = false
+    seed = 287
+    carry = puffIndex = stoneIndex = 0
+    for (const puff of puffs) puff.life = 0
+    for (const stone of stones) stone.age = 1
+    trail.reset()
+  }
+
+  function emit(dt: number, model: T.Object3D, s: number, speed: number, slide: number, sideways: number) {
+    for (let i = 0; i < 2; i++) {
+      const wheel = wheels[i]
+        .set(i ? 0.745 : -0.745, 0, 1.3325)
         .multiplyScalar(1 / meters)
         .applyQuaternion(model.quaternion)
         .add(model.position)
-      sprite.visible = true
-      sprite.material.rotation = Math.random() * Math.PI * 2
-      sprite.scale.setScalar(0.73)
-      sprite.material.opacity = puff.strength * 0.6
-      for (let j = 0; j < 1 + strength * 3 + mud * 4; j++) {
-        const stone = stones[nextStone++ % stones.length]
-        stone.start.copy(sprite.position)
-        stone.start.y -= 0.15 / meters
-        stone.velocity
-          .set((Math.random() - 0.5) * 4, 0, 0.8 + Math.random() * 3)
+      project(wheel)
+    }
+    if (seeded && previous[0].distanceToSquared(wheels[0]) > 8 ** 2) clear()
+    if (!seeded) {
+      previous.forEach((v, i) => v.copy(wheels[i]))
+      seeded = true
+    }
+    const gravel = surface(s) === 'Gravel'
+    const wet = gravel ? smooth(moisture(model.position.x, model.position.z), 0.27, 0.89) : 0
+    const force = smooth(speed, 1.4, 11) * (0.42 + 0.33 * smooth(speed, 11, 29) + 0.48 * slide)
+    const mark = gravel ? force * (0.23 + 0.14 * wet + 0.25 * slide) : force * 0.68 * slide
+    wheels.forEach((wheel, i) => trail.stamp(i, wheel, mark))
+    if (gravel && force > 0.01) {
+      const amount = dt * Math.min(140, speed * (3.92 + 2.23 * slide))
+      carry += amount
+      while (carry >= 1) {
+        carry--
+        const which = puffIndex % 2
+        const side = which ? 1 : -1
+        const t = carry / amount
+        const puff = puffs[puffIndex++ % maxClouds]
+        puff.origin.copy(wheels[which]).lerp(previous[which], t)
+        puff.origin.y += 0.093
+        puff.velocity
+          .set(side * (0.33 + random() * 1.4) - 0.21 * sideways, 0.68 + random(), 0.44 + random() * 1.84)
           .multiplyScalar(1 / meters)
           .applyQuaternion(model.quaternion)
-        stone.lift = 0.52 + Math.random() * (1.12 + strength + mud * 0.55)
-        stone.size = 0.007 + Math.random() ** 2 * (0.024 + 0.029 * mud)
-        stone.age = 0
+        puff.velocity.x += 0.62
+        puff.cell = Math.floor(4 * random())
+        puff.angle = random() * Math.PI * 2
+        puff.speed = 3.8 * (random() - 0.5)
+        puff.wet = wet
+        puff.age = t * dt
+        puff.life = (0.64 + 0.39 * random()) * (1 - 0.59 * wet)
+        puff.size = (0.94 + 0.37 * random()) * (0.78 + 0.49 * force) * (1 - 0.27 * wet)
+        puff.density = force * (0.31 + 0.35 * random()) * (1 - 0.51 * wet)
+        const count = 1 + Math.floor(random() * (2 + 3.3 * force + 5 * wet))
+        for (let j = 0; j < count; j++) {
+          const stone = stones[stoneIndex++ % maxStones]
+          stone.origin.copy(puff.origin)
+          stone.origin.y -= 0.059
+          stone.water = wet > 0.36 && random() < wet * 0.72
+          stone.velocity
+            .set(
+              (random() - 0.5) * 4 + side * 0.37 - 0.19 * sideways,
+              0,
+              0.49 + random() * (2.5 + 0.09 * speed)
+            )
+            .multiplyScalar(1 / meters)
+            .applyQuaternion(model.quaternion)
+          stone.age = puff.age
+          stone.lift = 0.6 + random() * (1.33 + force + 0.85 * wet)
+          stone.size = 0.006 + random() ** 2 * (stone.water ? 0.012 : 0.03 + 0.02 * wet)
+        }
       }
     }
+    previous.forEach((v, i) => v.copy(wheels[i]))
+  }
+
+  function draw() {
+    let count = 0
+    for (const puff of puffs) {
+      if (puff.age >= puff.life) continue
+      const t = puff.age / puff.life
+      const distance = 0.46 * (1 - Math.exp(-puff.age / 0.46))
+      point.copy(puff.origin).addScaledVector(puff.velocity, distance)
+      point.y += 0.38 * t * t
+      const r = puff.size * (0.53 + 3.83 * t ** 0.68)
+      const opacity = puff.density * (1 - t) ** 1.68
+      center.setXYZW(count, point.x, point.y, point.z, r)
+      detail.setXYZW(count, puff.angle + t * puff.speed, opacity, puff.cell, puff.wet)
+      count++
+    }
+    mesh.geometry.instanceCount = count
+    mesh.visible = count > 0
+    if (count) center.needsUpdate = detail.needsUpdate = true
+    chips.count = 0
+    for (const [i, stone] of stones.entries()) {
+      if (stone.age >= 1) continue
+      const t = stone.age
+      const flight = stone.lift / 4.905
+      const bounce = t - flight
+      const height =
+        t <= flight
+          ? t * (stone.lift - 4.905 * t)
+          : stone.water
+            ? 0
+            : bounce * (0.31 * stone.lift - 4.905 * bounce)
+      if (height <= 0) {
+        stone.age = 1
+        continue
+      }
+      chip.position.copy(stone.origin).addScaledVector(stone.velocity, t - 0.54 * Math.max(0, bounce))
+      chip.position.y += height / meters
+      chip.rotation.set(t * 19, stone.size * 90, t * 26)
+      const r = stone.size * Math.min(1, height * 56)
+      chip.scale.set(r, r * 0.62, r * (stone.water ? 2.8 : 1.27))
+      chip.updateMatrix()
+      chips.setColorAt(chips.count, stone.water ? shades[5] : shades[i % 5])
+      chips.setMatrixAt(chips.count++, chip.matrix)
+    }
+    chips.visible = chips.count > 0
+    if (chips.visible) chips.instanceColor!.needsUpdate = chips.instanceMatrix.needsUpdate = true
+  }
+
+  return function update(dt: number, model: T.Object3D, car?: Car, preview?: number) {
+    if (!car && preview === undefined) {
+      if (seeded) clear()
+      return
+    }
+    if (dt <= 0) return
+    for (const puff of puffs) puff.age += dt
+    for (const stone of stones) stone.age += dt
+    trail.advance(dt)
+    if (car)
+      emit(
+        dt,
+        model,
+        car.s,
+        Math.hypot(car.forward, car.sideways),
+        Math.max(car.lock, smooth(Math.abs(slip(car)), 0.04, 0.38)),
+        car.sideways
+      )
+    else emit(dt, model, preview!, 22, 0, 0)
+    draw()
   }
 }

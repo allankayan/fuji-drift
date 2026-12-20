@@ -1,11 +1,34 @@
 import * as T from 'three'
 
-// Only the skyline, trees and buildings contribute at this resolution.
-// Layer 1 excludes the car, road, spray, grass, mirrors and the water pass.
+// The real road samples the probe. Draw a diffuse copy into it so downward
+// rays pick up the local pavement and dappled sun, without
+// ever binding the active colour attachment as a shader input.
+export function reflectRoad(scene: T.Scene, surface: T.Mesh) {
+  const diffuse = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
+  diffuse.onBeforeCompile = shader => {
+    shader.vertexShader = 'attribute vec4 wear; attribute float water;\n' +
+      shader.vertexShader.replace('#include <color_vertex>', `
+        #include <color_vertex>
+        vec3 road = mix(vec3(.32,.23,.17),vec3(.055,.035,.025),water);
+        vColor.rgb *= mix(road,vec3(.134,.131,.126),wear.z);
+        vColor.rgb *= .82 + .18*smoothstep(1.,5.,abs(uv.x));
+      `)
+  }
+  const strip = new T.Mesh(surface.geometry, diffuse)
+  // Traffic mirrors also see layer one, but already draw the real road.
+  strip.layers.set(3)
+  strip.receiveShadow = true
+  scene.add(strip)
+}
+
+// Layer 1 excludes the car, spray, grass, mirrors and the water pass.
 export function reflections(renderer: T.WebGLRenderer, scene: T.Scene, sky: T.Mesh) {
-  const target = new T.WebGLCubeRenderTarget(256, { generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter })
+  const target = new T.WebGLCubeRenderTarget(256, {
+    colorSpace: T.SRGBColorSpace, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter
+  })
   const probe = new T.CubeCamera(0.35, 115, target)
   probe.layers.set(1)
+  probe.layers.enable(3)
   probe.coordinateSystem = renderer.coordinateSystem
   probe.updateCoordinateSystem()
   const origin = new T.Vector3(Infinity, 0, 0)

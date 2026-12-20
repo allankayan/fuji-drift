@@ -17,19 +17,28 @@ const cedar = 0x725441,
   cane = 0xb49765
 
 function bush(props: Props, x: number, z: number, w: number, bloom: boolean) {
-  const size = w * (0.89 + variation(x, z) * 0.2)
-  const tint = bloom ? 0xffece4 : 0xb4c9ac
+  const size = w * (0.74 + variation(x, z) * 0.39)
+  const tint = bloom ? 0xd5bfb9 : 0xa2b4a1
+  const y=props.cover.terrain.elevation(x,z)
+  const detailed = nearby(x,z).d < 26
+  const core = detailed ? size*.82 : size
   props.place(
     bloom ? 'azalea' : 'boxwood',
     x,
-    ground(x, z) + size * 0.255,
+    y+core*.219,
     z,
-    size,
-    size * 0.64,
-    size,
+    core,
+    core * 0.64,
+    core,
     tint,
     x + z
   )
+  if(detailed) {
+    const flowering=bloom || variation(z,-x)>.76
+    props.place(flowering?'satsuki':'satsukiBuds',x,y,z,size*.95,
+      size*(.46+.24*variation(x,-z)),size*.86,flowering?0xffefe9:0xb8c49b,x-z)
+    props.contact(x,z,size*.6,size*.52,x-z,.77)
+  }
   castShade(x, z, size * 0.72, 0.68)
 }
 

@@ -160,10 +160,10 @@ export const grassVertex = `
   float grazing = (cameraPosition.y-root.y+dot(slope,relative))/max(dist,1.);
   float topView = smoothstep(.07,.46,grazing);
   float exposed = topView*smoothstep(8.,42.,dist);
-  root.w = (1.-.59*exposed)*(.36+.38*min(spacing,2.4))*(.76+.5*seed.y)*growth*inset*rise;
+  root.w = (1.-.4*exposed)*(.47+.41*min(spacing,2.2))*(.68+.56*seed.y)*growth*inset*rise;
   float patchWidth = min(2.5*spacing,mix(6.,1.7,smoothstep(.35,1.,length(slope))));
   // Match width to height through the cross-fade between rings as well.
-  float diameter = min(patchWidth, max(.01,root.w*mix(3.4,1.36,topView)));
+  float diameter = min(patchWidth, max(.01,root.w*mix(2.42,1.38,topView)));
   vec2 width = axis*min(diameter,surface.z*1.65)*(.76+.4*seed.x);
   float drift = .24*sin(.41*xz.x+.26*xz.y)+.21*cos(.39*xz.y-.18*xz.x);
   float variety = step(.58,seed.x+drift);

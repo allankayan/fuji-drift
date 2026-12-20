@@ -113,12 +113,21 @@ export function drainage(props: Props) {
         const q = row.offset(side * (mid + across)).addScaledVector(row.dir, along)
         props.place('box', q.x, q.y + y, q.z, w, h, d, tint, rotation)
       }
-      if (crossing?.lane || s === start || s === end - 1 || (side === 1 && s >= -120 && s < -108)) {
+      // Reinforced grilles at the margins of the vehicle crossings,
+      // solid covers where both wheels pass. Leave the slots open over
+      // the moving water and expose the angle iron seated in the kerb.
+      const slab = crossing?.lane && Math.abs(center-crossing.station)<crossing.half-1
+      if (slab || s === start || s === end - 1 || (side === 1 && s >= -120 && s < -108)) {
         part(0, 0, -0.047, 0.989, 0.12, 0.78, s % 3 ? 0x918b7d : 0x797767)
+        if(slab) {
+          for(const d of [-1,1])part(0,d*.253,.014,.134,.006,.034,0x353330)
+        }
       } else if (crossing || s % 19 === 0) {
-        const iron = s % 3 ? 0x734937 : 0x504840
-        for (const a of [-0.32, 0, 0.32]) part(0, a, -0.011, 1, 0.049, 0.035, iron)
-        for (let j = 0; j < 9; j++) part((j - 4) / 9, 0, 0.002, 0.038, 0.046, 0.73, iron)
+        const iron = s % 3 ? 0x6a5246 : 0x4d4640
+        for (const a of [-.358,-.108,.108,.358]) part(0,a,-.004,1,.047,.027,iron)
+        for (const a of [-.481,.481]) part(a,0,.007,.036,.061,.774,0x665145)
+        for (let j = 0; j < 15; j++) part((j-7)*.062,0,.008,.022,.051,.723,
+          j%5===0?0x4f4138:j%3===0?0x927c6a:0x74685b)
       } else {
         const edge = row.offset(side * (channelEdge + channelWidth + 0.28))
         if (s % 2)

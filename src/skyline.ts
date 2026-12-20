@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { bodyShadows, rearLight } from './vehicleLighting.ts'
 
 // Project in attachment space. The spray stays fixed to each painted panel
 // through body roll, and the dirt on the sidewalls spins with the wheels.
@@ -49,10 +50,11 @@ const reflectionGLSL = `
   vec3 reflectedScene(vec3 eye, vec3 n, float blur) {
     vec3 ray = reflect(-eye,n) * mat3(viewMatrix);
     vec3 environment = textureCube(surroundings,ray,blur).rgb;
-    // The probe excludes the road to avoid feeding the wet-road
-    // reflection back into itself. Darken the ground under the sills.
-    vec3 ground = mix(vec3(.032,.026,.021),vec3(.31,.27,.24),smoothstep(-.85,-.17,ray.y));
-    return mix(ground,environment,smoothstep(-.16,-.02,ray.y));
+    // Occlude the sky at rays under the sills. Beyond the diffuse road
+    // strip, the probe has no terrain at angles well below the horizon.
+    float below = 1.-smoothstep(-.47,-.04,ray.y);
+    vec3 ground = min(environment,vec3(.29,.239,.2));
+    return mix(environment,ground*(1.-.72*below),below);
   }
 `
 
@@ -60,6 +62,7 @@ function lacquer(reflection: T.Texture, spray: T.Texture, deposits: T.Vector2) {
   const mat = new T.MeshLambertMaterial({ vertexColors: true })
   mat.customProgramCacheKey = () => 'bayside'
   mat.onBeforeCompile = shader => {
+    bodyShadows(shader)
     shader.uniforms.surroundings = { value: reflection }
     shader.uniforms.spray = { value: spray }
     shader.uniforms.deposits = { value: deposits }
@@ -73,19 +76,27 @@ function lacquer(reflection: T.Texture, spray: T.Texture, deposits: T.Vector2) {
         '#include <opaque_fragment>',
         `
       vec3 eye = normalize(vViewPosition);
+      // The boot pressing and bumper are very gently convex. Residual
+      // variation below a millimetre breaks up long reflected edges.
+      float tail = smoothstep(2.21,2.26,panel.z);
+      vec2 orangePeel = texture2D(spray,fract(vec2(panel.x+panel.z,.73*panel.y)*1.62)).rg;
+      vec3 warp = vec3(.096*panel.x,.043*sin(22.*panel.y+panel.x),0.)*tail;
+      warp.xy += .009*(orangePeel-.5);
+      normal = normalize(normal + mat3(viewMatrix*modelMatrix)*warp);
       float rim = 1. - saturate(dot(normal, eye));
       vec3 ray = reflect(-eye,normal)*mat3(viewMatrix);
-      vec3 environment = reflectedScene(eye,normal,-.35);
-      vec3 broad = reflectedScene(eye,normal,2.4);
-      float sun = min(1.12,reflectedLight.directDiffuse.r);
+      vec3 environment = reflectedScene(eye,normal,-.87);
+      vec3 broad = reflectedScene(eye,normal,2.05);
+      float openSky = visibility(panel);
+      float sun = min(1.12,reflectedLight.directDiffuse.r)*openSky;
       float lit = smoothstep(.015,.66,sun);
       float occlusion = (.59+.41*smoothstep(.10,.65,panel.y))*diffuseColor.r;
       // Aluminium flakes under a blue pigment layer. The broad coloured
       // reflection rolls off much sooner than the sharp dielectric lobe.
-      vec3 sky = vec3(.0009,.162,.91);
+      vec3 sky = vec3(.0014,.137,.93);
       float up = smoothstep(-.16,.65,ray.y);
-      vec3 base = vec3(.0001,.01,.064) + sky*(sun*.49+.094*up);
-      base += sky*min(vec3(1.5),broad)*(.49+.38*up);
+      vec3 base = vec3(.0007,.006,.047) + sky*(sun*.17+.03*up);
+      base += sky*min(vec3(1.5),broad)*(.42+.24*up);
       // Sub-millimetre flakes blend into the base coat at distance.
       float footprint = max(length(dFdx(panel)),length(dFdy(panel)));
       vec3 cell = fract(floor(panel*5600.)*vec3(.1031,.11369,.13787));
@@ -101,19 +112,18 @@ function lacquer(reflection: T.Texture, spray: T.Texture, deposits: T.Vector2) {
         float bridge = max(abs(p.x)-.048,abs(p.y)-.01);
         occlusion *= .44+.56*smoothstep(.0,.009,min(ring,bridge));
       }
-      float fresnel = .049 + .79*pow(rim,5.);
-      vec3 coat = base*(1.-fresnel)*(1.-.44*shade);
+      float fresnel = .064 + .86*pow(rim,5.);
+      vec3 coat = base*(1.-fresnel)*(1.-.39*shade);
       // The road probe is low dynamic range. Restore the energy of
       // sunlit clouds in its upper hemisphere without lifting shadows.
       float cloud = smoothstep(.48,.98,min(environment.b,environment.g));
-      coat += environment*fresnel*(.45+up*(1.28+cloud*1.6));
-      coat += environment*fresnel*1.16*(1.-smoothstep(-.085,.025,ray.y))*smoothstep(-.57,-.27,ray.y);
-      coat += sky*up*cloud*.16;
+      coat += environment*fresnel*(1.42+up*(.63+cloud*1.7));
+      coat += sky*up*cloud*.13;
       #if NUM_DIR_LIGHTS > 0
         float spec = saturate(dot(normal,normalize(directionalLights[0].direction+eye)));
         coat += lit * (sky*1.35*pow(spec,48.) + vec3(5.,4.7,4.4)*pow(spec,850.));
       #endif
-      outgoingLight = weather(coat*occlusion,panel,.32+.44*lit);
+      outgoingLight = weather(coat*occlusion,panel,.23+.56*lit);
       #include <opaque_fragment>
     `
       )
@@ -151,7 +161,7 @@ function glazing(reflection: T.Texture) {
       // Bow the reflected horizon across the glass. Sample the live
       // probe directly so trees remain visible down to the beltline.
       ray.xz += .39*glazingPoint.x*mat2(0.,1.,-1.,0.)*ray.xz;
-      ray.y *= .66;
+      ray.y *= .58;
       vec3 scene = min(vec3(1.2),textureCube(surroundings,ray,-.6).rgb);
       float rear = smoothstep(1.,1.16,glazingPoint.z)*(1.-smoothstep(.65,.75,abs(glazingPoint.x)));
       float pitch = glazingPoint.y*31.;
@@ -161,7 +171,7 @@ function glazing(reflection: T.Texture) {
       float pixel = max(.022,fwidth(pitch));
       float filaments = rear * (1.-smoothstep(.008,.015+pixel*.66,wire))
         * min(1.,.075/pixel) * (1.-smoothstep(.16,.42,pixel));
-      outgoingLight = outgoingLight*.44 + scene*(.57+.82*sheen);
+      outgoingLight = outgoingLight*.21 + scene*(.45+.89*sheen);
       // A cool sun strip across the windscreen, with a ceramic border
       // just inside the bonded edge of both sloping panes.
       float front = 1.-smoothstep(-.23,-.14,glazingPoint.z);
@@ -171,7 +181,7 @@ function glazing(reflection: T.Texture) {
       float frit = (1.-smoothstep(.004,.014,seal))*max(front,rear);
       outgoingLight *= 1.-band*vec3(.35,.18,.12)-.38*frit;
       outgoingLight = mix(outgoingLight,vec3(.18,.065,.022),.48*filaments);
-      diffuseColor.a = min(.98,diffuseColor.a+.31+.22*sheen+.09*band+.17*frit);
+      diffuseColor.a = min(.98,diffuseColor.a+.20+.17*rear+.18*sheen+.09*band+.17*frit);
       #include <opaque_fragment>
     `
       )
@@ -242,20 +252,23 @@ function optics(reflection: T.Texture) {
       float amber = inner*(1.-smoothstep(.46,.51,radius));
       float flutes = atan(p.y,p.x)*112.+radius*12.;
       float facets = .65+.35*cos(flutes)*(1.-smoothstep(.5,3.,fwidth(flutes)));
-      vec3 ruby = diffuseColor.rgb*vec3(.54,.034,.082) + vec3(.082,.0003,.005);
-      vec3 indicator = vec3(.92,.228,.002)*(.35+.65*diffuseColor.r);
+      vec3 ruby = diffuseColor.rgb*vec3(.28,.019,.042) + vec3(.033,.0001,.002);
+      vec3 indicator = vec3(.57,.109,.002)*(.31+.69*diffuseColor.r);
       // Dark moulded borders between the concentric reflector bowls.
       float ridge = abs(radius-.47);
       float border = smoothstep(.009,.058+fwidth(radius),ridge);
       float annulus = smoothstep(.5,.63,radius)*(1.-smoothstep(.82,.93,radius));
-      ruby += vec3(.13,.001,.005)*annulus;
+      ruby += vec3(.062,.0007,.003)*annulus;
       vec3 optic = mix(ruby,indicator,amber)*(.19+.81*border);
       optic *= .86+.14*smoothstep(-.45,.07,p.y);
       vec3 eye = normalize(vViewPosition);
       vec3 glint = reflectedScene(eye,normal,-.3);
       float edge = 1.-saturate(dot(eye,normal));
-      outgoingLight = optic*(.77+.23*facets)
-        + glint*(.019+.20*pow(edge,4.)) + reflectedLight.directSpecular;
+      float power = saturate((diffuse.r-1.)/3.5);
+      float focus = exp(-85.*(radius-.69)*(radius-.69));
+      vec3 light = vec3(3.47,.042,.006)*power*annulus*(.27+focus*facets);
+      outgoingLight = optic*(.63+.26*facets+.28*reflectedLight.directDiffuse.r)
+        + glint*(.045+.31*pow(edge,4.)) + reflectedLight.directSpecular + light;
       #include <opaque_fragment>
       `
     )
@@ -302,7 +315,7 @@ export function finishCar(car: T.Group, reflection: T.Texture, spray: T.Texture)
     if (!(mesh instanceof T.Mesh && mesh.material instanceof T.MeshStandardMaterial)) return
     const mat = mesh.material
     mesh.receiveShadow = true
-    // At 192 pixels only the outer shell and tires outline the sun mask.
+    // Only the outer shell and tires outline the sun mask.
     // Keep this separate from Three's cached landscape shadow casters.
     const wheel = mesh.parent?.name.startsWith('Wheel') ?? false
     mesh.userData.silhouette = wheel
@@ -373,7 +386,8 @@ export function finishCar(car: T.Group, reflection: T.Texture, spray: T.Texture)
         mat.roughness = 0.68
         break
       case 'Plate • porcelain':
-        mat.emissive.setScalar(0.43)
+        mat.emissive.setScalar(0.15)
+        mat.color.multiplyScalar(.71)
         break
       case 'Brake optics':
         brake.map = mat.map
@@ -386,7 +400,7 @@ export function finishCar(car: T.Group, reflection: T.Texture, spray: T.Texture)
         break
       case 'Clear optics':
         mat.emissiveMap = mat.map
-        mat.emissive.setScalar(0.24)
+        mat.emissive.setScalar(0.12)
         mat.roughness = 0.18
         mat.onBeforeCompile = shader => {
           shader.uniforms.surroundings = { value: reflection }
@@ -426,9 +440,11 @@ export function finishCar(car: T.Group, reflection: T.Texture, spray: T.Texture)
     }
     mesh.material = finish
   })
-  return (braking: boolean, left = 0, right = 0) => {
+  return (braking: boolean, left = 0, right = 0, speed = 0) => {
     deposits.set(left, right)
-    brake.color.setRGB(braking ? 4.5 : 1, braking ? 3 : 1, 1)
-    high.color.setHex(braking ? 0xff5237 : 0xb30c24)
+    rearLight.value = braking ? 1 : .045+.21*T.MathUtils.smoothstep(Math.abs(speed),.7,11)
+    brake.color.setRGB(1+3.5*rearLight.value, braking ? 3 : 1, 1)
+    if (braking) high.color.setRGB(3,.042,.014)
+    else high.color.setHex(0x9a0a15)
   }
 }

@@ -97,6 +97,17 @@ button:hover,
 #north svg {
   width: 30px;
 }
+#sound {
+  position: absolute;
+  top: calc(clamp(18px, 3vw, 42px) + 60px);
+  right: clamp(18px, 3vw, 42px);
+  filter: drop-shadow(0 1px 4px #0e2238);
+}
+#sound svg { width: 23px; }
+#sound[hidden],
+#sound[aria-pressed='true'] .off,
+#sound[aria-pressed='false'] .on,
+body:not(.driving, .replay) #sound { display: none; }
 footer {
   bottom: clamp(14px, 3.5vh, 40px);
   left: 50%;
@@ -205,9 +216,20 @@ select {
   inset: 0;
   display: grid;
   place-items: center;
-  background: #1b3337;
+  background: #12222a;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: .06em;
 }
-body.clean :is(header, footer, #north) {
+#loading::after {
+  content: '';
+  position: absolute;
+  top: calc(50% + 24px);
+  width: min(230px,65vw);
+  height: 2px;
+  background: linear-gradient(90deg, #ffba37 calc(var(--ready, .05) * 100%), #435057 0);
+}
+body.clean :is(header, footer, #north, #sound) {
   display: none;
 }
 @media (max-width: 540px) {
@@ -304,6 +326,14 @@ body:not(.replay) :is(#inputs, #rate),
   font-size: 32px;
   letter-spacing: -0.05em;
   font-variant-numeric: tabular-nums;
+}
+#gear {
+  color: #fff;
+  font-size: 10px;
+  letter-spacing: .07em;
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+  margin-top: -3px;
 }
 #status {
   color: #ffbe38;

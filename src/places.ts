@@ -10,11 +10,14 @@ import { lanes, grocery } from './lots.ts'
 import { village } from './village.ts'
 import { fittings, powerLines } from './utilities.ts'
 import { sawmill } from './sawmill.ts'
-import { buildShrine } from './shrine.ts'
+import { buildShrine, hillsideGate } from './shrine.ts'
 import { builders } from './buildings.ts'
+import { irrigation } from './irrigation.ts'
 import * as T from 'three'
-import { Grid, Props, V, color, pick } from './geometry.ts'
-import { cherryPier, ground, piers, shop, shopPoint, shrinePoint } from './map.ts'
+import { jetties } from './jetty.ts'
+import { Props, pick, V } from './geometry.ts'
+import { castShade } from './light.ts'
+import { cherryPier, ground, shop, shopPoint, shrinePoint } from './map.ts'
 import { lane } from './road.ts'
 
 const wood = 0x734937,
@@ -61,7 +64,7 @@ export function places(scene: T.Scene, props: Props) {
     ],
     3
   )
-  village(props)
+  const feeds=village(props)
   yards(props)
   const [, shopX, shopZ, shopWidth, shopDepth, shopAngle] = grocery
   const storefront = house(shopX, shopZ, shopWidth, shopDepth, 4.4, shopAngle, slate, false, 'shop')
@@ -156,99 +159,14 @@ export function places(scene: T.Scene, props: Props) {
   bicycle(props)
   forecourt(props)
   lane(scene, props, cherryPier.path, 4)
-  for (const { x, z, end, boats } of piers) {
-    for (let i = 0; i < 4; i++) props.place('timber', x, 0.13 + i * 0.22, z - 4 + i, 5, 0.3, 1.1, 0xf6e2d4)
-    const count = Math.ceil((end - z) / 0.58)
-    const pitch = (end - z) / count
-    for (let i = 0; i < count; i++)
-      props.place(
-        'timber',
-        x,
-        0.95,
-        z + pitch * (i + 0.5),
-        5,
-        0.44,
-        pitch - 0.05,
-        pick([0xe5cec1, 0xfff1de, 0xf3e7d2])
-      )
-    for (let i = z; i <= end; i += 8)
-      for (const side of [-1, 1]) {
-        const u = x + side * 2.35
-        // Hemp line sags between the piles, with a gap at the mooring.
-        if (i + 8 <= end && !boats.some(boat => boat.side === side && Math.abs(boat.z - i - 4) < 8)) {
-          let a = new V(u, 1.83, i)
-          for (let k = 1; k <= 8; k++) {
-            const b = new V(u, 1.83 - 0.39 * Math.sin((Math.PI * k) / 8), i + k)
-            props.beam(a, b, 0.055, 0xb0936a, true)
-            a = b
-          }
-        }
-        props.place('stake', u, 0.2, i, 0.6, 3.7, 0.6, 0xd4cabe)
-        for (const height of [1.32, 1.42, 1.52]) props.place('pole', u, height, i, 0.53, 0.093, 0.53, 0xab9a80)
-        props.place('pole', u, 2.06, i, 0.42, 0.045, 0.42, 0x7d7a74)
-      }
-    for (let i = 0; i < 11; i++) props.place('timber', x - 1.9 + i * 1.18, 0.95, end + 2, 1.14, 0.44, 4, 0xe7d9ca)
-    for (const dx of [-2.35, 3.9, 10.1]) props.place('pole', x + dx, 0.2, end + 3.9, 0.58, 4.2, 0.58, wood)
-    for (const { side, x: u, z: t } of boats) {
-      const hull = new Grid(7)
-      for (const dx of [-1, 1]) {
-        // Timber gunwales follow the flare of the hull.
-        let prev
-        for (let j = 0; j <= 16; j++) {
-          const f = j / 16
-          const v = new V(u + dx * 1.84 * (1 - f ** 4 - 0.28 * (1 - f) ** 4), 1.25 + 0.52 * f ** 4, t - 5 + 10 * f)
-          if (prev) props.beam(prev, v, 0.108, 0x765741, true)
-          prev = v
-        }
-      }
-      for (let j = 0; j <= 16; j++) {
-        const f = j / 16,
-          w = 1.84 * (1 - f ** 4 - 0.28 * (1 - f) ** 4)
-        const y = 1.24 + 0.52 * f ** 4
-        for (const [a, b, c] of [
-          [-0.85, -0.15, 0xfffcf2],
-          [-1, y - 0.21, 0x296898],
-          [-1, y, 0xffffff],
-          [0, y - 0.73, 0x537884],
-          [1, y, 0xffffff],
-          [1, y - 0.21, 0x296898],
-          [0.85, -0.15, 0xfffcf2]
-        ])
-          hull.add(u + w * a, b, t - 5 + 10 * f, color(c))
-      }
-      hull.mesh(scene)
-      // Close the flat stern at the mooring line.
-      props.place('box', u, 0.52, t - 5, 2.48, 1.14, 0.12, 0xfffcf2)
-      props.place('box', u, 1.13, t - 5, 2.66, 0.25, 0.17, 0x296898)
-      props.place('box', u, 1.28, t - 5, 2.69, 0.06, 0.2, 0xffffff)
-      const post = z + Math.floor((t - z - 6) / 8) * 8
-      props.beam(new V(x + side * 2.35, 1.28, post), new V(u, 1.23, t - 5), 0.09, 0xccab86, true)
-      for (const dx of [-1, 1]) {
-        for (const dz of [-3.1, 0.4, 2.4]) {
-          const f = (dz + 5) / 10
-          const edge = 1.84 * (1 - f ** 4 - 0.28 * (1 - f) ** 4)
-          props.place('pole', u + dx * (edge + 0.12), 0.76, t + dz, 0.29, 0.88, 0.29, 0xedece3)
-          props.place('pole', u + dx * (edge + 0.12), 1.2, t + dz, 0.22, 0.11, 0.22, 0x304459)
-        }
-      }
-      for (const dz of [-2, 1.7]) props.place('box', u, 1.02, t + dz, 2.9, 0.18, 0.7, 0xecdfba)
-      // One covered fishing launch and one open skiff at each landing.
-      if (side > 0) {
-        props.place('box', u, 0.94, t - 5.5, 0.46, 1.8, 0.48, slate)
-        props.place('box', u, 1.74, t - 5.5, 0.8, 0.86, 1.04, 0x233141)
-        for (const dx of [-1.45, 1.45])
-          for (const dz of [-2.4, 1.4]) props.place('pole', u + dx, 2.36, t + dz, 0.1, 2.44, 0.1, 0xe9eff0)
-        props.place('box', u, 3.58, t - 0.5, 4.1, 0.14, 5.7, 0xfff1cc)
-        props.place('box', u, 3.47, t - 0.5, 4.14, 0.13, 5.73, 0x296898)
-      }
-    }
-  }
+  jetties(scene)
 
   buildLookout(props)
   buildShrine(props)
+  hillsideGate(props)
   for (const [x, z] of [
-    [1299, 495],
-    [1317, 501],
+    [1303, 490],
+    [1322, 482],
     [1004, 369],
     [1090, 481],
     [1270, 516],
@@ -261,9 +179,42 @@ export function places(scene: T.Scene, props: Props) {
     [1155, 754],
     [1021, 794]
   ])
-    house(x, z, 16, 10, 5, 0.22)
+    house(x, z, x>=1300 ? 12.7 : 16, 10, x>=1270 ? 7.95 : 5, x>=1300 ? .81 : .22)
   sawmill(props)
+  irrigation(scene,props)
 
-  powerLines(props)
+  powerLines(props, feeds)
   fittings(scene, props)
+  vergeGardens(props)
+}
+
+// Small, mismatched pots grouped clear of the drains, garden walks and
+// the turn into the fishing lane. Use the same plant mesh as the hedges.
+function vergeGardens(props:Props){
+  for (const [x,z,r,kind] of [
+    [438.15,760.91,.612,0],[437.51,760.49,.453,1],[438.64,761.32,.37,2],
+    [437.84,761.74,.684,3],[436.86,760.35,.485,2],
+    [431.16,760.6,.372,2],[430.59,760.38,.589,1],[429.91,760.21,.69,3],
+    [441.08,743.8,.51,1],[440.26,743.72,.624,0],[439.65,743.68,.372,3],
+    [420.76,741.33,.68,2],[420.03,741.08,.389,1],
+    [502.68,751.04,.571,0],[501.98,750.84,.654,3],
+    [512.38,767.35,.624,2],[511.7,767.19,.416,1]
+  ]){
+    const y=props.cover.terrain.elevation(x,z)
+    const tint=[0xa56342,0x554937,0x626e74,0x8c4c36][kind]
+    props.place('planter',x,y+r*.51,z,r,r,r,tint,x)
+    props.place('pole',x,y+r*.891,z,r*.858,.073,r*.858,0x37291b)
+    const type=kind===2?'swordFern':kind===3?'satsukiBuds':'satsuki'
+    const w=kind===2?r:r*1.98
+    props.place(type,x,y+r*.901,z,w,w*(kind===3?1.53:.89),w,0xfffcf6,x-z)
+    if(kind===3){
+      for (const a of [-1,1]){
+        const stem=new V(x+a*.1,y+r*.92,z)
+        props.beam(stem,stem.clone().add(new V(.09*a,2.4*r,.034)),.033,0x987651,true)
+      }
+    }
+    props.contact(x,z,r*.93,r*.97)
+    props.cover.terrain.clear(x,z,r*.56,r*.56,0)
+    castShade(x,z,r*1.63,.69)
+  }
 }

@@ -137,12 +137,83 @@ def spoiler():
             (-2.005,1.126),(-1.993,1.131)]
     loft('Wing airfoil',[[(x,y,z+.006*x*x) for y,z in foil] for x in (-.748,-.5,0,.5,.748)],blue)
     rounded('Adjustable blade',(0,-2.135,1.161),(1.47,.172,.016),trim,.006,-.079)
+    for sign in (-1, 1):
+        for offset in (-.211, .211):
+            x = sign*.49+offset
+            rounded('Flap retainer',(x,-2.206,1.16),(.013,.036,.027),metal,.004,-.08)
+            turned('Flap pin',[(2.222,.001),(2.226,.001),(2.226,.0035),(2.222,.004)],
+                   alloy,(x,0,1.16),count=8)
+        for y in (-2.157,-2.092):
+            turned('Wing adjuster',[(.771,.001),(.777,.001),(.779,.008),(.774,.01)],
+                   trim,(0,y,1.142),side=sign,count=16)
+            turned('Hex',[(.776,.001),(.78,.001),(.78,.004),(.776,.004)],
+                   alloy,(0,y,1.142),side=sign,count=6)
+
+
+def rear_lights():
+    # Separate optical zones. The dark well breaks the reflection between
+    # the convex centre lens and the stop light's concentric prisms.
+    for part in list(objects):
+        if part.name.startswith(('Tail • ruby','Tail • center','Tail • light ring')):
+            objects.remove(part, do_unlink=True)
+    for sign in (-1,1):
+        for x,z,r in [(.665,.808,.100),(.481,.784,.078)]:
+            origin = (sign*x,0,z)
+
+            def ring(name, profile, finish, n=72):
+                turned(name, [(2.258+r*d,r*radius) for d,radius in profile],
+                       finish,origin,count=n)
+
+            ring('Tail • ruby', [(.01,.08),(.072,.08),(.12,.47),(.135,.88),(.155,.911),
+                                  (.161,.946),(.152,.971),(.121,.994),(.068,1),(-.009,.99)],seal)
+            ring('Tail • light ring',[(.09,.49),(.156,.493),(.185,.52),(.201,.55),(.198,.58),
+                                      (.221,.695),(.214,.768),(.185,.864),(.162,.896),(.104,.904)],seal)
+            ring('Tail • center',[(.064,.001),(.319,.001),(.316,.13),(.295,.249),(.268,.312),
+                                  (.24,.357),(.236,.377),(.214,.388),(.205,.423),(.181,.441),
+                                  (.116,.46),(.073,.46)],seal)
+            ring('Lens well',[(.116,.439),(.179,.454),(.187,.47),(.173,.491),(.131,.502)],dark)
+            ring('Bezel',[(.01,.989),(.063,.996),(.077,1.005),(.063,1.019),(.013,1.02)],trim)
+
+
+def fittings(line):
+    # Boot lock, key slot, rear wiper spindle and articulated blade.
+    key = (.29,0,.839)
+    turned('Lock seat',[(2.248,.001),(2.255,.001),(2.255,.019),(2.248,.021)],seal,key,count=28)
+    turned('Lock rim',[(2.252,.006),(2.259,.008),(2.259,.015),(2.256,.017),(2.252,.017)],alloy,key,count=28)
+    turned('Lock core',[(2.253,.001),(2.258,.001),(2.258,.011),(2.254,.011)],metal,key,count=24)
+    rounded('Keyway',(.29,-2.2585,.839),(.014,.002,.003),dark,.0005)
+    turned('Wiper pivot',[(1.548,.001),(1.594,.001),(1.598,.016),(1.58,.021),(1.548,.021)],
+           trim,(.289,0,1.002),count=24)
+    line([(.289,-1.593,1.004),(.24,-1.595,1.02),(.089,-1.581,1.037),
+          (.02,-1.58,1.043)],.007,trim)
+    line([(-.22,-1.564,1.017),(-.143,-1.579,1.027),(.023,-1.58,1.043),
+          (.126,-1.583,1.03),(.225,-1.575,1.018)],.004,trim)
+    # The pressed frame and the lamps in the upper jamb sit within the
+    # number plate pocket. Keep the painted lip clear of the type.
+    for s in (-1,1):
+        line([(s*.184,-2.264,.324),(s*.184,-2.264,.49),(s*.179,-2.264,.5),
+              (0,-2.264,.5)],.0026,metal)
+        rounded('Plate light',(s*.11,-2.266,.513),(.064,.021,.011),seal,.004)
+        rounded('Licence diffuser',(s*.11,-2.269,.508),(.054,.017,.004),alloy,.001)
+        for x in (.238,.60):
+            turned('Skid fastener',[(2.261,.001),(2.266,.001),(2.266,.006),(2.26,.007)],
+                   metal,(s*x,0,.29),count=10)
+    # Rolled lip and welds along the exhaust, recessed perforated liner.
+    pipe = (-.459,0,.231)
+    turned('Tailpipe flange',[(2.248,.072),(2.251,.074),(2.255,.074),(2.259,.071)],metal,pipe)
+    turned('Liner',[(2.289,.056),(2.296,.057),(2.296,.061),(2.287,.065),(2.27,.063)],trim,pipe)
+    for i in range(24):
+        a = i*pi/12
+        turned('Liner perforation',[(2.295,.0001),(2.2965,.0001),(2.2965,.0016),(2.295,.0016)],
+               dark,(-.459+.059*cos(a),0,.231+.059*sin(a)),count=6)
 
 
 def exterior(line):
     spoiler()
     mirrors()
     wheels()
+    rear_lights()
+    fittings(line)
     for name in ('Exhaust • bore','Exhaust • tip','Bonnet • NACA duct'):
         objects.remove(objects[name], do_unlink=True)
     pipe = (-.459,0,.231)

@@ -207,13 +207,19 @@ export function forest(plan: Planting) {
     for (let i = 0; i < 4; i++) add(x + random() * 11 - 5, z + random() * 10 - 5, 8 + random() * 8, 'maple')
   }
 
-  for (const [x, z] of [
-    [1283, 500],
-    [1266, 510],
-    [1312, 488],
+  for (const [x, z,h] of [
+    [1286, 493, 9.8],
+    [1266, 503, 10.7],
+    [1312, 470, 6.7],
     [1290, 518]
   ])
-    add(x, z, 9, 'cherry')
+    add(x, z, h ?? 9, 'cherry')
+
+  // Deciduous crowns just above the mirror frame the lake without
+  // overlapping the summit. The roots stay outside the rail.
+  add(1320.7,455.8,19.1,'maple',2.4)
+  add(1315,465,13,'cedar',.22)
+  add(1240,509,19,'cedar',1.9)
 
   // Outer trees behind the mirror and rail at the cedar hairpin.
   const bend = nearby(365, 330).s

@@ -1,12 +1,12 @@
 # Fuji Dirt Rally — North Shore
 
-Drive the [Skyline GT-R](assets/r34/README.md) around a 3.56 km Three.js circuit in the foothills of Mount Fuji. Explore the [camera gallery](concept/north-shore-spots.html) or [compare the concepts and live game captures](concept/gameplay/comparison.jpg).
+Drive the [Skyline GT-R](assets/r34/README.md) around a 3.56 km Three.js circuit in the foothills of Mount Fuji. Explore the [camera gallery](concept/north-shore-spots.html) or browse the [field studies and surface sources](concept/photoreal/fieldwork.md).
 
 Use Node 22.18+ and run `npm ci`, then `npm run dev`. Run `npm test` for the route, camera, driving and full-lap tests. Run `npm run build` to type-check and create the static site in `dist/`.
 
 ## Driving
 
-The game opens behind the R34 at the village with the interface hidden. The lap runs clockwise. Head west through the village, climb the cedar switchbacks, then descend through the farms and cross the lower bridge on the way back. Hold **W** or **↑** to accelerate. Press **H** or tap the road on a touchscreen to show the controls.
+Driving and replays use the third-person chase camera only. The game opens behind the R34 at the village with the interface hidden. The lap runs clockwise. Head west through the village, climb the cedar switchbacks, then descend through the farms and cross the lower bridge on the way back. Hold **W** or **↑** to accelerate. Press **H** or tap the road on a touchscreen to show the controls.
 
 Press **M** or open `#map` to choose another start. Click the road or seek in the preview, then choose **Drive** or hold **W** or **↑**. The interface hides when you enter manual driving.
 
@@ -21,6 +21,9 @@ Press **M** or open `#map` to choose another start. Click the road or seek in th
 | Shift + R | Retry from your chosen start |
 | M / Escape | Return to the map |
 | H | Toggle the interface |
+| N | Toggle engine, road and wind audio during a drive or replay |
+
+The [audio engine](src/motor.js) starts after a driving or playback gesture in browsers that support AudioWorklet. The HUD shows the current gear and engine speed.
 
 On a standard gamepad, use the left stick for steering, the right trigger for throttle, the left trigger for brake/reverse and the bottom face button for the handbrake. Both triggers are analog. Squeeze the brake on approach and ease it out as you turn in. Touchscreens have steering, Slide, Brake and Gas buttons.
 
@@ -28,7 +31,7 @@ For a first lap, ease off the throttle before a bend and use short steering taps
 
 ### Drifting
 
-The R34 starts clean. The [surface gallery](concept/gameplay/surfaces.jpg) shows how the road changes from firm lakeside gravel to damp clay under the cedars. Wheel spray builds up on the arches, sills, wheels and rear bumper as you cover dirt. Mud collects fastest in the shaded switchbacks and near the stream, especially during slides. **R** keeps the accumulated mud when recovering the car. **Shift + R** starts a clean run. Replay seeks restore the deposits at the selected time. These surface effects leave the handling model unchanged.
+The R34 starts clean. The road changes from firm lakeside gravel to damp clay under the cedars. Wheel spray builds up on the arches, sills, wheels and rear bumper as you cover dirt. Mud collects fastest in the shaded switchbacks and near the stream, especially during slides. **R** keeps the accumulated mud when recovering the car. **Shift + R** starts a clean run. Replay seeks restore the deposits at the selected time. The visible deposits are cosmetic. Surface moisture and tire load affect grip.
 
 Steady throttle keeps the rear planted through most gravel turns. To make the rear step out in a fast bend, turn in first, then lift sharply for a moment. Feed the throttle back in as the car rotates. Steer against the slide to catch it and unwind as the tires regain grip. In tighter turns, use a short handbrake tap.
 
@@ -38,7 +41,7 @@ To link drifts, choose **Views → R34 · Linked drifts** or open `#link`. Hold 
 
 Try linking the bends on the cedar climb around 0.93 km, by the rice terraces around 2.54 km and along Cherry Lane around 3.06 km. Tap the handbrake once on entry and reverse steering about a second later.
 
-The [driving model](src/driving.ts) runs at 120 Hz. Each axle shares tire grip between acceleration, braking and cornering. Throttle shifts load toward the rear, and braking or a sudden lift shifts it forward. The difference between the front and rear lateral forces rotates the car. The R34 sends roughly 63% of drive to the rear while gripping and up to 71% in a slide, passing excess torque to the front. Grip builds back gradually through a drift transition. The physics responds to surface, grade, shoulders and physical boundaries without reading upcoming turns or steering toward the centerline.
+The [driving model](src/driving.ts) runs at 120 Hz. The [suspension](src/ride.ts) samples the same gravel relief as the road mesh at all four tires. The [six-speed transmission](src/powertrain.ts) shifts automatically. Each axle shares tire grip between acceleration, braking and cornering. Throttle shifts load toward the rear, and braking or a sudden lift shifts it forward. The difference between the front and rear lateral forces rotates the car. The R34 sends roughly 63% of drive to the rear while gripping and up to 71% in a slide, passing excess torque to the front. Grip builds back gradually through a drift transition. The physics responds to surface, grade, shoulders and physical boundaries without reading upcoming turns or steering toward the centerline.
 
 ### Testing the handling
 
@@ -88,9 +91,9 @@ In [src/map.ts](src/map.ts), the road knots are `[x, z, height]` in the 1448 × 
 
 The [environment library](assets/world/photoreal.md) includes the new route studies, local WebP textures, surface normals and prompts. The lake and sky share the same panoramas. Fuji’s bearing changes with camera position. Shade from trees and buildings is baked into a field at startup. The road and car reflect the surrounding scene through a 256-pixel-per-face cube map. The overhead view follows the trees reflected in the rear glass as the car moves. The other five views take turns updating. The car casts a separate moving shadow so the larger landscape shadow map can stay cached between bends.
 
-[Compare the village before and after the remodel](concept/gameplay/current/village-comparison.jpg) or [match the eight house types to their concepts](assets/world/village.md). The village includes timber workshops with attached bays, plaster storehouses, inns with balconies, and farmhouses with shaded verandas. The windows share the reflection probe with the car and road. The signs use Japanese system fonts. See also the [bridges, shrine, timber yard and pier](concept/gameplay/infrastructure.jpg).
+The [eight house types](assets/world/village.md) include timber workshops with attached bays, plaster storehouses, inns with balconies, and farmhouses with shaded verandas. The windows share the reflection probe with the car and road. The signs use Japanese system fonts. The [moored boats](assets/boats/build.py) and [driver](assets/r34/driver.py) have separate Blender builds. Each script includes its export command.
 
-The renderer caps the drawing buffer at 2.304 million pixels and device pixel ratio at 1.65. When the moving average falls below 56 fps the game steps down to 85% or 70% of full render resolution, with a floor of 900,000 pixels on large displays. If the game stays below 46 fps at 70% for two seconds it can drop to 60% with a 640,000-pixel floor. Reduced resolutions use edge smoothing in the camera pass in place of multisampling. It tries a higher resolution after six smooth seconds and waits longer between attempts if the frame rate drops again. Stationary views return to full resolution. The renderer keeps tree trunks in view and gradually replaces individual 3D sunflowers with distant silhouettes. It fades smaller plants and branches before culling a group. Sun shadows fade within the area shared by consecutive shadow maps. The renderer shares a quarter-resolution pass between light shafts and lens diffusion. The [camera pass](src/lens.ts) adds contact shading, colour grading and motion blur using the scene depth.
+The renderer caps the drawing buffer at 2.304 million pixels and device pixel ratio at 1.65. When the moving average falls below 56 fps the game steps down to 85% or 70% of full render resolution, with a floor of 900,000 pixels on large displays. If the game stays below 46 fps at 70% for two seconds it can drop to 60% with a 640,000-pixel floor. Reduced resolutions use edge smoothing in the camera pass in place of multisampling. It tries a higher resolution after six smooth seconds and waits longer between attempts if the frame rate drops again. Stationary views return to full resolution. The renderer keeps tree trunks in view and gradually replaces individual 3D sunflowers with distant silhouettes. It fades smaller plants and branches before culling a group. Sun shadows fade within the area shared by consecutive shadow maps. The renderer shares a quarter-resolution pass between light shafts and lens diffusion. The [camera pass](src/lens.ts) uses HDR on supported hardware. Its [temporal filter](src/temporal.ts) tracks the car separately from the scenery before lens diffusion, depth-based motion blur and colour grading.
 
 The [map gallery](concept/north-shore-spots.html) switches between the [route drawing](concept/north-shore-layout.png), [morning aerial](concept/north-shore-aerial.png) and [late-afternoon aerial](concept/north-shore-evening.png). Two piers sit below the village and a third below Cherry Lane. The shop faces approaching cars just east of the lower bridge. Use the drawing for the playable centerline and the aerials for lighting and scenery.
 

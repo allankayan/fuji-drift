@@ -1,13 +1,16 @@
 import { riverBar, riverStairs, riverWakes, wakeBounds, waterStones } from './riverbar.ts'
 import { terrainDetail } from './terrain-detail.ts'
 import * as T from 'three'
-import { bed as ripples, clouds, eastRidge, kohan, panorama, terrain, riverTerrain, masonry } from './materials.ts'
+import { bed as ripples, clouds, eastRidge, westRidge, westernPass, kohan, panorama, terrain, riverTerrain, mudbank, retainingWall } from './materials.ts'
 import { Grid, Props, color, pick, random } from './geometry.ts'
 import { bridges, frame, paddies, ground, lookout, millEdge, nearby, piers, river, shopEdge, shore, smooth, water, width } from './map.ts'
 import { canopyShade, castShade, shadeGLSL } from './light.ts'
 import { landStep } from './grass.ts'
 import { netRacks } from './gardens.ts'
 import { field, woodland } from './planting.ts'
+import { openWater, waterLight } from './lake.ts'
+import { skylight, goldenHour } from './daylight.ts'
+import { halfWidth } from './jetty.ts'
 
 function landShade(x: number, z: number, h: number, d: number) {
   const bank = Math.abs(x - river(z)) - width(z),
@@ -37,7 +40,7 @@ function landShade(x: number, z: number, h: number, d: number) {
   if (crop && d > 14 && bank > 32) {
     const row = Math.sin((x + 0.35 * z + 13 * Math.sin(0.024 * z)) * 0.89)
     // Let green undergrowth show between the stems at driving distance.
-    const base = crop === 0xffc526 && d < 36 ? 0x739733 : crop === 0x68b79c ? 0x719150 : crop
+    const base = crop === 0xffc526 ? (d<36 ? 0x739733 : 0x899637) : crop === 0x68b79c ? 0x719150 : crop
     return color(base, 0.91 + 0.29 * row + random() * 0.08)
   }
   return color(woodland(x, z) ? 0x6a873f : 0x9ba84c, noise * (0.87 + 0.13 * Math.cos(x * 0.02 + h * 0.12)))
@@ -86,7 +89,7 @@ export function landscape(scene: T.Scene, props: Props) {
         z = 730 + j * 5 + j * j * 0.45,
         depth = z - shore(x)
       const shallow = color(0x688d85).lerp(color(0x366778), smooth(depth, 0, 45))
-      lake.add(x, 0, z, shallow.lerp(color(0x1e4265), smooth(depth, 18, 151)))
+      lake.add(x, 0, z, shallow.lerp(color(0x1e4265), smooth(depth, 18, 151)),depth,0)
     }
   const stream = new Grid(9)
   for (let z = -240; z <= 946; z += 2)
@@ -98,22 +101,27 @@ export function landscape(scene: T.Scene, props: Props) {
   // The main shadow camera doesn't reach the landings from the road.
   // Keep the hulls and decking grounded even in the distant chase views.
   const contacts = piers.flatMap(({ x, z, end, boats }) => [
-    new T.Vector4(x, (z + end) / 2, 2.5, (end - z) / 2),
-    new T.Vector4(x + 4, end + 2, 6.5, 2),
-    ...boats.map(boat => new T.Vector4(boat.x, boat.z, 1.65, 4.7))
+    new T.Vector4(x, (z + end) / 2, halfWidth, (end - z) / 2),
+    new T.Vector4(x + 3.82, end + 2, 3*halfWidth, 2),
+    ...boats.map(boat => new T.Vector4(boat.x, boat.z, boat.side>0?1.32:1.04, boat.side>0?3.92:2.87))
   ])
   const bridge = frame(bridges[1].s)
   const wakes=riverWakes()
   const waterMat = new T.ShaderMaterial({
     uniforms: {
+      ...waterLight,
+      skylight, goldenHour,
       time: { value: 0 },
       skyMap: { value: panorama },
       clouds: { value: clouds },
+      westRidge: { value: westRidge },
+      westernPass: { value: westernPass },
       eastRidge: { value: eastRidge },
       contacts: { value: contacts },
       canopyShade: { value: canopyShade },
       current: { value: ripples },
       riverbed: { value: kohan },
+      paddySoil: { value:mudbank.map },
       wakes: { value: wakes.texture },
       wakeBounds: { value: new T.Vector3(...wakeBounds) },
       bridge: { value: new T.Vector4(bridge.p.x, bridge.p.z, bridge.right.x, bridge.right.z) }
@@ -131,12 +139,13 @@ export function landscape(scene: T.Scene, props: Props) {
       ${skyShader}
       ${shadeGLSL}
       uniform float time;
-      uniform sampler2D current,riverbed,wakes;
+      uniform sampler2D current,riverbed,wakes,paddySoil;
       uniform vec3 wakeBounds;
       uniform vec4 bridge;
       varying float depth, across;
       uniform vec4 contacts[${contacts.length}];
       varying vec3 pos,tint;
+      ${openWater}
       void main(){
         vec2 p=pos.xz;
         p += vec2(.23,.18)*sin(p.yx*2.6+sin(p*.84)+time*.8);
@@ -147,8 +156,8 @@ export function landscape(scene: T.Scene, props: Props) {
         float sparkle=smoothstep(1.9,2.,a+b)*detail;
         vec3 ray = normalize(pos-cameraPosition);
         vec3 reflected = vec3(ray.x, -ray.y, ray.z);
-        reflected.y += .064*(a+b)*mix(.175,1.,detail);
-        reflected.x += .011*a;
+        reflected.y += .064*(a+b)*detail;
+        reflected.x += .011*a*detail;
         float lake = pos.y == 0.0 ? 1.0 : step(990.,p.x)*step(1.,pos.y);
         float glint = pow(max(0.,dot(ray.xz,normalize(vec2(.53,1.)))),24.);
         float far = smoothstep(90.,570.,distance(cameraPosition,pos)) * (1.-smoothstep(200.,1200.,cameraPosition.y));
@@ -168,26 +177,17 @@ export function landscape(scene: T.Scene, props: Props) {
             shade = max(shade, 1. - smoothstep(-.6, 2.4, max(edge.x,edge.y)));
           }
         }
+        if(pos.y==0.) {
+          gl_FragColor=vec4(openWater(pos.xz,ray,distance(cameraPosition,pos),shade),1.);
+          #include <colorspace_fragment>
+          return;
+        }
         vec3 surface = blue*(1.+.065*chop+(.085*waves+.045*a)*detail)+glitter;
         // Fine capillary ripples break up the reflection beyond the docks.
         vec3 seed = fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
         seed += dot(seed,seed.yzx+33.33);
         float grain = fract((seed.x+seed.y)*seed.z);
         float flash = smoothstep(.83,1.,grain+.09*chop+.06*waves);
-        surface += .029*(grain-.5) + (.078+.65*flash)*far*glint;
-        float ridge = 1.-smoothstep(28.,139.,distance(cameraPosition,vec3(${lookout.x},${lookout.level},${lookout.z})));
-        if (pos.y == 0. && ridge > 0.) {
-          // From the high turnout, groups of wavelets catch the light
-          // together. Keep the angular glints sparse across the open water.
-          float sun = pow(max(0.,dot(normalize(ray.xz),normalize(vec2(.23,1.)))),27.);
-          float streak = sin(p.y*.93 + .35*sin(p.x*1.76) + time);
-          vec2 waveUV = vec2(p.x*.026,p.y*.009+time*.018);
-          float breaks = texture2D(current, waveUV, -1.).r;
-          float glitter = smoothstep(1.01,1.18,grain+.145*chop+.14*streak)
-                          * smoothstep(.35,.68,breaks) * sun;
-          vec3 lakeBlue = mix(blue,vec3(.042,.189,.417),.66);
-          surface = mix(surface,lakeBlue*(1.+.126*chop+.039*broad)+glitter*3.1,ridge);
-        }
         // The lower river is shallow enough to see through. Advect the
         // small waves downstream. Refraction bends the submerged gravel,
         // but the stones themselves stay fixed in world coordinates.
@@ -220,35 +220,57 @@ export function landscape(scene: T.Scene, props: Props) {
           stream *= 1.-.61*overhang;
           surface = mix(surface,stream,low);
         }
-        gl_FragColor=vec4(surface*(1.-.78*shade),1.);
+        // Quiet shallow water in the flooded plots. The raised banks cut
+        // off the sky at the edge, revealing wet straw and silt underneath.
+        if (pos.y>1. && pos.x>990.) {
+          float edge=min(depth,across);
+          vec2 ripple=vec2(a,b)*(.003+.007*detail);
+          float textureHeight=texture2D(current,pos.xz*.127).r;
+          vec3 sediment=texture2D(paddySoil,pos.xz*.32 + ripple).rgb;
+          vec3 mud=mix(sediment*1.6,vec3(.113,.097,.046),smoothstep(.0,3.8,edge)*.66);
+          float sky=smoothstep(.03,1.2,edge+.64*(textureHeight-.5));
+          float fresnel=.073+.83*pow(1.-clamp(-ray.y,0.,1.),5.);
+          vec3 reflection=skyColor(normalize(vec3(ray.x+ripple.x,-ray.y+.032*b,ray.z)));
+          reflection=mix(vec3(.134,.15,.063),reflection,smoothstep(.06,.38,-ray.y+textureHeight*.24));
+          surface=mix(mud,reflection,sky*fresnel*.87);
+          surface*=.51+.39*sky+.14*textureHeight;
+          surface+=glitter*.26;
+        }
+        gl_FragColor=vec4(surface,1.);
         #include <colorspace_fragment>
       }`
   })
   for (const [cx, cz, y, w, d] of paddies) {
     props.cover.terrain.clear(cx, cz, w, d)
-    const bed = new Grid(2)
-    for (const z of [-d, d]) for (const x of [-w, w]) bed.add(cx + x, y, cz + z, color(0x586752))
-    const rim = new Grid(3)
-    for (const [x, z] of [
-      [-w, -d],
-      [w, -d],
-      [w, d],
-      [-w, d],
-      [-w, -d]
-    ]) {
-      const u = cx + x,
-        v = cz + z
-      rim.add(u, y + 0.38, v, color(0xe4f0cb), x / 4 + z / 4, 1)
-      rim.add(u + Math.sign(x) * 1.5, y + 0.38, v + Math.sign(z) * 1.5, color(0xb7d372), x / 4 + z / 4, 0.7)
-      rim.add(u + Math.sign(x) * 2.5, y - 6, v + Math.sign(z) * 2.5, color(0xc9d2b2), x / 4 + z / 4, -0.7)
+    const bed = new Grid(3)
+    for (const z of [-d, 0, d]) for (const x of [-w, 0, w]) bed.add(cx+x,y,cz+z,color(0x586752),w-Math.abs(x),d-Math.abs(z))
+    const rim = new Grid(3), wall = new Grid(3)
+    for (const sign of [-1,1]) for (const along of [true,false]){
+      rim.startStrip()
+      wall.startStrip()
+      const span=along ? w : d
+      for (let i=-3*span; i<=3*span; i++) {
+        const x=along ? i/3 : w*sign, z=along ? d*sign : i/3
+        const u=cx+x, v=cz+z, phase=u*.68+v*1.1
+        const lip=.30+.053*Math.cos(2.4*phase)+.034*Math.cos(5.3*phase)
+        const rough=.095*Math.cos(3.1*phase)
+        for(const [offset,height,tint] of [[-.35+rough,-.08,0x897860],[.29,lip,0xeee2cf],[1.49,lip+.02,0xd3c58a]]){
+          const a=u+x*offset/w,b=v+z*offset/d
+          rim.add(a,y+height,b,color(tint),a*.39,b*.39)
+        }
+        for (const [offset,height] of [[1.49,lip+.02],[1.69+rough,-.34],[2.5,-6]])
+          wall.add(u+x*offset/w,y+height,v+z*offset/d,color(0xc7cf9f),i/9,height*.31)
+        const a=u+x*1.35/w,b=v+z*1.35/d
+        if (i%2===0) {
+          props.place('riverStone',a,y+lip-.11,b,.79,.43+.14*Math.cos(i),.86,0xb4b49f,phase)
+          const h=.29+.18*Math.cos(2.46*phase)
+          props.cover.add(a,b,i%4?'sedge':'leaves',h,y+lip)
+        }
+        if(i%5===1)props.place('foxtail',a,y+lip+.12,b,.5,.5,.48,0xcbce8f,phase)
+      }
     }
-    rim.mesh(scene, masonry)
-    for (let i = -w - 1; i < w + 1; i += 0.55)
-      for (const sign of [-1, 1])
-        props.cover.add(cx + i, cz + sign * (d + 0.82), 'grass', 0.76 + 0.16 * Math.sin(i * 1.6), y + 0.38)
-    for (let i = -d; i < d; i += 0.55)
-      for (const sign of [-1, 1])
-        props.cover.add(cx + sign * (w + 0.82), cz + i, 'grass', 0.78 + 0.14 * Math.cos(i * 1.9), y + 0.38)
+    rim.mesh(scene,mudbank)
+    wall.mesh(scene,retainingWall)
     // Bushes break up the profiles of the upper embankments.
     if (cx < 1100) {
       for (let j = -d; j <= d; j += 1.65) {
@@ -257,11 +279,13 @@ export function landscape(scene: T.Scene, props: Props) {
       }
     }
     // Narrow upright leaves in rows, with open water between them.
-    for (let i = -w + 1; i < w; i += 1.06)
-      for (let j = -d + 1; j < d; j += 2.15) {
-        const h = 0.68 + 0.085 * Math.sin(i * 7.3 + j)
-        props.cover.add(cx + i, cz + j, 'sedge', h, y)
-        props.cover.add(cx + i, cz + j, 'sedge', h * 0.84, y)
+    for (let i=-w+.72; i<w-.31; i+=.83)
+      for (let j=-d+.69; j<d-.31; j+=.96) {
+        const phase = i*7.31+j*19.22
+        if(Math.cos(phase*23.4)>.96)continue
+        const h=.51+.095*Math.sin(phase)+.07*Math.sin(.82*i+j)
+        props.place('rice',cx+i+.063*Math.sin(j),y+.46*h,cz+j+.056*Math.cos(phase),h,h,h,
+          color(0xa6c758,.82+.31*Math.cos(phase*1.7)),phase)
       }
     bed.mesh(scene, waterMat, false)
   }
@@ -375,22 +399,23 @@ export function landscape(scene: T.Scene, props: Props) {
 // Project the painting around the southern bearing. Continue the cloud
 // banks around the other three sides without repeating the peak.
 const skyShader = `
-  uniform sampler2D skyMap, clouds, eastRidge;
+  uniform sampler2D skyMap, clouds, eastRidge, westRidge, westernPass;
+  uniform vec4 skylight;
+  uniform float goldenHour;
   vec3 skyColor(vec3 ray) {
     vec3 d = normalize(ray);
     float bearing = atan(cameraPosition.x - 600., 5260. - cameraPosition.z);
     float a = atan(-d.x,d.z) - bearing;
     a = atan(sin(a),cos(a));
 
-    float u = .5 + a / 1.17;
+    float u = .5 + a / 1.24;
 
     float elevation = asin(clamp(d.y,-1.,1.));
-    float v = .04 + (elevation + cameraPosition.y / 3900.) * 2.94;
+    float v = .04 + (elevation + cameraPosition.y / 3900.) * 3.11;
     // Allow a little more sky above Fuji from the high north ridge.
     float high = 1.-smoothstep(25.,140.,distance(cameraPosition.xz,vec2(${lookout.x},${lookout.z})));
-    v += .15*high*(v-.05);
-    v -= .29*max(0.,v-.76);
-    vec3 sky = texture2D(skyMap,vec2(u,clamp(v,.005,.998))).rgb;
+    float peakV = v + (.103+.125*high)*(v-.05);
+    vec3 sky = texture2D(skyMap,clamp(vec2(u,peakV),.005,.998)).rgb;
     // A second bank of cumulus above the west shoulder. Extract the
     // bright tops from the far edge of the same photographic panorama.
     if (high > 0. && a < -.06 && a > -.56) {
@@ -402,14 +427,39 @@ const skyShader = `
       sky = mix(sky,cloud,high*fringe);
     }
     sky = mix(sky,sky*vec3(.89,1.015,1.091)+vec3(.013,.029,.058),high*(1.-smoothstep(.2,.6,v)));
-    float sweep = (a < 0. ? a+6.283185 : a) - .63;
-    vec3 hills = texture2D(clouds,vec2(sweep*.598,clamp(v,.005,.998))).rgb;
-    sky = mix(sky,hills,smoothstep(.44,.585,abs(a)));
+    float sweep = a < 0. ? a+6.283185 : a;
+    // The seams overlap behind the cedar ridges. Each side of the lake
+    // has its own skyline. No mirroring as the camera passes due north.
+    vec2 westUV = vec2(1.-(sweep-.41)*.347, .012+v*.876);
+    vec2 northUV = vec2((sweep-2.94)*.352, .023+v*.947);
+    vec3 west = texture2D(westRidge,clamp(westUV,.003,.997)).rgb;
+    vec3 north = texture2D(clouds,clamp(northUV,.003,.997)).rgb;
+    // Continue the ridge up to the saddle behind Cherry Lane. Project
+    // from a fixed bearing for the distant range. Keep the shoreline of
+    // the same height in the direct view, wet roads and lake reflections.
+    float pass = atan(-d.x,d.z);
+    vec2 passUV=vec2(1.-.55*(pass-.65),.012+1.066*v);
+    float margin=min(passUV.x,1.-passUV.x);
+    // Both panoramas have foothills on their ends. Match the silhouette
+    // heights there so the sky never shows through the middle of a hill.
+    passUV.y+=max(0.,v)*(1.-smoothstep(0.,.265,margin))*mix(1.17,1.46,passUV.x);
+    vec3 saddle=texture2D(westernPass,clamp(passUV,.003,.997)).rgb;
+    saddle=mix(saddle, vec3(.083,.24,.63), smoothstep(.83,.993,passUV.y));
+    float ridgeBlend=smoothstep(.003,.081,margin);
+    float cloudBlend=smoothstep(.125,.37,margin);
+    west=mix(west,saddle,mix(ridgeBlend,cloudBlend,smoothstep(.418,.824,passUV.y)));
+    vec3 hills = mix(west, north, smoothstep(2.98,3.37,sweep));
+    float haze = 1.-smoothstep(.14,.66,v);
+    hills = mix(hills*vec3(.92,.9,.87),vec3(.235,.324,.47),.24*haze);
+    sky = mix(sky,hills,smoothstep(.46,.606,abs(a)));
     // The eastern range rises above the near foothills at the summit.
     // Use the same compass bearing for the sky, cube probe and water.
     float azimuth = atan(d.z,d.x);
-    float ridge = (1.-smoothstep(.31,.52,abs(azimuth-.134))) *
-      (1.-smoothstep(80.,225.,distance(cameraPosition.xz,vec2(882.,155.))));
+    float summit = 1.-smoothstep(80.,225.,distance(cameraPosition.xz,vec2(882.,155.)));
+    float bridge = 1.-smoothstep(107.,223.,distance(cameraPosition.xz,vec2(652.,208.)));
+    float ridge = (1.-smoothstep(.35,.52,abs(azimuth-.134))) * max(bridge,summit);
+    // Let the eastern shore show below the distant peaks on the viaduct.
+    ridge *= mix(1.,smoothstep(-.043,.005,elevation),bridge);
     vec2 uvEast = vec2(.5+(azimuth-.134)*.945,.061+elevation*2.68);
     vec3 mountains = texture2D(eastRidge,clamp(uvEast,.003,.997)).rgb;
     // Match clear blue portions to the zenith gradient while keeping
@@ -418,7 +468,15 @@ const skyShader = `
     mountains = mix(mountains*.83+vec3(.051,.061,.071),vec3(.115,.315,.68),
       blue*smoothstep(.48,.97,uvEast.y));
     sky = mix(sky,mountains,ridge);
-    return mix(sky, mix(vec3(.115,.315,.68),vec3(.035,.145,.42),smoothstep(.98,2.1,v)),smoothstep(.9,1.08,v));
+    // Match the luminance of the bare sky, preserving the top edges of
+    // the cumulus. Use elevation for zenith colour, independent of heading.
+    vec3 zenith = mix(vec3(.071,.233,.59),vec3(.018,.089,.29),smoothstep(.11,.88,elevation));
+    float clear = smoothstep(.109,.372,sky.b-sky.r);
+    sky = mix(sky,zenith,max(clear*smoothstep(.52,1.05,v),smoothstep(.89,1.19,v)));
+    float toward = 1.-min(1.,dot(d,skylight.xyz));
+    sky = mix(sky,vec3(.44,.481,.535),(.36-.24*goldenHour)*skylight.w);
+    vec3 gleam=mix(vec3(1.,.823,.614),vec3(1.,.57,.246),goldenHour);
+    return sky+gleam*skylight.w*(.29*exp(-toward*12.)+1.6*exp(-toward*547.)+9.*exp(-toward*38000.));
   }
 `
 
@@ -426,7 +484,7 @@ export function horizon(scene: T.Scene) {
   const sky = new T.Mesh(
     new T.SphereGeometry(8600, 48, 24),
     new T.ShaderMaterial({
-      uniforms: { skyMap: { value: panorama }, clouds: { value: clouds }, eastRidge: { value: eastRidge } },
+      uniforms: { skylight, goldenHour, skyMap: { value: panorama }, clouds: { value: clouds }, eastRidge: { value: eastRidge }, westRidge: { value: westRidge }, westernPass: { value:westernPass } },
       side: T.BackSide,
       depthWrite: false,
       // Pin the panorama to the far plane even for short-range mirrors.

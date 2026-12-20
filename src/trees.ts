@@ -4,7 +4,8 @@ import { yardTrees } from './gardens.ts'
 import { castShade } from './light.ts'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { cherryWood } from './materials.ts'
+import { carSpace, cherryWood } from './materials.ts'
+import { roadProjection } from './tracks.ts'
 import { Props, V, color, pick, random } from './geometry.ts'
 import { cherryRun, cherryStart, field, forest, meadows, type Tree } from './planting.ts'
 import { frame, ground, millEdge, inPaddy, length, nearby, river, shopEdge, shore, shrine, shrinePoint, roadProfile, width } from './map.ts'
@@ -149,6 +150,7 @@ function sakura(props: Props, tree: Tree, stem: T.Vector3, diameter: number) {
   }
   const mesh = new T.Mesh(mergeGeometries(wood), cherryWood)
   mesh.castShadow = mesh.receiveShadow = true
+  mesh.layers.enable(1)
   props.details.add(mesh)
 }
 
@@ -233,6 +235,7 @@ function grow(props: Props, tree: Tree) {
   const stem = new V(x, y + fork, z)
   // Ferns and small maples beneath the canopy, leaving openings to the lake.
   if (detail && (cedar || cherry)) {
+    props.place('buttress',x,y-.06,z,diameter,diameter,diameter,0xccc6a9,-angle)
     const height = cherry ? 0.8 : 1.8
     for (let i = 0; i < 5; i++) {
       const a = angle + i * 2.4
@@ -242,6 +245,10 @@ function grow(props: Props, tree: Tree) {
       const base = ground(u, v)
       if (Math.abs(y - base) > 1.5) continue
       props.place('fern', u, base + 0.24, v, 2.8, height * 1.25, 2.6, 0xe0f3aa, a)
+      if(i===2 && cedar && x<562 && z<535){
+        const q=1.38+.35*Math.cos(x*3.1)
+        props.place('swordFern',u,base+.09,v,q,1.27*q,q,0xb7c591,a+.83)
+      }
       if (i % 2 === 0) props.place('wildflowers', u, base + 0.33, v, 2.4, height, 2.6, 0xfffce0, a)
       if (!cherry) spray(props, 'sunLeaves', new V(u, base + 0.14, v), a, 3.5, 0.3)
     }
@@ -314,15 +321,32 @@ function sunflowerFields(props: Props) {
   const distant = ['sunflowerFront', 'sunflowerRight', 'sunflowerLeft', 'sunflowerProfile'] as const
   function plantAt(x: number, z: number, h: number, yaw: number, detailed: boolean) {
     if (inPaddy(x, z) || props.planting.occupied(x, z)) return
+    // Break the uniform horizon of yellow heads. Patches mature together,
+    // while single stalks in each patch lean away from their neighbours.
+    const seed = Math.sin(17.16*x+6.32*z)*43758.55
+    const age = seed-Math.floor(seed)
+    const patch = Math.cos(.57*x+.19*z)+.61*Math.sin(.82*z-.1*x)
+    h *= .88+.081*patch+.107*Math.cos(17.2*z+.341*x)
+    yaw += .53*Math.cos(x*7.9+z)+.49*Math.sin(.65*z)
     const y = ground(x, z) + h * 0.46
-    const tint = color(0xfffceb, 0.81 + random() * 0.34)
+    const tint = color(0xfffcec, 0.76 + random() * 0.45)
     if (detailed) {
-      const shape = random() < 0.63 ? 'sunflowerTall' : 'sunflowerTilted'
-      const w = h * (0.9 + random() * 0.22)
-      props.place(shape, x, y, z, w, h, w, tint, yaw)
+      const shape = random() < 0.57 ? 'sunflowerTall' : 'sunflowerTilted'
+      const w = h * (0.82 + random() * 0.32)
+      if (age+.27*patch < .13) {
+        const height = .37*h
+        props.place('foxtail',x,y-.46*h+.37*height,z,1.12*height,height,height,tint,yaw)
+      } else if (age < .48) {
+        const type = age<.12 ? 'spent':age<.26 ? 'bud':age<.39 ? 'nodding':'ripe'
+        props.place(type,x,y,z,w*.39,h,w*.39,tint,yaw)
+      } else {
+        const lean = .18*Math.sin(x*7+z*2.7)
+        const rotation = new T.Quaternion().setFromEuler(new T.Euler(.1*patch,yaw,lean,'YXZ'))
+        props.place(shape, x, y, z, w, h, w, tint, rotation)
+      }
     } else {
       const shape = distant[Math.floor(random() * distant.length)]
-      props.place(shape, x, y, z, h * 0.55, h, h * 0.55, tint, yaw)
+      if(age+.14*patch>.17) props.place(shape, x, y, z, h * 0.45, h, h * 0.45, tint, yaw)
     }
   }
 
@@ -335,7 +359,12 @@ function sunflowerFields(props: Props) {
       const { x, z } = offset(-7.65 - j - random() * 0.48)
       if (j > 3 && nearby(x, z).d < 11) continue
       const h = 2.12 + random() * 0.8 + 0.22 * Math.sin(i * 0.22)
-      plantAt(x, z, h, facing - 0.74 + (random() - 0.5) * 1.7, j < 12)
+      plantAt(x, z, h, facing - 0.39 + (random() - 0.5) * 2.45, j < 12)
+      if (j < 2) {
+        const r=.49+.47*Math.sin(i*3.1+j)**2
+        const u=x+.19*j,v=z+.21
+        props.place(j?'foxtail':i%4<1?'buttercup':'fleabane',u,ground(u,v)+r*.37,v,r,r,r,0xf2eed5,i)
+      }
     }
     for (const side of [-1, 1]) {
       if (random() < (side < 0 ? 0.22 : 0.55)) continue
@@ -508,11 +537,38 @@ export function plant(props: Props) {
   for (const [x, z, h] of [[472, 178, 11], [475, 184, 15], [481, 188, 19], [485, 191, 22], [447, 179, 10], [448, 185, 13]]) {
     grow(props, { x, z, y: ground(x, z), h, angle: x, detail: true, species: 'cedar' })
   }
+  // Younger trees between the trunks behind the rail catch the edge of
+  // the light. Leave the gap in the crowns at the head of the hairpin.
+  for (const [x,z,h] of [
+    [394,328,8],[401,324,9],[406,329,18],[410,326,15],[409,321,25],
+    [412,336,19],[416,331,21],[418,319,17],[423,322,24],[420,312,17],
+    [424,304,13],[430,312,18],[417,306,11],[433,296,22],[438,307,27]
+  ]) {
+    const y=ground(x,z)
+    if(nearby(x,z).d < 10)continue
+    grow(props, { x, y, z, h, angle:.7*x, detail:h<20, species:h<16?'maple':'cedar' })
+  }
+  // The downriver bank casts a broken edge of shade over each end of
+  // the upper bridge. Keep the centre of the ravine open to the lake.
+  for(const [x,z,h] of [[636.8,225.4,15.2],[712.5,225.9,17.2],[743,224.5,18.3],[718,202,9.3]]) {
+    grow(props,{x,z,y:ground(x,z),h,angle:x*1.87,detail:true,species:'maple'})
+  }
+  for(const [x0,z0] of [[626,202],[629,223],[725,205],[732,225]]) {
+    for(let i=0;i<48;i++){
+      const x=x0+11*Math.sin(621.7*i+.12*z0),z=z0+4.68*Math.cos(344.3*i+.21*x0)
+      if(nearby(x,z).d<6.56)continue
+      const y=props.cover.terrain.elevation(x,z)
+      const size=.58+1.09*Math.sin(x*11.37-z*.291)**2
+      if(i%4===0)props.place('riverStone',x,y-.11,z,size*.88,size*.62,size*1.17,0x787858,i)
+      else if(i%3===0)props.place('swordFern',x,y,z,size*.8,size*.77,size*.8,0xc0cf97,z)
+      else props.place('woodFern',x,y+.39*size,z,size*1.88,size,size*1.17,0xc7d79e,x)
+    }
+  }
 }
 
 // Petals collect along the edge of the gravel, thinning towards the wheel tracks.
 // Keep them separate from the falling petals so only moving instances need updates.
-export function petals(scene: T.Scene) {
+export function petals(scene: T.Scene, road:T.BufferGeometry) {
   const outline = new T.Shape()
   outline.moveTo(-1, 0)
   outline.bezierCurveTo(0.1, 1.45, 1.4, 0.76, 0.78, 0)
@@ -528,24 +584,54 @@ export function petals(scene: T.Scene) {
     return { p, phase: random() * 10, rate: 0.54 + random() * 0.59 }
   })
   const petal = new T.Object3D()
-  const fallen = new T.InstancedMesh(mesh.geometry, mesh.material, 4200)
+  const project=roadProjection(road)
+  const airflow={value:0}
+  const groundPetals=new T.MeshLambertMaterial({side:T.DoubleSide})
+  groundPetals.onBeforeCompile=shader=>{
+    shader.uniforms.carSpace={value:carSpace}
+    shader.uniforms.airflow=airflow
+    shader.vertexShader='uniform mat4 carSpace; uniform float airflow;\n'+shader.vertexShader.replace(
+      '#include <project_vertex>',`
+        // Advect loose petals in the car's wake. Use distance from the
+        // rear axle as the clock so a paused replay holds the whole spray.
+        vec3 root=instanceMatrix[3].xyz;
+        vec3 local=(carSpace*vec4(root,1.)).xyz;
+        float seed=fract(dot(root.xz,vec2(.631,.983)));
+        float reach=smoothstep(.03,2.4,local.z)*(1.-smoothstep(3.,11.,local.z));
+        float lift=airflow*reach*(1.-smoothstep(1.13,3.8,abs(local.x)));
+        float t=local.z*(2.08+seed*3.1)+seed*30.;
+        vec3 blade=mat3(instanceMatrix)*position;
+        float spin=lift*t;
+        blade.xy=mat2(cos(spin),sin(spin),-sin(spin),cos(spin))*blade.xy;
+        vec3 motion=vec3(.71*sin(t),.13+seed*(.793+.31*sin(.91*t)),.41*cos(.71*t));
+        vec4 mvPosition=viewMatrix*vec4(root+blade+lift*motion,1.);
+        gl_Position=projectionMatrix*mvPosition;
+      `)
+  }
+  const fallen = new T.InstancedMesh(mesh.geometry, groundPetals, 6200)
+  fallen.receiveShadow=true
   for (let i = 0; i < fallen.count; i++) {
-    const s = cherryStart + random() * cherryRun
-    const x = -5.8 + random() ** 3 * 4.3
+    const drift = Math.floor(i/39)
+    const t = (drift * .618033989)%1
+    const s = cherryStart + t*cherryRun + 7.1*(random()+random()-1)
+    const shift = .373*Math.sin(s*.37)+.23*Math.cos(s*.91)
+    const x = T.MathUtils.clamp(-5.43+shift+.62*(random()-.5)+random()**3*(i%9?3.9:8.7),-5.86,5.75)
     petal.position.copy(frame(s).offset(x))
-    petal.position.y += roadProfile(s, x) + 0.028
-    const size = 0.024 + random() * 0.046
+    if(!project(petal.position))petal.position.y+=roadProfile(s,x)
+    petal.position.y+=.004+.004*random()
+    const size = 0.012 + random() * 0.024
     petal.scale.set(size, size * 0.7, 1)
-    petal.rotation.set(-Math.PI / 2, 0, random() * Math.PI)
+    petal.rotation.set(-Math.PI / 2+.176*(random()-.5), 0, random() * Math.PI)
     petal.updateMatrix()
     fallen.setMatrixAt(i, petal.matrix)
-    fallen.setColorAt(i, color(pick([0xffadd3, 0xffe6f4, 0xffffff])))
+    fallen.setColorAt(i, color(pick([0xe6b8ad, 0xf2d5ce, 0xe9a9ab, 0xf4e4d7]),.66+.36*random()))
   }
   scene.add(fallen)
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
   mesh.boundingSphere = new T.Sphere(center, 150)
   scene.add(mesh)
-  return (time: number, eye: T.Vector3) => {
+  return (time: number, eye: T.Vector3, speed:number) => {
+    airflow.value=T.MathUtils.smoothstep(speed,3,22)
     mesh.visible = eye.distanceToSquared(center) < 400 ** 2
     fallen.visible = mesh.visible
     if (!mesh.visible) return

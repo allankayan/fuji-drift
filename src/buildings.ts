@@ -27,6 +27,7 @@ type Finish =
   | 'hipEnd'
   | 'box'
   | 'timber'
+  | 'slats'
   | 'tile'
   | 'tin'
   | 'gable'
@@ -283,7 +284,16 @@ export function builders(props: Props) {
     front(0, -2.16, 0, w + 0.54, 5, d + 0.54, 0x817d73)
     if (!open) {
       const wall = pick([0xc3b9b6, 0xe6d7ce, 0xfffff8, 0xdebfac])
-      front(0, h * 0.5, 0, w, h, d, wall, 0, 'timber')
+      const barn = x>965 && z<557
+      front(0, h * 0.5, 0, w, h, d, wall, 0, barn?'slats':'timber')
+      if (barn) for (const b of [front, back]) {
+        // Cleats across the weatherboard siding and exposed nail battens.
+        for(let i=1;i<12;i++){
+          const u = w*(i/12-.5)
+          b(u,.5*h,d*.5+.047,.058,h-.36,.066,i%3 ? 0x574537 : 0x362920)
+        }
+        b(0,.71,d*.5+.064,w,.136,.105,0x64513d)
+      }
       for (let i = 0; i < 4; i++) {
         const along = i % 2 === 0,
           width = along ? w : d,

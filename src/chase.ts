@@ -3,10 +3,11 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { at, frame, length, lerp, meters, nearby, roadProfile, shop, wrap } from './map.ts'
 import { finishCar } from './skyline.ts'
 import { type Car, wheelbase } from './driving.ts'
+import { contacts, radius, wheelSteer } from './ride.ts'
 
 const halfWheelbase = wheelbase / 2
 // A whole number of turns keeps the spokes continuous across the lap boundary.
-const turns = Math.round((length * meters) / (2 * Math.PI * 0.3266))
+const turns = Math.round((length * meters) / (2 * Math.PI * radius))
 export const downhillStart = nearby(1312.5, 447.3).s
 // Anchor concept shots to the terrain so edits elsewhere on the lap don't move the camera.
 export const chaseViews = [
@@ -52,6 +53,16 @@ export function renderCar(previous: Car, current: Car, alpha: number) {
     'heave',
     'frontSpin',
     'rearSpin',
+    'frontDiff',
+    'rearDiff',
+    'fl',
+    'fr',
+    'rl',
+    'rr',
+    'rake',
+    'camber',
+    'rpm',
+    'boost',
     'mudLeft',
     'mudRight',
     'cameraYaw',
@@ -96,10 +107,10 @@ export function drivingPose(car: Car) {
   const lean = car.cameraLean
   const rig = {
     behind: 6.35 + 0.25 * pace + 0.41 * car.cameraSurge,
-    height: 2.02 - 0.19 * pace + 0.23 * lean * lean + car.heave * 0.15,
+    height: 2.02 - 0.19 * pace + 0.23 * lean * lean + car.heave * 0.38,
     fovBoost: 12.5 * pace + 0.65 * car.cameraSurge,
     look: 0.15 * lean,
-    bank: -0.015 * lean
+    bank: -0.015 * lean + 0.21 * car.camber + 0.038 * car.roll
   }
   const trailing = new T.Vector3(
     Math.sin(car.cameraYaw),
@@ -161,11 +172,51 @@ export function chaseCamera(
   if (pose.rig) camera.rotateZ(pose.rig.bank)
 }
 
+// Keep the helmet on its own pivot. In a slide the driver's head turns
+// towards the exit while the chassis and front wheels point across it.
+function seatDriver(chassis: T.Object3D, model: T.Group, reflection: T.Texture) {
+  const suit = new T.MeshPhongMaterial({
+    vertexColors: true,
+    side: T.DoubleSide,
+    specular: 0x242322,
+    shininess: 42
+  })
+  const shell = suit.clone()
+  shell.envMap = reflection
+  shell.combine = T.MixOperation
+  shell.reflectivity = 0.19
+  shell.color.setScalar(0.53)
+  const visor = shell.clone()
+  visor.reflectivity = 0.34
+  visor.specular.setHex(0xb9c0c8)
+  visor.shininess = 157
+  const head = new T.Group()
+  chassis.add(head)
+  for (const part of [...model.children]) {
+    if (!(part instanceof T.Mesh)) continue
+    const name: string = part.userData.name ?? part.name
+    part.material = name.endsWith('Pearl') ? shell : name.endsWith('Visor') ? visor : suit
+    part.receiveShadow = true
+    const joint = name.startsWith('Helmet') ? head : chassis
+    joint.add(part)
+  }
+  return (car?: Car) => {
+    const lean = car?.cameraLean ?? 0
+    const surge = car?.cameraSurge ?? 0
+    const look = car ? T.MathUtils.clamp((car.yaw - car.cameraYaw) * 0.76 - lean * 0.11, -0.57, 0.57) : 0
+    head.rotation.set(-0.04 - 0.029 * surge, look, 0.047 * lean, 'YXZ')
+    head.position.set(0.36 - 0.024 * lean, 1.122, 0.194 + 0.018 * surge)
+  }
+}
+
 export async function loadCar(reflection: T.Texture) {
   const url = new URL('../assets/r34/r34.glb', import.meta.url)
+  const driver = new URL('../assets/r34/driver.glb', import.meta.url)
   const mask = new URL('../assets/r34/spray.webp', import.meta.url)
-  const [{ scene: car }, spray] = await Promise.all([
-    new GLTFLoader().loadAsync(url.href),
+  const loader = new GLTFLoader()
+  const [{ scene: car }, { scene: person }, spray] = await Promise.all([
+    loader.loadAsync(url.href),
+    loader.loadAsync(driver.href),
     new T.TextureLoader().loadAsync(mask.href)
   ])
   spray.wrapS = T.RepeatWrapping
@@ -173,8 +224,9 @@ export async function loadCar(reflection: T.Texture) {
   car.scale.setScalar(1 / meters)
   const updateFinish = finishCar(car, reflection, spray)
   const wheels = ['FL', 'FR', 'RL', 'RR'].map((id) => car.getObjectByName('Wheel' + id)!)
-  const uprights = ['FL', 'FR'].map((id) => car.getObjectByName('Upright' + id)!)
+  const uprights = ['FL', 'FR', 'RL', 'RR'].map((id) => car.getObjectByName('Upright' + id)!)
   const chassis = car.getObjectByName('Chassis')!
+  const driverPose = seatDriver(chassis, person, reflection)
   const align = new T.Matrix4()
   return {
     car,
@@ -183,13 +235,26 @@ export async function loadCar(reflection: T.Texture) {
       align.lookAt(origin, direction, normal ?? up)
       car.quaternion.setFromRotationMatrix(align)
       const spin = -(s / length) * turns * 2 * Math.PI
+      const height = driving ?? contacts(s, center.x, center.z, Math.atan2(direction.x, -direction.z))
+      const corners = ['fl', 'fr', 'rl', 'rr'] as const
       wheels.forEach((wheel, i) => {
-        wheel.rotation.x = driving ? (i < 2 ? driving.frontSpin : driving.rearSpin) : spin
+        const side = i % 2 ? 1 : -1
+        wheel.rotation.x = driving
+          ? i < 2
+            ? driving.frontSpin + side * driving.frontDiff
+            : driving.rearSpin + side * driving.rearDiff
+          : spin
+        uprights[i].position.y = radius + height[corners[i]]
+        if (i < 2) uprights[i].rotation.y = wheelSteer(steer, side)
       })
-      chassis.position.y = driving?.heave ?? 0
-      chassis.rotation.set(driving?.pitch ?? 0, 0, driving?.roll ?? 0)
-      updateFinish(!!driving?.braking, driving?.mudLeft, driving?.mudRight)
-      for (const upright of uprights) upright.rotation.y = steer
+      chassis.position.y = driving?.heave ?? (height.fl + height.fr + height.rl + height.rr) * 0.25
+      chassis.rotation.set(
+        driving ? driving.pitch + driving.rake : 0,
+        0,
+        driving ? driving.roll + driving.camber : 0
+      )
+      driverPose(driving)
+      updateFinish(!!driving?.braking, driving?.mudLeft, driving?.mudRight, driving?.forward)
     }
   }
 }

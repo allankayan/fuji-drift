@@ -1,7 +1,7 @@
 import { vergeFlowers } from './wildflowers.ts'
 import { canopyShade, shadeGLSL, leafShadows } from './light.ts'
 import * as T from 'three'
-import { reeds, vergeArt } from './materials.ts'
+import { reeds, seedGrass, vergeArt, weeds } from './materials.ts'
 import { GrassMap, grassUniforms, grassVertex, landStep } from './grass.ts'
 import { type Cover } from './planting.ts'
 
@@ -23,10 +23,11 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
     shader.uniforms.windTime = time
     shader.uniforms.reach = { value: reach }
     if (ring) {
+      shader.uniforms.weeds = { value: seedGrass }
       shader.uniforms.groundGrid = { value: ring.grid }
       shader.uniforms.gridOrigin = { value: ring.origin }
       shader.uniforms.ring = { value: ring.layout }
-    }
+    } else shader.uniforms.weeds = { value: weeds }
     shader.vertexShader =
       `
       ${shadeGLSL}
@@ -34,6 +35,7 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
       ${ring ? grassUniforms : 'attribute vec4 root, span;'}
       varying vec3 tint;
       varying float flower;
+      varying float herb;
     ` +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
@@ -44,15 +46,33 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
           ? `
       // The irregular seed heads and daisy patches occupy separate cells.
       flower = span.w;
-      vMapUv = vec2(.5*flower+.006+.488*uv.x, .113+.678*uv.y);
+      float start=flower>.5 ? .47 : .006;
+      float stop=flower>.5 ? .993 : .463;
+      vMapUv = vec2(mix(start,stop,uv.x), .154+.797*uv.y);
+      // Tufts with a denser basal layer hold their coverage into the
+      // distance. Shorter than the surrounding wind-blown seed heads.
+      herb=step(.803-.093*drift,fract(seed.z*6.92+seed.x*1.72));
+      if(herb>.5) {
+        vMapUv = vec2(.5*flower+.006+.488*uv.x, .113+.678*uv.y);
+        root.w*=.76+.14*seed.y;
+        span.xyz*=1.24;
+      }
       `
           : `
       float slot = span.w;
       flower = step(4.,slot);
+      herb = step(8.,slot);
       vec2 cell = vec2(mod(slot,2.),floor(slot*.5));
       float bottom = slot < 2. ? 475. : (slot < 4. ? 462. : 486.);
       float top = 15.;
       vMapUv = (cell + vec2(.006+.988*uv.x, mix(bottom,top,uv.y)/512.)) * vec2(.5,.25);
+      if (herb > 0.) {
+        cell.y -= 4.;
+        flower = float(slot==10.);
+        top = (cell.x==0. ? 277. : 214.);
+        bottom = cell.y==0. ? 562. : 522.;
+        vMapUv = (cell + vec2(.006+.988*uv.x, mix(bottom,top,uv.y)/627.))*.5;
+      }
       vMapUv.y = 1.-vMapUv.y;
       `
       }
@@ -89,21 +109,30 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
       )
     shader.fragmentShader =
       'varying vec3 tint; varying float flower;\n' +
+      'uniform sampler2D weeds; varying float herb;\n' +
       shader.fragmentShader
+        .replace('#include <map_fragment>', `
+          diffuseColor *= herb > 0. ? texture2D(weeds, vMapUv) : texture2D(map, vMapUv);
+        `)
         .replace(
           '#include <alphatest_fragment>',
           `
         ${
           ring
             ? `
-        diffuseColor.a = smoothstep(.31,.76,diffuseColor.a);
-        diffuseColor.rgb *= vec3(1.13,1.14,.91);
+        diffuseColor.a = smoothstep(.043+.2*herb,.41+.36*herb,diffuseColor.a);
+        diffuseColor.rgb *= mix(vec3(.79,.94,.84),vec3(.86,1.01,.92),herb);
         `
             : `
-        // The soft seed heads and petals have a translucent fringe.
-        float fringe = smoothstep(.15,.43,diffuseColor.b);
-        diffuseColor.a = smoothstep(.59,.94,diffuseColor.a-.45*fringe*(1.-.73*flower));
-        diffuseColor.rgb = max(vec3(.005), diffuseColor.rgb - diffuseColor.b*vec3(.73,.65,.56)*(1.-.57*flower));
+        if (herb > 0.) {
+          // Keep the fine stems of clover and mugwort through the first mip levels.
+          diffuseColor.a = smoothstep(.09,.55,diffuseColor.a);
+          diffuseColor.rgb *= vec3(.91,.99,.89);
+        } else {
+          float fringe = smoothstep(.15,.43,diffuseColor.b);
+          diffuseColor.a = smoothstep(.59,.94,diffuseColor.a-.45*fringe*(1.-.73*flower));
+          diffuseColor.rgb = max(vec3(.005), diffuseColor.rgb - diffuseColor.b*vec3(.73,.65,.56)*(1.-.57*flower));
+        }
         `
         }
         #include <alphatest_fragment>
@@ -142,10 +171,10 @@ function grassRings(scene: T.Scene, time: { value: number }, map: GrassMap, oute
   const meshes: { mesh: T.Mesh; reach: number }[] = []
   let previous = 0
   for (const [spacing, reach] of [
-    [0.34, 16],
-    [0.59, 39],
-    [1.16, 79],
-    [2.25, 141],
+    [0.29, 16],
+    [0.51, 35],
+    [0.96, 71],
+    [2.01, 139],
     [4.4, 225]
   ]) {
     const count = 2 * (Math.ceil(reach / spacing) + 1)
@@ -177,7 +206,16 @@ export class GroundCover {
   add(x: number, z: number, kind: Cover, height: number, level?: number, contour?: number) {
     this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0
     const angle = contour ?? this.seed * ((2 * Math.PI) / 4294967296)
-    const w = height * (kind === 'grass' ? 2.42 : kind === 'plume' ? 1.36 : 1.68)
+    const seed = this.seed / 4294967296
+    const moist = Math.sin(.512*x+.23*z) + .57*Math.cos(.83*z-.17*x)
+    let slot = slots.indexOf(kind)
+    if (kind === 'grass' && seed < (level === undefined ? .72 : .85))
+      slot = moist < -.84 ? 11 : seed < .21 ? 9 : 8
+    if (kind === 'sedge' && seed < .56) slot = moist < -.12 ? 11 : 9
+    if (kind === 'daisy' && seed < .37) slot = 10
+    if (slot === 10) height *= .62
+    const aspect = slot === 10 ? 2.64 : slot === 9 || slot === 11 ? 1.84 : kind === 'grass' ? 2.42 : kind === 'plume' ? 1.36 : 1.68
+    const w = height * aspect
     const dx = Math.cos(angle) * w,
       dz = Math.sin(angle) * w
     const y = level ?? this.terrain.elevation(x, z)
@@ -191,7 +229,7 @@ export class GroundCover {
     if (!this.tiles.has(key)) this.tiles.set(key, { roots: [], spans: [], bounds: new T.Box3() })
     const tile = this.tiles.get(key)!
     tile.roots.push(x, y, z, height)
-    tile.spans.push(dx, dy, dz, slots.indexOf(kind))
+    tile.spans.push(dx, dy, dz, slot)
     // A lower crossing fan gives the sparse fringe volume when viewed end on.
     if ((kind === 'grass' || kind === 'sedge') && level === undefined) {
       const slope =
@@ -210,7 +248,8 @@ export class GroundCover {
     const ranges = [83, 151]
     const materials = ranges.map(distance => meadowMaterial(time, distance))
     const fieldFlowers = vergeFlowers(time)
-    const patch = new T.PlaneGeometry(1, 1)
+    // Subdivision lets the blade tips bend independently of their roots.
+    const patch = new T.PlaneGeometry(1, 1, 2, 2)
     // Use the same upward normal for shadow bias on both sides.
     const normals = patch.attributes.normal
     for (let i = 0; i < normals.count; i++) normals.setXYZ(i, 0, 1, 0)
