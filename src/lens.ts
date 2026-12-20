@@ -2,7 +2,7 @@ import * as T from 'three'
 import { shrine } from './map.ts'
 import { bed } from './materials.ts'
 import { valley } from './light.ts'
-import { combine, pattern } from './temporal.ts'
+import { carMask, combine, pattern } from './temporal.ts'
 import { coverage } from './visibility.ts'
 import { sunDirection, goldenHour, canopyScatter, diffraction } from './daylight.ts'
 
@@ -64,6 +64,7 @@ const finish = `
     return planes.x / (1.-texture2D(depth,uv).r*(1.-planes.x/planes.y));
   }
   ${diffraction}
+  ${carMask}
   float cavity(float middle, vec2 offset) {
     float a = viewDistance(uv0+offset);
     float b = viewDistance(uv0-offset);
@@ -92,8 +93,7 @@ const finish = `
     }
     if (motion>0. && d<105.) {
       vec4 local = clipToCar*clip;
-      vec3 p = abs(local.xyz/local.w - vec3(0.,.77,0.));
-      if (any(greaterThan(p,vec3(1.05,.81,2.48)))) {
+      if (!onCar(local.xyz/local.w)) {
         vec4 old = previousClip*clip;
         vec2 delta = clamp((old.xy/old.w-clip.xy)*motion,vec2(-.039),vec2(.039))*.5;
         // A fixed shutter duration prevents changes in blur when the

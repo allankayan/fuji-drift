@@ -1,3 +1,11 @@
+// Both temporal reprojection and motion blur need the same car mask.
+// Leave the bottom 6 cm for road relief, including under the rear bumper.
+export const carMask = `
+  bool onCar(vec3 p) {
+    return p.y > .06 && p.y < 1.515 && abs(p.x) < 1.052 && abs(p.z) < 2.4;
+  }
+`
+
 // The history buffer holds scene-linear light and view depth. Reproject
 // static surfaces with the previous camera. The moving car needs its own
 // transform or its paint leaves a trail on the road in every tight bend.
@@ -8,6 +16,7 @@ export const combine = `
   uniform mat4 previousClip, previousCar, clipToCar;
   uniform float persistence;
   uniform bool hasCar, still;
+  ${carMask}
 
   void main() {
     float z=texture2D(depth,uv0).r;
@@ -18,14 +27,9 @@ export const combine = `
 
     vec4 clip=vec4(uv0*2.-1.,z*2.-1.,1.);
     vec4 old=previousClip*clip;
-    bool body=false;
     if(hasCar && distanceNow<24.) {
       vec4 local=clipToCar*clip;
-      vec3 p=local.xyz/local.w;
-      // Exclude the road inside the projected footprint. The mirrors
-      // extend beyond the doors, the diffuser just past the tail panel.
-      body=all(lessThan(abs(p-vec3(0.,.77,0.)),vec3(1.052,.745,2.4)));
-      if(body) old=previousCar*local;
+      if(onCar(local.xyz/local.w)) old=previousCar*local;
     }
     vec2 sampleUV=still ? uv0 : .5+.5*old.xy/old.w;
     if(old.w<=0. || any(lessThan(sampleUV,vec2(0.))) || any(greaterThan(sampleUV,vec2(1.)))) return;
