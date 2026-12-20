@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { Grid, Props, V, color, pick } from './geometry.ts'
-import { frame, ground, nearby, piers, shrine, shrinePoint, type Point } from './map.ts'
+import { frame, ground, nearby, piers, shop, shopPathZ, shopPoint, shrine, shrinePoint, type Point } from './map.ts'
 import { lane } from './road.ts'
 
 const wood = 0x734937,
@@ -10,20 +10,8 @@ const wood = 0x734937,
 const roofs = [slate, 0x646e77, 0x994e34, 0x414f59, 0x855045, 0x354457]
 
 export function places(scene: T.Scene, props: Props) {
-  function house(
-    x: number,
-    z: number,
-    w: number,
-    d: number,
-    h: number,
-    angle = 0,
-    roof = pick(roofs),
-    open = false
-  ) {
-    props.planting.reserve(x, z, Math.hypot(w, d) / 2 + 2)
-    props.cover.terrain.clear(x, z, w / 2 + 0.5, d / 2 + 0.5, angle, true)
-    const y = ground(x, z)
-    function box(
+  function buildingFrame(x: number, y: number, z: number, angle: number) {
+    return function box(
       u: number,
       v: number,
       t: number,
@@ -47,6 +35,22 @@ export function places(scene: T.Scene, props: Props) {
         rot
       )
     }
+  }
+  function house(
+    x: number,
+    z: number,
+    w: number,
+    d: number,
+    h: number,
+    angle = 0,
+    roof = pick(roofs),
+    open = false,
+    frontGable = false
+  ) {
+    props.planting.reserve(x, z, Math.hypot(w, d) / 2 + 2)
+    props.cover.terrain.clear(x, z, w / 2 + 0.5, d / 2 + 0.5, angle, true)
+    const y = ground(x, z)
+    const box = buildingFrame(x, y, z, angle)
     box(0, -2.16, 0, w + 1, 5, d + 1, 0x8e877b)
     if (!open) {
       box(0, h / 2, 0, w, h, d, pick([0xc3b9b6, 0xe6d7ce, 0xfffff8, 0xdebfac]), 0, 'timber')
@@ -77,15 +81,18 @@ export function places(scene: T.Scene, props: Props) {
     }
     for (const i of [-1, 1])
       for (const j of [-1, 1]) box(i * w * 0.49, h / 2, j * d * 0.49, 0.42, h, 0.42, dark)
+    // The shop's ridge runs back from the street, leaving the gable above the awning.
+    const roofBox = frontGable ? buildingFrame(x, y, z, angle + Math.PI / 2) : box
+    if (frontGable) [w, d] = [d, w]
     const span = d / 2 + 1.6
     const rust = [0x994e34, 0x855045, 0xa25032].includes(roof)
     // Close the gable up to the ridge and expose the rafter ends.
     if (!open)
       for (let j = 0; j < 8; j++)
-        box(0, h + 0.155 + span * 0.04 * j, 0, w, span * 0.045, d * (1 - j / 8), 0xd9c4aa, 0, 'timber')
-    for (let i = 0; i <= w; i += 1.35) box(i - w / 2, h - 0.31, 0, 0.2, 0.26, span * 2, wood)
+        roofBox(0, h + 0.155 + span * 0.04 * j, 0, w, span * 0.045, d * (1 - j / 8), 0xd9c4aa, 0, 'timber')
+    for (let i = 0; i <= w; i += 1.35) roofBox(i - w / 2, h - 0.31, 0, 0.2, 0.26, span * 2, wood)
     for (const side of [-1, 1]) {
-      box(
+      roofBox(
         0,
         h + span * 0.16,
         (side * span) / 2,
@@ -96,9 +103,10 @@ export function places(scene: T.Scene, props: Props) {
         side * 0.34,
         rust ? 'tin' : 'tile'
       )
-      box(0, h - 0.06, side * span, w + 2.7, 0.32, 0.4, dark)
+      roofBox(0, h - 0.06, side * span, w + 2.7, 0.32, 0.4, dark)
     }
-    box(0, h + span * 0.35, 0, w + 3, 0.52, 0.62, roof)
+    roofBox(0, h + span * 0.35, 0, w + 3, 0.52, 0.62, roof)
+    return box
   }
   lane(
     scene,
@@ -195,7 +203,7 @@ export function places(scene: T.Scene, props: Props) {
     7
   )
   const village: Point[] = [
-    [178, 746],
+    [340, 825],
     [197, 778],
     [254, 731],
     [277, 804],
@@ -244,34 +252,42 @@ export function places(scene: T.Scene, props: Props) {
   )
   house(447, 896, 14, 20, 7, -0.29, slate)
   house(472, 897, 14, 20, 6, -0.29, slate)
-  const shop = ground(340, 825)
-  house(340, 825, 30, 17, 7, 0.64, slate)
-  for (let i = -6; i <= 6; i++) {
-    props.place(
-      'box',
-      346.57 + i * 1.604,
-      ground(340, 825) + 5,
-      833.82 - i * 1.194,
-      2,
-      0.22,
-      6,
-      i === -6 ? red : i % 2 ? 0x3287bd : 0xfff9e4,
-      new T.Quaternion().setFromEuler(new T.Euler(0.29, 0.64, 0, 'YXZ'))
-    )
-    props.place(
-      'box',
-      348.24 + i * 1.604,
-      ground(340, 825) + 3.8,
-      836.07 - i * 1.194,
-      2,
-      0.76,
-      0.15,
-      i === -6 ? red : i % 2 ? 0x3287bd : 0xfff9e4,
-      0.64
-    )
+  // A low cottage continues the row of village roofs up to the shop garden.
+  house(206, 723, 15, 11, 5, -0.23, 0x855045)
+  const storefront = house(shop.x, shop.z, 14, 11, 4.4, shop.yaw, slate, false, true)
+  for (let x = piers[0].path[1][0]; x <= shop.x - 6; x += 3) props.planting.reserve(x, shopPathZ(x), 3)
+  for (const d of [9, 13, 17]) props.planting.reserve(...shopPoint(3.6, d), 7.5)
+  // Vertical cedar boards beneath the ridge.
+  for (let i = -10; i <= 10; i++) {
+    const height = 2.57 - Math.abs(i) * 0.22
+    storefront(i * 0.63, 4.4 + height / 2, 5.56, 0.61, height, 0.13, i % 3 ? 0xe7d2bb : 0xcbb7a7, 0, 'timber')
   }
-  props.place('glass', 345.24, shop + 2.1, 832, 4.2, 3.8, 0.47, 0xffffff, 0.64)
-  props.place('box', 346, shop + 0.22, 833, 5.4, 0.42, 2, 0xa5a498, 0.64)
+  // The awning only shades the glazed shopfront, leaving a bay for the bike.
+  for (let i = -6; i <= 6; i++) {
+    const stripe = i === 6 ? 0xb94f41 : i % 2 ? 0x6593ae : 0xf3e7cd
+    const u = i * 0.72 - 1
+    storefront(u, 3.46, 6.86, 0.72, 0.09, 3.1, stripe, 0.32)
+    for (let j = -2; j <= 2; j++) {
+      const drop = 0.34 - 0.02 * j * j
+      storefront(u + j * 0.144, 2.99 - drop / 2, 8.31, 0.145, drop, 0.08, stripe)
+    }
+  }
+  storefront(-1, 1.55, 5.64, 3.4, 2.6, 0.25, 0xffffff, 0, 'glass')
+  storefront(-1, 0.17, 6.1, 4.2, 0.34, 1.1, 0xa5a498)
+  for (const u of [-2.7, -1, 0.7]) storefront(u, 1.55, 5.8, 0.1, 2.6, 0.12, wood)
+  for (const u of [-5.62, 3.62]) storefront(u, 3.35, 6.86, 0.08, 0.09, 3.1, dark, 0.32)
+  for (let row = 0; row < 3; row++) {
+    storefront(5.8, 0.24 + row * 0.48, 6.7, 1.16, 0.46, 1, dark)
+    for (let i = 0; i < 3; i++)
+      storefront(5.8, 0.085 + row * 0.48 + i * 0.16, 7.21, 1.16, 0.13, 0.08, 0xffe6c6, 0, 'timber')
+  }
+  // A dry stone edge follows the road past the neighbouring kitchen garden.
+  for (let i = 0; i < 23; i++) {
+    const x = 183 + 1.25 * i, z = 706 + 0.29 * (x - 183) + 0.45 * Math.sin(i * 0.4)
+    const y = ground(x, z)
+    props.place('boulder', x, y + 0.2, z, 1.65, 1.25 + 0.23 * Math.cos(i), 1.4, 0xc3bba4, i)
+    if (i % 3 === 0) props.place('branch', x, y + 0.85, z + 1, 3.4, 2.4, 3, 0xa2c49c, i)
+  }
   house(564, 754, 9, 4, 3.8, 0, slate, true)
   props.place('box', 564, ground(564, 754) + 1, 754, 7, 0.55, 1, wood)
 
@@ -309,11 +325,11 @@ export function places(scene: T.Scene, props: Props) {
     [297, 828],
     [320, 855],
     [242, 745],
-    [343, 844],
-    [361, 828],
+    [162, 716],
+    [190, 711],
     [466, 904],
     [448, 901],
-    [334, 851],
+    [157, 718],
     [393, 773],
     [321, 730],
     shrinePoint(10, 4)
@@ -323,29 +339,31 @@ export function places(scene: T.Scene, props: Props) {
       props.place('hydrangea', u, ground(u, z) + 0.65, z, 2.9, 2, 2.5, 0xffffff, i)
     }
   }
-  for (const i of [-8, -6, -5, 8, 9, 10]) {
-    const x = 347.6 + i * 0.802,
-      z = 835.6 - i * 0.597
-    props.place('pole', x, shop + 0.64, z, 1.18, 1.2, 1.18, i % 2 ? 0xb56039 : 0x344971)
+  for (const i of [-6, -5, -4, 0.9, 4.7]) {
+    const [x, z] = shopPoint(i, 7.4 + 0.37 * Math.sin(i))
+    const base = ground(x, z)
+    props.place('pole', x, base + 0.36, z, 0.75, 0.74, 0.75, i % 2 ? 0xb56039 : 0x344971)
     props.place(
-      i === 9 ? 'sunflower' : i < 0 ? 'hydrangea' : 'wildflowers',
+      i === 4.7 ? 'sunflower' : i < 0 ? 'hydrangea' : 'wildflowers',
       x,
-      shop + 1.79,
+      base + 1.12,
       z,
-      2.1,
-      2.2,
-      2.1,
+      1.25,
+      1.5,
+      1.25,
       0xffffff,
       i
     )
   }
   // A step-through bicycle beside the shop door.
   const bike = new T.Group()
-  bike.position.set(351, shop + 0.69, 835)
-  bike.rotation.y = 0.64
+  const [bikeX, bikeZ] = shopPoint(...shop.bike)
+  bike.scale.setScalar(0.7)
+  bike.position.set(bikeX, ground(bikeX, bikeZ) + 0.69 * bike.scale.y, bikeZ)
+  bike.rotation.y = shop.yaw
   const tire = new T.MeshBasicMaterial({ color: 0x1d2630 })
   const rim = new T.MeshLambertMaterial({ color: 0xd9dfe3 })
-  const enamel = new T.MeshLambertMaterial({ color: 0x2974af })
+  const enamel = new T.MeshLambertMaterial({ color: 0x338eda })
   function tube(x: number, y: number, u: number, v: number, r: number, material: T.Material) {
     const part = new T.Mesh(new T.CylinderGeometry(r, r, Math.hypot(u - x, v - y), 6), material)
     part.position.set((x + u) / 2, (y + v) / 2, 0.05)
@@ -374,6 +392,8 @@ export function places(scene: T.Scene, props: Props) {
     tube(x, y, u, v, 0.052, enamel)
   tube(-0.66, 1, -0.16, 1, 0.083, tire)
   tube(0.55, 1.18, 0.19, 1.24, 0.04, rim)
+  for (const y of [0.75, 0.94, 1.13]) tube(0.75, y, 1.47, y, 0.025, rim)
+  for (let i = 0; i < 5; i++) tube(0.8 + i * 0.15, 0.75, 0.75 + i * 0.18, 1.13, 0.02, rim)
   scene.add(bike)
   // Footpaths run to the western jetty and the paired eastern landings.
   for (const { path } of piers) lane(scene, props, path, 4)

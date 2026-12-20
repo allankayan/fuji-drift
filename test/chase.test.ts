@@ -12,10 +12,10 @@ import {
   renderCar
 } from '../src/chase.ts'
 import { drive, spawn, step } from '../src/driving.ts'
-import { bridges, frame, ground, length, meters, nearby, piers, roadProfile, shore, shrine, surface, views } from '../src/map.ts'
+import { bridges, frame, ground, length, meters, nearby, piers, roadProfile, shop, shopPoint, shore, shrine, surface, views } from '../src/map.ts'
 
-test('the three new chase presets follow the counterclockwise lap on gravel', () => {
-  for (const [id, distance] of [['east-piers', 500], ['shrine', 2280], ['west-pier', 3250]] as const) {
+test('the landmark chase presets follow the counterclockwise lap on gravel', () => {
+  for (const [id, distance] of [['east-piers', 500], ['shrine', 2280], ['west-pier', 3250], ['shop', 3300]] as const) {
     const preset = chaseViews.find(view => view.id === id)
     assert.ok(preset)
     assert.ok(Math.abs((length - preset.s) * meters - distance) < 1)
@@ -78,6 +78,24 @@ function shot(s: number) {
   camera.updateMatrixWorld()
   return { ...pose, camera }
 }
+
+test('the shop faces the final bend with the whole awning and bike above the car', () => {
+  const normal = new Vector3(Math.sin(shop.yaw), 0, Math.cos(shop.yaw))
+  for (const distance of [3260, 3275, 3292, 3300]) {
+    const { camera } = shot(length - distance / meters)
+    for (const [across, out, height] of [[-5.68, 8.31, 2.65], [3.68, 8.31, 2.65], [...shop.bike, 0.48]]) {
+      const [x, z] = shopPoint(across, out)
+      const target = new Vector3(x, ground(x, z) + height, z)
+      assert.ok(camera.position.clone().sub(target).normalize().dot(normal) > 0.76)
+      const ndc = target.clone().project(camera)
+      assert.ok(Math.abs(ndc.x) < 0.85 && ndc.y > -0.07 && ndc.y < 0.5 && Math.abs(ndc.z) < 1)
+      for (let i = 1; i < 50; i++) {
+        const p = camera.position.clone().lerp(target, i / 50)
+        assert.ok(p.y > ground(p.x, p.z))
+      }
+    }
+  }
+})
 
 test('the chase view clears the shoreline on both approaches to the piers', () => {
   for (const { x } of piers) {

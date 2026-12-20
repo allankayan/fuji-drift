@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { clouds, panorama, terrain, masonry } from './materials.ts'
 import { Grid, Props, color, pick, random } from './geometry.ts'
-import { paddies, ground, nearby, piers, river, shore, smooth, water, width } from './map.ts'
+import { paddies, ground, nearby, piers, river, shopEdge, shore, smooth, water, width } from './map.ts'
 import { landStep } from './grass.ts'
 import { field, woodland } from './planting.ts'
 
@@ -47,7 +47,9 @@ export function landscape(scene: T.Scene, props: Props) {
           const road = nearby(x, z),
             y = ground(x, z, road)
           const shade = landShade(x, z, y, road.d)
-          const clearance = Math.min(road.d - 6.55, shore(x) - z - 2, Math.abs(x - river(z)) - width(z) - 1)
+          const path = shopEdge(x, z)
+          if (path < 2) shade.lerp(color(0xb9a17c), (1 - smooth(path, -1, 2)) * 0.94)
+          const clearance = Math.min(road.d - 6.55, shore(x) - z - 2, Math.abs(x - river(z)) - width(z) - 1, path)
           props.cover.terrain.set(x, z, y, shade, clearance)
           grid.add(x, y, z, shade)
         }

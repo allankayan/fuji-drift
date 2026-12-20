@@ -17,9 +17,25 @@ import {
   roadProfile,
   shore,
   surface,
+  views,
   water,
   width
 } from '../src/map.ts'
+
+test('the three counterclockwise studies look down the lap from the opposite approaches', () => {
+  for (const [id, other, material] of [[11, 9, 'Asphalt'], [12, 7, 'Gravel'], [13, 3, 'Gravel']] as const) {
+    const [name, x, z, heading] = views[id - 1]
+    const { d, s } = nearby(x, z)
+    assert.ok(d < 1, name)
+    assert.equal(surface(s), material)
+    const ahead = at(s - 40).sub(at(s))
+    const angle = heading * Math.PI / 180
+    assert.ok(Math.cos(angle - Math.atan2(ahead.x, -ahead.z)) > 0.97, name)
+    const [, ox, oz] = views[other - 1]
+    const separation = (s - nearby(ox, oz).s) * meters
+    assert.ok(separation > 0 && separation < 200, name)
+  }
+})
 
 test('the route loops smoothly and the terrain clears its full width', () => {
   assert.ok(length * meters > 3300 && length * meters < 3600)

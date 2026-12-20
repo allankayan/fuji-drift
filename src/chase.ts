@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
-import { at, frame, length, lerp, meters, nearby, roadProfile, wrap } from './map.ts'
+import { at, frame, length, lerp, meters, nearby, roadProfile, shop, wrap } from './map.ts'
 import { finishCar } from './skyline.ts'
 import { type Car, wheelbase } from './driving.ts'
 
@@ -13,7 +13,8 @@ export const chaseViews = [
   { id: 'east-piers', name: 'Eastern piers', s: nearby(1002, 730).s },
   { id: 'shrine', name: 'Upper shrine', s: nearby(219, 193).s },
   { id: 'chase', name: 'Downhill chase', s: downhillStart },
-  { id: 'west-pier', name: 'Western pier', s: nearby(126, 634).s }
+  { id: 'west-pier', name: 'Western pier', s: nearby(126, 634).s },
+  { id: 'shop', name: 'Village approach', s: nearby(...shop.approach).s }
 ]
 // Anchor each run-up to its bend so earlier route edits don't move turn-in.
 export const practiceStart = nearby(231, 273).s

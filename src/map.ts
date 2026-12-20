@@ -4,6 +4,34 @@ import { CatmullRomCurve3, MathUtils, Vector3 } from 'three'
 export const meters = 1250 / 1448
 export const { clamp, lerp, smoothstep: smooth } = MathUtils
 export type Point = [number, number]
+
+// The shop sits where the footpath from the western pier meets the village.
+// Local +Z points out the door toward the gravel bend.
+export const shop = { x: 177, z: 713, yaw: -2.94, approach: [155, 682] as Point, bike: [2.4, 9.1] as Point }
+const shopSin = Math.sin(shop.yaw), shopCos = Math.cos(shop.yaw)
+export function shopPoint(across: number, out: number): Point {
+  return [shop.x + across * shopCos + out * shopSin, shop.z - across * shopSin + out * shopCos]
+}
+
+const pierFork: Point = [114, 704]
+const [pathEndX, pathEndZ] = shopPoint(4, 9)
+export function shopPathZ(x: number) {
+  const t = (x - pierFork[0]) / (pathEndX - pierFork[0])
+  return lerp(pierFork[1], pathEndZ, t) + 8 * Math.sin(t * Math.PI)
+}
+
+// A worn path from the pier lane widens at the door, then joins the road.
+export function shopEdge(x: number, z: number) {
+  if (x < pierFork[0] - 5 || x > shop.x + 15 || z < shop.z - 29 || z > shop.z + 11) return Infinity
+  const across = (x - shop.x) * shopCos - (z - shop.z) * shopSin
+  const out = (x - shop.x) * shopSin + (z - shop.z) * shopCos
+  const yard = Math.hypot(across * 0.63, out - 8) - 5.5
+  const entrance = Math.hypot(across - 2.8, out - clamp(out, 9, 18)) - 4.3
+  const u = clamp(x, pierFork[0], pathEndX)
+  const path = Math.hypot(x - u, z - shopPathZ(u)) - 1.7
+  return Math.min(yard, entrance, path)
+}
+
 // Local +Z runs down the shrine steps to the upper cedar hairpin.
 export const shrine = { x: 156, z: 185, yaw: Math.atan2(3, 1) }
 const sin = Math.sin(shrine.yaw), cos = Math.cos(shrine.yaw)
@@ -12,7 +40,7 @@ export function shrinePoint(across: number, downhill: number): Point {
 }
 const [approachX, approachZ] = shrinePoint(0, 32)
 export const views: [string, number, number, number][] = [
-  ['Village shop', 372, 849, 299],
+  ['Village shop', 166, 688, 156],
   ['Shrine approach', approachX, approachZ, 360 - MathUtils.radToDeg(shrine.yaw)],
   ['Cedar hairpin', 365, 330, 57],
   ['Fuji lookout', 444, 136, 158],
@@ -21,10 +49,14 @@ export const views: [string, number, number, number][] = [
   ['Farm bends', 1212, 491, 263],
   ['Cherry lane', 955, 710, 250],
   ['Lower bridge', 734, 785, 276],
-  ['Fishing pier', 147, 830, 173]
+  ['Fishing pier', 147, 830, 173],
+  // Counterclockwise approaches, paired with views 9, 7 and 3.
+  ['Lower bridge eastbound', 564, 767, 96],
+  ['Sunflower climb', 1125, 577, 337],
+  ['Cedar descent', 370, 259, 126]
 ]
 
-// Clockwise from the shop turnoff. Heights above lake level are in map units.
+// Clockwise from the village turnoff. Heights above lake level are in map units.
 const knots = [
   [450, 754, 6],
   [389, 745, 6.6],
@@ -234,7 +266,7 @@ function pier(x: number, run: number, approach: Point[]) {
   return { x, z, end, path, boats }
 }
 export const piers = [
-  pier(150, 52, [[129, 648], [114, 704], [138, 795]]),
+  pier(150, 52, [[129, 648], pierFork, [138, 795]]),
   pier(1176, 70, [[1180, 699], [1191, 765]]),
   pier(1216, 52, [[1191, 765]])
 ]
@@ -332,6 +364,11 @@ export function ground(x: number, z: number, road = nearby(x, z)) {
   // Leave clearance under the worn middle even on the coarser terrain grid.
   const bed = 0.29 * gravelFade(road.s) * (1 - smooth(road.d, 3.8, 6.7))
   h = lerp(h, road.y - 0.16 - bed, 1 - smooth(road.d, 8, Math.min(31, 21 + z * 0.013)))
+  // Keep the doorway level, leaving the footpath to follow the hillside.
+  if (Math.abs(x - shop.x) < 20 && Math.abs(z - shop.z) < 20) {
+    const radius = Math.hypot(x - shop.x, z - shop.z)
+    h = lerp(h, 10.95, (1 - smooth(radius, 10, 19)) * smooth(road.d, 8, 12))
+  }
   if (x > 998 && x < 1220 && z > 386 && z < 496)
     for (const [cx, cz, level, w, d] of paddies) {
       const edge = Math.max(Math.abs(x - cx) - w, Math.abs(z - cz) - d)

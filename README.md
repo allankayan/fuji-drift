@@ -60,7 +60,9 @@ Press **L** for the experienced driver, or use **Views → Watch a lap** to choo
 - Press **C** from the map or open `#chase` for the downhill switchback just after the shrine.
 - In chase view, drag to orbit the car and press **C** or double-click to recenter.
 - Use Space to play or pause, the slider to seek, or the arrow keys to step along the road. Hold Shift for larger steps.
-- Choose **Views** or press **1–9** and **0** for the ten studies. Drag to look around.
+- Choose **Views** for all thirteen camera positions. **1–9** and **0** jump to the first ten. Drag to look around.
+- Choose **R34 · Chase views → Village approach** or open `#shop` for the [shop at 3.30 km](concept/gameplay/01-village-shop.jpg). Press **1** to see the storefront and the path down to the western pier from the road.
+- For the [counterclockwise location studies](concept/north-shore-spots.html#counterclockwise), choose **11 · Lower bridge eastbound**, **12 · Sunflower climb** or **13 · Cedar descent**. Compare them with views **9**, **7** and **3** from the other side.
 - Choose **2 · Shrine approach** to look up the steps from the upper cedar hairpin. In the chase preview the torii comes into view around 2.26 km, then passes on the right as the road turns left.
 - Choose **0 · Fishing pier** for the small jetty west of the village. The chase preview passes the eastern piers at 0.50 km and faces the western pier and Fuji around 3.25 km.
 - Press **M** or **Escape** for the overview. **H** toggles the interface.
@@ -81,4 +83,4 @@ In [src/map.ts](src/map.ts), the road knots are `[x, z, height]` in the 1448 × 
 
 The [world texture directory](assets/world/README.md) contains the WebP files and generation prompts. The game loads these locally. The two panoramas share a horizon with the lake shader. The bearing of Fuji changes with the camera position. The roadside mirrors share one small render target, updated for a nearby bend.
 
-The [route diagram](concept/north-shore-layout.png) traces the playable centerline and surface changes in the [original coordinate system](concept/original/north-shore-aerial.png). The [revised aerial concept](concept/north-shore-aerial.png) shows the shrine on the upper western hairpin and the piers on either side of the village. Landmark positions in the artwork are approximate. The ten in-game cameras use [views](src/map.ts). The rice terraces and guardrail offsets in the same file drive both the rendered geometry and clearance checks.
+The [route diagram](concept/north-shore-layout.png) traces the playable centerline and surface changes in the [original coordinate system](concept/original/north-shore-aerial.png). The [revised aerial concept](concept/north-shore-aerial.png) shows the shrine on the upper western hairpin and the piers on either side of the village. Landmark positions in the artwork are approximate. The in-game cameras use [views](src/map.ts). The rice terraces and guardrail offsets in the same file drive both the rendered geometry and clearance checks.
