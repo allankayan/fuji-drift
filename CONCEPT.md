@@ -14,9 +14,13 @@ Lift to bring the rear around, balance the slide with the throttle, then feel al
 
 Use a [chase camera](references/viewport.jpg) with the car low in the frame and room to read the road ahead. As the rear swings out, let the camera follow the direction of travel so the driver can see the exit throughout the slide.
 
-## Counterclockwise lap
+## Clockwise lap
 
-The [chase gallery](concept/north-shore-spots.html#lap) pairs the current build with three photorealistic studies. The [additional route studies](concept/north-shore-spots.html#studies) cover the village, farms, pier and forest. The key to each shot is what the player can see before turning in.
+Follow the arrows on the [route drawing](concept/north-shore-layout.png) west through the village, up the cedar switchbacks and past the shrine. Cross the upper bridge by the timber yard and descend through the farms. The blossoms along Cherry Lane frame a single pier. The striped awning marks the approach to the lower bridge, with two more piers below the village. Compare the [morning](concept/north-shore-aerial.png) and [late-afternoon](concept/north-shore-evening.png) light on the same shoreline.
+
+## Earlier counterclockwise studies
+
+The [chase gallery](concept/north-shore-spots.html#lap) preserves the previous lap direction and pier locations. The [additional route studies](concept/north-shore-spots.html#studies) cover the village, farms, pier and forest.
 
 - **0.50 km · [Eastern piers](concept/photoreal/04-eastern-piers.png)**. As Cherry Lane drops away, two cream canopies catch the morning sun to the right of the racing line. The gravel sweeps left past the utility poles.
 - **2.28 km · [Upper shrine](concept/photoreal/05-upper-shrine.png)**. The gate faces the car on the descent from the lookout. White paper streamers stand out against the dark hall. Keep the mirror and the line around the left hairpin clear.

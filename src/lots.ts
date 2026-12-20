@@ -1,4 +1,4 @@
-import { ground, shop, type Point } from './map.ts'
+import { ground, shop, villagePiers, type Point } from './map.ts'
 
 type House = 'cottage' | 'workshop' | 'farm' | 'kura' | 'inn' | 'court' | 'shed' | 'town'
 export type Lot = [
@@ -18,7 +18,7 @@ export const walledStore: Lot = ['kura', 497, 778, 13, 8.6, -0.117]
 // Front doors face local +Z. The width includes the covered work bay or
 // annex. Keep the two tall silhouettes off the sight line to the bridge.
 export const lots: Lot[] = [
-  // The shop bend and the two sides of the rally road.
+  // The western bend and the two sides of the rally road.
   ['workshop', 206, 723, 18, 11, 2.87, true],
   ['farm', 254, 731, 17, 13, 3.04],
   ['town', 244, 682, 12, 14, -0.13],
@@ -80,23 +80,8 @@ export const lanes: [points: Point[], width: number][] = [
     ],
     6
   ],
-  [
-    [
-      [443, 755],
-      [426, 819],
-      [449, 878],
-      [462, 916]
-    ],
-    5
-  ],
-  [
-    [
-      [518, 763],
-      [509, 823],
-      [528, 917]
-    ],
-    4
-  ],
+  [villagePiers[0].path, 5],
+  [villagePiers[1].path, 4],
   [
     [
       [330, 724],

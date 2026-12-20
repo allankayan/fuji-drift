@@ -1,14 +1,37 @@
-# North Shore · Counterclockwise lap
+# North Shore · Clockwise lap
 
-[Updated aerial](north-shore-aerial.png) · [Route diagram](north-shore-layout.png) · [Camera gallery](north-shore-spots.html)
+[Route drawing](north-shore-layout.png) · [Morning](north-shore-aerial.png) · [Late afternoon](north-shore-evening.png) · [Map gallery](north-shore-spots.html)
 
-Head east over the lower bridge. Gravel starts at 236 m and continues past the eastern piers, the farms and the timber yard. Cross the concrete upper bridge and pass the lookout on the way to the shrine at the highest western hairpin. The lower western fork and its spur stay gravel. Look for the small pier before the asphalt resumes around 3.33 km.
+The 3.56 km lap starts westbound on the village asphalt. At about 230 m, the road turns to gravel. Pass the western fork and climb the cedar switchbacks to the shrine and lookout. Cross the upper bridge, pass the timber yard and descend through the terraces. Follow Cherry Lane past the single pier and the striped grocery awning. The asphalt resumes around 3.33 km for the lower bridge and village, where two lanes lead down to the paired piers.
 
-The diagram samples [the route](../src/map.ts) every three map units. Road widths and the shrine symbol are exaggerated for visibility. Use game coordinates for precise placement.
+## Drawing
 
-## Landmark relocation
+Run `node --experimental-strip-types scripts/layout.mjs` with librsvg's `rsvg-convert` on your path. The [drawing script](../scripts/layout.mjs) samples the [route](../src/map.ts) at intervals of at most two map units. North is up. East increases x and south increases z. The road, bridges, piers, shop, village lots and cherry trees use game data. Fields and woodland are simplified and some symbols are enlarged for legibility. The aerials are visual interpretations. Use the game coordinates for precise placement.
 
-The built-in image generator used the [gravel fork aerial](photoreal/gravel-fork-aerial.png) first and the [updated diagram](north-shore-layout.png) second.
+## Morning
+
+The built-in image generator used the updated drawing first and the previous version of `concept/north-shore-aerial.png` from commit `de5191e` second.
+
+Create one exquisitely photorealistic north-up aerial drone photograph in 4:3 landscape 1448x1086. Rebuild the rural Japanese mountain lakeside circuit shown in IMAGE 1. Trace the geometry of the first image as precisely as possible. IMAGE 2 is a previous photo for lighting, natural terrain, building materials and perspective only. Its dock positions and village layout are obsolete. Preserve the full aerial composition corner to corner, steep overhead angle, no horizon, no sky. No illustrated elements, graphic arrows, pins, symbols, outlines, diagrams, text or signage. Authentic natural-scale landscape photograph on a clear luminous spring morning, finely resolved details across the frame, ripples in translucent deep blue water, weathered timber and tiles, individual Japanese cedar canopies, natural shadows. Avoid toy or tilt-shift look.
+Most important: the shoreline MUST match the first image. Exactly THREE wooden piers projecting straight down into the lake, each with a little L tip and two tiny white fishing skiffs. TWO piers close together DIRECTLY BELOW THE VILLAGE HOUSES at 32% and 36% across the frame, reaching down almost to bottom. ONE single pier at 68% across the frame directly below the first crest of the lakeshore S bend, with a footpath up to the road. NO docks or boats anywhere near left and right edges. Natural rocky shoreline at both outer edges.
+Keep the exact single continuous circuit shape, widths, fork on left and both bridges of image 1. Warm pale gravel through the cedar hairpins on the left, around the top, then the right-hand terraced fields, rice paddies and sunflowers. Asphalt with dashed ochre center only through village and over lower bridge. Winding rocky whitewater river through center. Keep the red torii and shrine in the upper left with a clear path to the hairpin, little lookout pavilion and timber yard.
+Below left, traditional Japanese village of small grey tiled and rust roofed houses down narrow garden lanes leading to the pair of docks. Open grassy corner at the western end of the asphalt, no house there, green trees at the west fork. One roadside shop with orange and white striped awning on the inland shoulder just RIGHT of lower bridge at 53.4% across, 70.5% down. Pink flowering cherry trees lining the lower right lakeside road, including a cluster on the inside of its S curve and a row between road and lake. Keep the road clear and visible.
+
+### Western junction correction
+
+The only input was the first morning result.
+
+Make a single small local edit to this exact aerial photograph. Restore a missing short GRAVEL SIDE ROAD at the extreme left edge. At the left border of the photograph, 53 percent down from the top, just above the grassy clearing, a light tan narrow gravel road must enter the frame from offscreen left and run slightly diagonally downhill toward the right through the trees for about 120 pixels until it meets the big bend of the existing light tan main road, forming a visible Y junction in the woods JUST ABOVE the western end of the asphalt village street. The branch starts at left edge (0,577) and joins the main road at (116,610). Clear only the few trees in this small strip and give the branch a natural buff gravel surface with tire tracks like the main gravel road. No other changes. Retain all of the existing road and the full landscape, all three piers and their boats, the shop with striped awning, cherry blossoms, exact framing, identical light, sharp natural textures. Same north-up 1448x1086 4:3 crop. No graphics, words, arrows or lines.
+
+## Late afternoon
+
+The only input was the [corrected morning aerial](north-shore-aerial.png).
+
+undefined
+
+## Archived counterclockwise layout
+
+The built-in image generator used the [gravel fork aerial](photoreal/gravel-fork-aerial.png) first and the then-current diagram second.
 
 Edit photo 1, our original aerial of a Japanese lake village. Relocate exactly three landmark groups to the positions shown in diagram 2. Diagram 2 is ONLY a placement guide, never reproduce its colors, marks or shapes. Preserve image 1 completely everywhere else, including every road, bend and surface, two bridges, all mountain terrain, village, river and shoreline. Keep this exact photographic realism, sun and full landscape 4:3 crop at 1448x1086. No text, graphics, arrows, lines, circles or icons.
 1. MOVE the single shrine compound with a red torii, stone stairs, dark tiled roof and pink cherry tree from the mid-left to the UPPER LEFT: put it in a small clearing JUST OUTSIDE the highest left-hand switchback exactly at the red mark on image 2 (11% from left, 17% from top), uphill to the LEFT of the hairpin, with a path facing the upper road coming in from the right. Clear the old location completely and replace with cedar trees. Keep the ENTIRE road and side branch beneath the old location unpaved tan GRAVEL.
@@ -17,7 +40,7 @@ Edit photo 1, our original aerial of a Japanese lake village. Relocate exactly t
 
 ## Earlier gravel fork concept
 
-The built-in image generation tool used a draft of the route diagram followed by the [previous aerial](photoreal/previous-aerial.png). The first draft showed the side lane as paved. The correction below supersedes that detail in the first prompt. The saved diagram also reflects the correction.
+The built-in image generation tool used a draft of the route diagram followed by the [previous aerial](photoreal/previous-aerial.png). The first draft showed the side lane as paved. The correction below supersedes that detail in the first prompt.
 
 ### Layout pass
 
@@ -36,6 +59,6 @@ Edit this exact photorealistic aerial photograph. Required change: the short nar
 
 ## Previous aerial
 
-The earlier photorealistic concept used [the original illustration](original/north-shore-aerial.png) as its sole reference.
+The earlier photorealistic concept used the original illustration as its sole reference.
 
 Convert this exact illustrated aerial view to a single exceptionally realistic high-resolution oblique drone PHOTOGRAPH of the north shore in rural Yamanashi, Japan, full bleed 4:3 landscape 1448x1086. Keep absolute image registration with the input. This will have existing map points laid over it. Every curve must remain in exactly the same place. Keep the crop, camera, scale, north at top, and all shoreline, rooftops, roads, bridges, fields, piers and water boundaries unchanged. No horizon. Use the reference as a blueprint for positions only. Reconstruct the scene as real world terrain at a real kilometer scale, captured by a large sensor aerial camera in clear late morning spring sunlight. Render the canopies as thousands of distinct Japanese conifers with realistic crown sizes and irregular shadows. Subdued varied natural greens and ochres, a few pale pink cherry trees, sunflowers, rice fields, clay tile and corrugated iron roofs, tiny genuine working fishing boats, a few docks, and realistic deep blue lake water with low ripples, stony green shallows and subtle sun glints. One winding road forms the EXACT same loop, pale compacted buff gravel clearly readable through trees across three folded switchbacks left, past lookout and across upper bridge then by timber yard on top, winding back through terraces right to the waterfront. Dark gray tarmac only at lower left through the village and lower bridge. Preserve the mountain river from top center under both bridges to bottom center. Natural distance haze at the very top. Deep focus everywhere. Fully photographic materials, absolutely no painting, outlines, stylization, cel shading, fantasy saturation, miniatures, tilt shift, captions, labels or overlays.

@@ -12,16 +12,17 @@ import {
   renderCar
 } from '../src/chase.ts'
 import { drive, spawn, step } from '../src/driving.ts'
-import { bridges, frame, ground, length, meters, nearby, piers, roadProfile, shop, shopPoint, shore, shrine, surface, views } from '../src/map.ts'
+import { bridges, cherryPier, frame, ground, length, meters, nearby, piers, roadProfile, shop, shopPoint, shrine, surface, views } from '../src/map.ts'
 
-test('the landmark chase presets follow the counterclockwise lap on gravel', () => {
-  for (const [id, distance] of [['east-piers', 500], ['shrine', 2280], ['west-pier', 3250], ['shop', 3300]] as const) {
+test('the landmark chase presets follow the clockwise lap on gravel', () => {
+  for (const [id, distance] of [['shrine', 1220], ['east-piers', 2965], ['shop', 3255], ['west-pier', 3284]] as const) {
     const preset = chaseViews.find(view => view.id === id)
     assert.ok(preset)
-    assert.ok(Math.abs((length - preset.s) * meters - distance) < 1)
+    assert.ok(Math.abs(preset.s * meters - distance) < 1)
     assert.equal(surface(preset.s), 'Gravel')
     const car = spawn(preset.s)
     const heading = new Vector3(Math.sin(car.yaw), 0, -Math.cos(car.yaw))
+    assert.ok(heading.dot(frame(preset.s).dir) > 0.99)
     assert.ok(heading.dot(chasePose(preset.s).direction) > 0.99)
   }
 })
@@ -30,11 +31,11 @@ test('the torii faces the approach and stays in the chase view above the upper h
   const { x, z, yaw } = shrine
   const gate = new Vector3(x, ground(x, z) + 6, z)
   const camera = new PerspectiveCamera(47.5, 16 / 9, 0.24, 11000)
-  for (const distance of [2230, 2260, 2280]) {
-    chaseCamera(camera, chasePose(length - distance / meters), 0, 0, 0.84)
+  for (const distance of [1210, 1220, 1230]) {
+    chaseCamera(camera, chasePose(distance / meters), 0, 0, 0.84)
     camera.updateMatrixWorld()
     const ndc = gate.clone().project(camera)
-    assert.ok(Math.abs(ndc.x) < (distance === 2260 ? 0.15 : 0.6))
+    assert.ok(Math.abs(ndc.x) < (distance === 1220 ? 0.15 : 0.6))
     assert.ok(ndc.y > 0 && ndc.y < 0.6 && ndc.z < 1)
     const approach = camera.position.clone().sub(gate)
     assert.ok(Math.abs(Math.atan2(approach.x, approach.z) - yaw) < 0.3)
@@ -81,8 +82,8 @@ function shot(s: number) {
 
 test('the shop faces the final bend with the whole awning and bike above the car', () => {
   const normal = new Vector3(Math.sin(shop.yaw), 0, Math.cos(shop.yaw))
-  for (const distance of [3260, 3275, 3292, 3300]) {
-    const { camera } = shot(length - distance / meters)
+  for (const distance of [3220, 3235, 3250, 3255]) {
+    const { camera } = shot(distance / meters)
     for (const [across, out, height] of [[-5.68, 8.31, 2.65], [3.68, 8.31, 2.65], [...shop.bike, 0.48]]) {
       const [x, z] = shopPoint(across, out)
       const target = new Vector3(x, ground(x, z) + height, z)
@@ -98,10 +99,11 @@ test('the shop faces the final bend with the whole awning and bike above the car
 })
 
 test('the chase view clears the shoreline on both approaches to the piers', () => {
-  for (const { x } of piers) {
-    const distance = x < 450 ? 3250 : 500
-    const { camera } = shot(length - distance / meters)
-    const deck = new Vector3(x, 1, shore(x) + 27)
+  for (const pier of piers) {
+    const { x, z, end } = pier
+    const id = pier === cherryPier ? 'east-piers' : 'west-pier'
+    const { camera } = shot(chaseViews.find(view => view.id === id)!.s)
+    const deck = new Vector3(x, 1, (z + end) / 2)
     const ndc = deck.clone().project(camera)
     assert.ok(Math.abs(ndc.x) < 0.6 && Math.abs(ndc.y) < 0.3 && Math.abs(ndc.z) < 1, 'pier at ' + x)
     for (let i = 1; i < 100; i++) {

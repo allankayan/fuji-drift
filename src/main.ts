@@ -7,7 +7,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { artworkReady, carShadow, roadReflection } from './materials.ts'
 import { Props, V, windTime } from './geometry.ts'
 import { landscape, horizon } from './land.ts'
-import { at, ground, length, meters, nearby, piers, surface, views, wrap } from './map.ts'
+import { at, ground, length, meters, nearby, surface, views, villagePiers, wrap } from './map.ts'
 import { mirrors, roads } from './road.ts'
 import { places } from './places.ts'
 import { petals, plant } from './trees.ts'
@@ -22,7 +22,7 @@ import {
   practiceStart,
   renderCar
 } from './chase.ts'
-import { type Direction, drive, slip, spawn, step } from './driving.ts'
+import { drive, slip, spawn, step } from './driving.ts'
 import { driveKeys, drivingInput } from './input.ts'
 import { gravelDust } from './dust.ts'
 import { recordLap, replays } from './replay.ts'
@@ -109,7 +109,6 @@ let car = spawn(0)
 const previous = { ...car }
 let elapsed = 0
 let startStation = 0
-let driveDirection: Direction = 'counterclockwise'
 let mode: 'map' | 'route' | 'view' | 'drive' | 'replay' = 'map',
   s = 0,
   playing = false,
@@ -167,27 +166,21 @@ function resize() {
   fit()
   if (replay) updateBar()
 }
-// Geometry is surveyed clockwise. The preview and lap clock progress east from the village.
-// Keep the two endpoints distinct when dragging the slider all the way to the finish.
-function reverseStation(position: number) {
-  return position === 0 || position === length ? position : length - position
-}
 function updateBar() {
-  const distanceAlongLap = mode === 'drive' && driveDirection === 'clockwise' ? s : reverseStation(s)
   if (mode !== 'drive') {
-    const fraction = replay ? replayTime / replay.seconds : distanceAlongLap / length
+    const fraction = replay ? replayTime / replay.seconds : s / length
     slider.value = String(fraction)
     slider.style.setProperty('--pct', fraction * 100 + '%')
   }
   if (replay) {
     const timeLabel = clock(replayTime) + ' / ' + clock(replay.seconds)
     distance.textContent = innerWidth < 410 ? clock(replayTime) : timeLabel
-    material.textContent = ((distanceAlongLap * meters) / 1000).toFixed(2) + ' km'
+    material.textContent = ((s * meters) / 1000).toFixed(2) + ' km'
     slider.setAttribute('aria-valuetext', timeLabel)
     return
   }
   distance.textContent =
-    ((distanceAlongLap * meters) / 1000).toFixed(2) + ' / ' + ((length * meters) / 1000).toFixed(2) + ' km'
+    ((s * meters) / 1000).toFixed(2) + ' / ' + ((length * meters) / 1000).toFixed(2) + ' km'
   material.textContent = surface(s)
 }
 function playback(active: boolean) {
@@ -295,14 +288,10 @@ function togglePlayback() {
   if (replayTime === replay.seconds) seekReplay(0)
   playback(!playing)
 }
-function startDriving(
-  direction: Direction = mode === 'drive' ? driveDirection : 'counterclockwise',
-  recover = false
-) {
-  driveDirection = direction
+function startDriving(recover = false) {
   if (mode !== 'drive') startStation = s
   change('drive')
-  const fresh = spawn(s, driveDirection)
+  const fresh = spawn(s)
   if (recover) {
     fresh.mudLeft = car.mudLeft
     fresh.mudRight = car.mudRight
@@ -355,7 +344,7 @@ function viewpoint(index: number) {
       : 'Drag to look around · 1–9, 0 to switch views · M for map'
   const road = nearby(x, z)
   // Beyond the spatial index, Drive starts at the corresponding turnoff.
-  const turnoff = index === 9 ? piers[0].path[0] : village?.turnoff
+  const turnoff = index === 9 ? villagePiers[0].path[0] : village?.turnoff
   s = turnoff ? nearby(...turnoff).s : Number.isFinite(road.d) ? road.s : nearby(x, 755).s
   const y = road.d < 6 ? road.y : ground(x, z)
   camera.position.set(x, y + (village?.eye ?? 2.3) / meters, z)
@@ -385,7 +374,7 @@ select.add(new Option('R34 · Linked drifts', 'link'))
 function practice(linked = false) {
   s = linked ? linkStart : practiceStart
   startStation = s
-  startDriving('clockwise')
+  startDriving()
 }
 function showChase(station: number) {
   preview(station)
@@ -408,14 +397,14 @@ marker.onclick = () => preview(s)
 play.addEventListener('click', togglePlayback)
 slider.oninput = () => {
   if (replay) seekReplay(Number(slider.value) * replay.seconds)
-  else preview(reverseStation(Number(slider.value) * length))
+  else preview(Number(slider.value) * length)
 }
 rateButton.onclick = () => {
   rate = rate === 1 ? 0.5 : rate === 0.5 ? 0.25 : 1
   rateButton.textContent = rate + '×'
 }
 document.querySelector('#drive')!.addEventListener('click', () => startDriving())
-document.querySelector('#reset')!.addEventListener('click', () => startDriving(driveDirection, true))
+document.querySelector('#reset')!.addEventListener('click', () => startDriving(true))
 for (const button of document.querySelectorAll<HTMLButtonElement>('#pedals button')) {
   const key = button.dataset.key!
   button.onpointerdown = (e) => {
@@ -438,7 +427,7 @@ window.onkeydown = (e) => {
   if (mode === 'drive') {
     if (e.code === 'KeyR' && !e.repeat) {
       if (e.shiftKey) s = startStation
-      startDriving(driveDirection, !e.shiftKey)
+      startDriving(!e.shiftKey)
     }
     if (driveKeys.has(e.code)) {
       e.preventDefault()
@@ -462,7 +451,7 @@ window.onkeydown = (e) => {
     e.preventDefault()
     const direction = e.key === 'ArrowRight' ? 1 : -1
     if (replay) seekReplay(replayTime + direction * (e.shiftKey ? 0.1 : 5))
-    else preview(s - direction * (e.shiftKey ? 50 : 5))
+    else preview(s + direction * (e.shiftKey ? 50 : 5))
   }
   if (e.code === 'KeyM' || e.key === 'Escape') overview()
   if (e.code === 'KeyC') {
@@ -554,7 +543,7 @@ function launch() {
   else if (shot) showChase(shot.s)
   else {
     s = startStation = 0
-    startDriving('counterclockwise')
+    startDriving()
   }
 }
 resize()
@@ -593,7 +582,7 @@ renderer.setAnimationLoop((now) => {
   if (mode === 'drive') simulate(dt)
   else if (replay && playing) showReplay(replayTime + dt * rate)
   else if (playing) {
-    s = wrap(s - (dt * 22) / meters)
+    s = wrap(s + (dt * 22) / meters)
     updateBar()
   }
   positionCamera()

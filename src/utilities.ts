@@ -74,7 +74,9 @@ export function powerLines(props: Props) {
     const ends: T.Vector3[] = []
     for (let i = 0; i < run; i += 44) {
       const cross = frame(start + i)
-      const p = cross.offset(side * (side < 0 ? 17 : 11))
+      // Set the last pole back from the grocery sign and bicycle.
+      const p = cross.offset(side < 0 ? -17 : 11)
+      if (Math.hypot(p.x - shop.x, p.z - shop.z) < 20) p.addScaledVector(cross.right, 13)
       const q = cross.right.clone().setY(0).normalize()
       const yaw = Math.atan2(-q.z, q.x)
       props.planting.reserve(p.x, p.z, 2.5)

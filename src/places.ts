@@ -11,7 +11,7 @@ import { fittings, powerLines } from './utilities.ts'
 import { builders, portico } from './buildings.ts'
 import * as T from 'three'
 import { Grid, Props, V, color, pick } from './geometry.ts'
-import { ground, piers, shop, shopPathZ, shopPoint, shrine, shrinePoint } from './map.ts'
+import { cherryPier, ground, piers, shop, shopPoint, shrine, shrinePoint } from './map.ts'
 import { lane } from './road.ts'
 
 const wood = 0x734937,
@@ -32,7 +32,7 @@ export function places(scene: T.Scene, props: Props) {
     ],
     7
   )
-  lane(scene, props, [shrinePoint(0, 36), shrinePoint(0, 0), shrinePoint(0, -24)], 5, 0xbda891)
+  lane(scene, props, [shrinePoint(0, 42), shrinePoint(0, 0), shrinePoint(0, -24)], 5, 0xbda891)
   for (const [points, width] of lanes) lane(scene, props, points, width, 0xf6f1e5, true)
   lane(
     scene,
@@ -74,8 +74,8 @@ export function places(scene: T.Scene, props: Props) {
   yards(props)
   const [, shopX, shopZ, shopWidth, shopDepth, shopAngle] = grocery
   const storefront = house(shopX, shopZ, shopWidth, shopDepth, 4.4, shopAngle, slate, false, 'shop')
-  for (let x = piers[0].path[1][0]; x <= shop.x - 6; x += 3) props.planting.reserve(x, shopPathZ(x), 3)
-  for (const d of [9, 13, 17]) props.planting.reserve(...shopPoint(3.6, d), 7.5)
+  for (const d of [9, 13, 17]) props.planting.reserve(...shopPoint(-2.8, d), 7.5)
+  props.planting.reserve(...shopPoint(shop.bike[0], 16), 6)
   // A glazed grocery, with display cases on the left and sliding doors
   // on the right. Recess the panes behind the thick sill and door posts.
   storefront(-1, 1.82, 5.55, 9.12, 2.96, 1, 0xffffff, 0, 'store')
@@ -165,8 +165,7 @@ export function places(scene: T.Scene, props: Props) {
   }
   bicycle(props)
   forecourt(props)
-  // Footpaths run to the western jetty and the paired eastern landings.
-  for (const { path } of piers) lane(scene, props, path, 4)
+  lane(scene, props, cherryPier.path, 4)
   for (const { x, z, end, boats } of piers) {
     for (let i = 0; i < 4; i++) props.place('timber', x, 0.13 + i * 0.22, z - 4 + i, 5, 0.3, 1.1, 0xf6e2d4)
     const count = Math.ceil((end - z) / 0.58)
@@ -345,8 +344,7 @@ export function places(scene: T.Scene, props: Props) {
     [925, 553],
     [1151, 660],
     [1155, 754],
-    [1043, 782],
-    [714, 749]
+    [1021, 794]
   ])
     house(x, z, 16, 10, 5, 0.22)
   for (const [x, z] of [

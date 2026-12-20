@@ -7,14 +7,14 @@ import { type Car, wheelbase } from './driving.ts'
 const halfWheelbase = wheelbase / 2
 // A whole number of turns keeps the spokes continuous across the lap boundary.
 const turns = Math.round((length * meters) / (2 * Math.PI * 0.3266))
-export const downhillStart = nearby(172, 238).s
+export const downhillStart = nearby(1312.5, 447.3).s
 // Anchor concept shots to the terrain so edits elsewhere on the lap don't move the camera.
 export const chaseViews = [
-  { id: 'east-piers', name: 'Eastern piers', s: nearby(1002, 730).s },
-  { id: 'shrine', name: 'Upper shrine', s: nearby(219, 193).s },
+  { id: 'shrine', name: 'Upper shrine', s: nearby(172, 242).s },
   { id: 'chase', name: 'Downhill chase', s: downhillStart },
-  { id: 'west-pier', name: 'Western pier', s: nearby(126, 634).s },
-  { id: 'shop', name: 'Village approach', s: nearby(...shop.approach).s }
+  { id: 'east-piers', name: 'Cherry Lane pier', s: nearby(1105, 725).s },
+  { id: 'shop', name: 'Village approach', s: nearby(...shop.approach).s },
+  { id: 'west-pier', name: 'Village piers', s: nearby(773, 784).s }
 ]
 // Anchor each run-up to its bend so earlier route edits don't move turn-in.
 export const practiceStart = nearby(231, 273).s
@@ -24,14 +24,14 @@ const origin = new T.Vector3()
 
 // Sample by distance so a seek, a pause and a moving lap give the same pose.
 export function chasePose(s: number) {
-  const front = at(s - halfWheelbase / meters)
-  const rear = at(s + halfWheelbase / meters)
-  front.y += roadProfile(s - halfWheelbase / meters, 0)
-  rear.y += roadProfile(s + halfWheelbase / meters, 0)
+  const front = at(s + halfWheelbase / meters)
+  const rear = at(s - halfWheelbase / meters)
+  front.y += roadProfile(s + halfWheelbase / meters, 0)
+  rear.y += roadProfile(s - halfWheelbase / meters, 0)
   const center = front.clone().lerp(rear, 0.5)
   const direction = front.sub(rear).normalize()
-  const trailing = at(s - 1.5 / meters)
-    .sub(at(s + 11.5 / meters))
+  const trailing = at(s + 1.5 / meters)
+    .sub(at(s - 11.5 / meters))
     .normalize()
   // The longer chord points along the road approximately five meters back.
   const steer = Math.atan2(trailing.clone().cross(direction).y * wheelbase, 5)
@@ -182,7 +182,7 @@ export async function loadCar(reflection: T.Texture) {
       car.position.copy(center)
       align.lookAt(origin, direction, normal ?? up)
       car.quaternion.setFromRotationMatrix(align)
-      const spin = (s / length) * turns * 2 * Math.PI
+      const spin = -(s / length) * turns * 2 * Math.PI
       wheels.forEach((wheel, i) => {
         wheel.rotation.x = driving ? (i < 2 ? driving.frontSpin : driving.rearSpin) : spin
       })

@@ -17,7 +17,7 @@ export type Input = {
 // World position and station use map units. Angles turn clockwise from north.
 // Forward and sideways velocities are in m/s in the rotating chassis frame.
 export type Direction = 'clockwise' | 'counterclockwise'
-export function spawn(s: number, direction: Direction = 'counterclockwise') {
+export function spawn(s: number, direction: Direction = 'clockwise') {
   const { p, dir } = frame(s)
   const sign = direction === 'clockwise' ? 1 : -1
   const yaw = Math.atan2(sign * dir.x, -sign * dir.z)

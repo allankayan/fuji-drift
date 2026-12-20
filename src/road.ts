@@ -395,7 +395,7 @@ export function mirrors(scene: T.Scene, props: Props) {
   for (const [x, z, side] of [
     [102, 388, -1],
     [389, 317, 1],
-    [176, 226, -1],
+    [182, 214, -1],
     [138, 595, -1],
     [1310, 453, -1],
     [1106, 531, 1]

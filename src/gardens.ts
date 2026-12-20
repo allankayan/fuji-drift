@@ -6,7 +6,7 @@ import type { Point } from './map.ts'
 type Boundary = [kind: 'stone' | 'terrace' | 'cedar' | 'bamboo' | 'hedge', ...corners: Point[]]
 // prettier-ignore
 export const boundaries: Boundary[] = [
-  // North side, from the grocery bend to the bus shelter.
+  // North side, from the western bend to the bus shelter.
   ['bamboo', [191, 670], [188, 685], [209, 691]],
   ['stone', [212, 691], [225, 694], [238, 696]],
   ['cedar', [225, 694], [227, 677]],
@@ -30,7 +30,7 @@ export const boundaries: Boundary[] = [
   ['bamboo', [524, 752], [526, 734]],
   ['hedge', [546, 755], [554, 756], [556, 744]],
   ['bamboo', [572, 755], [586, 757], [590, 744]],
-  // Lake side. Leave the shop yard and the view down to the pier open.
+  // Lake side. Leave the cart tracks down to both piers open.
   ['cedar', [197, 716], [192, 731]],
   ['bamboo', [225, 715], [237, 718], [235, 736]],
   ['stone', [237, 718], [252, 719]],

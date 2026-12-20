@@ -26,7 +26,7 @@ function cornerSpeed(s: number, speed: number, driver: Driver, horizon: number) 
   const reaction = speed * (driver.delay + 0.6 * driver.interval)
   let target = driver.top
   for (let d = 8; d <= horizon; d += 8) {
-    const center = s - d / meters
+    const center = s + d / meters
     const a = frame(center - 9 / meters).dir
     const b = frame(center + 9 / meters).dir
     const curvature = Math.abs(a.x * b.z - a.z * b.x) / 18
@@ -68,7 +68,7 @@ export function simulateLap(
         : target * (1 + pace * 0.18)
       const ahead = Math.max(9, speed * driver.look + 4)
       aim += 0.35 * (driver.aim * noise() - aim)
-      const p = frame(car.s - ahead / meters).offset(-aim / meters)
+      const p = frame(car.s + ahead / meters).offset(aim / meters)
       const bearing = Math.atan2(p.x - car.x, car.z - p.z)
       // Judge the turn by where the car is travelling. Following the nose
       // would make the driver fight the body rotation on every slide.
@@ -97,7 +97,7 @@ export function simulateLap(
     record?.(car, input)
     if (nearby(car.x, car.z).d * meters > 4) wide += step
     peak = Math.max(peak, Math.hypot(car.forward, car.sideways) * 3.6)
-    distance += wrap(previous - car.s + length / 2) - length / 2
+    distance += wrap(car.s - previous + length / 2) - length / 2
     if (distance >= length) {
       const seconds = (tick + 1) * step
       return { seconds, average: length * meters * 3.6 / seconds, peak, contacts, wide }

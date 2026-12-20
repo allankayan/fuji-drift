@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { drivingPose, linkStart, practiceStart } from '../src/chase.ts'
 import { type Car, type Input, drive, slip, spawn, step } from '../src/driving.ts'
-import { at, bridges, frame, length, meters, nearby } from '../src/map.ts'
+import { at, bridges, frame, length, meters, nearby, shrinePoint } from '../src/map.ts'
 
 function run(car: Car, seconds: number, controls: Partial<Input>) {
   const input = { throttle: false, brake: false, steer: 0, handbrake: false, ...controls }
@@ -106,6 +106,19 @@ test('lateral position on the same road never changes the tire forces', () => {
   assert.deepEqual(states[1], states[2])
 })
 
+test('the guardrail protects the drop but leaves the shrine entrance clear', () => {
+  const entrance = nearby(...shrinePoint(0, 37)).s
+  function touchesRail(s: number) {
+    // The outer tires are beyond the rail line but within the open verge.
+    const { x, z } = frame(s).offset(-6.4)
+    return run({ ...spawn(s), x, z }, step, {})
+  }
+  assert.ok(touchesRail(entrance - 15))
+  for (const across of [-2.5, 0, 2.5]) {
+    assert.equal(touchesRail(nearby(...shrinePoint(across, 37)).s), false)
+  }
+})
+
 test('bridge rails stop the car on both sides of both decks', () => {
   for (const { s } of bridges) {
     for (const side of [-1, 1]) {
@@ -124,7 +137,7 @@ for (const target of [12, 18]) {
     const car = spawn(0)
     // Test driver looks 12 m ahead with 15 inputs per second.
     for (let i = 0; i < 15 * 320; i++) {
-      const p = at(car.s - 12 / meters)
+      const p = at(car.s + 12 / meters)
       const bearing = Math.atan2(p.x - car.x, car.z - p.z)
       const error = Math.sin(bearing - car.yaw + slip(car) * 0.45 - car.yawRate * 0.105)
       const previous = car.s
@@ -136,8 +149,8 @@ for (const target of [12, 18]) {
         brake: car.forward > speed + 1.5
       })
       assert.ok(nearby(car.x, car.z).d < 3, 'off line at ' + car.s * meters)
-      if (previous > 0 && previous < 5 && car.s > length - 5) {
-        assert.ok(drivingPose(car).direction.dot(frame(0).dir) < -0.99)
+      if (previous > length - 5 && car.s < 5) {
+        assert.ok(drivingPose(car).direction.dot(frame(0).dir) > 0.99)
         return
       }
     }

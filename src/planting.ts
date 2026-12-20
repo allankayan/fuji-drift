@@ -101,7 +101,7 @@ export function forest(plan: Planting) {
     add(p.x, p.z, h, 'cherry', Math.atan2(right.z, right.x) + 1.35 * (random() - 0.5))
   }
   for (const { x, y, z } of plan.banks) add(x, z, 22 + random() * 9, 'cedar', undefined, y)
-  // Keep the gate clear on the descent from the lookout.
+  // Keep the gate clear on the climb to the lookout.
   add(...shrinePoint(18, -4), 18, 'cherry')
   for (const [across, downhill] of [
     [-16, 16],
@@ -121,7 +121,7 @@ export function forest(plan: Planting) {
     add(...shrinePoint(across, downhill), 29 + random() * 6, 'cedar')
 
   for (const [x, z] of [
-    [289, 601],
+    [1097, 705],
     [410, 781],
     [587, 719],
     [535, 627],
@@ -145,7 +145,7 @@ export function forest(plan: Planting) {
     [491, 875],
     [165, 739],
     [550, 847],
-    [219, 586],
+    [1076, 718],
     [317, 891],
     [198, 746],
     [548, 787],
@@ -153,8 +153,8 @@ export function forest(plan: Planting) {
     [553, 684],
     [1251, 732],
     [1291, 742],
-    [241, 589],
-    [187, 601],
+    [1057, 723],
+    [1038, 723],
     [562, 829],
     [1303, 728]
   ])
@@ -181,7 +181,7 @@ export function forest(plan: Planting) {
     [510, 853],
     [373, 868],
     [762, 752],
-    [715, 820],
+    [719, 858],
     [878, 829],
     [1076, 815],
     [1161, 756],

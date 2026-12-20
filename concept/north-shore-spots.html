@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23ffbe38' d='M9 6h13l-9 20H0zm16 0h6l-9 20h-6z'/%3E%3C/svg%3E" />
-<title>North shore · Camera positions</title>
+<title>North Shore · Clockwise lap</title>
 <style>
   * { box-sizing:border-box }
   body { margin:0; background:#0e1920; color:#f5f4ec; font:15px/1.4 system-ui,sans-serif }
@@ -39,6 +39,9 @@
   a { color:#ffcf61; text-underline-offset:3px }
   #targets,#driving,#lap,#counterclockwise,#studies { margin-top:28px; padding-top:14px; border-top:1px solid #354952 }
   label { color:#ffcf61; cursor:pointer }
+  select { font:inherit; background:#253641; color:#ffcf61; border:1px solid #536872; border-radius:5px; padding:6px; cursor:pointer }
+  figure img { aspect-ratio:4/3 }
+  svg.off { display:none }
   input { vertical-align:middle; accent-color:#ffcf61 }
   h2 { font-size:20px; font-weight:550; margin:0 }
   .frames { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:22px 18px }
@@ -69,14 +72,20 @@
 </style>
 <main>
   <header>
-    <h1 id="cameras">North shore · Camera positions</h1>
+    <h1 id="cameras">North Shore · Clockwise lap</h1>
     <div class="legend">
       <span><i class="camera"></i>Camera</span>
       <span><i class="angle"></i>76° horizontal view</span>
       <span><i></i>Subject</span>
       <span>↑ North</span>
-      <label><input id="original" type="checkbox"> Original artwork</label>
-      <a href="#counterclockwise">New approaches ↓</a>
+      <select id="artwork" aria-label="Map view">
+        <option value="aerial">Morning</option>
+        <option value="evening">Late afternoon</option>
+        <option value="layout">Route drawing</option>
+      </select>
+      <label><input id="markers" type="checkbox"> Cameras</label>
+      <a id="full">Full size ↗</a>
+      <a href="#counterclockwise">Reverse views ↓</a>
       <a href="#lap">Chase views ↓</a>
       <a href="#studies">Route studies ↓</a>
       <a href="#targets">8 locations ↓</a>
@@ -85,7 +94,7 @@
   </header>
   <section>
     <figure>
-      <img width="1448" height="1086" alt="The village and fishing pier are south of the cedar switchbacks, below the two river crossings. Farm terraces meet the lake on the east side.">
+      <img width="1448" height="1086" alt="Two piers below the village and one beneath Cherry Lane. The road climbs through cedar hairpins to the shrine and returns via the eastern rice terraces.">
       <svg aria-hidden="true" style="--gold:#ffca44"></svg>
     </figure>
     <aside>
@@ -95,7 +104,7 @@
   </section>
   <div id="counterclockwise">
     <header>
-      <h2>Counterclockwise lap · Location studies</h2>
+      <h2>Reverse direction · Location studies</h2>
       <div class="legend">
         <label><input id="opposite" type="checkbox"> Show opposite approaches</label>
         <a href="#cameras">Camera map ↑</a>
@@ -105,11 +114,8 @@
   </div>
   <div id="lap">
     <header>
-      <h2>Counterclockwise lap · Chase views</h2>
+      <h2>Earlier circuit · Counterclockwise chase views</h2>
       <div class="legend">
-        <label><input id="game" type="checkbox"> Show in-game screenshots</label>
-        <a href="gameplay/comparison.jpg">Compare side by side ↗</a>
-        <a href="gameplay/surfaces.jpg">Gravel and mud ↗</a>
         <a href="#cameras">Camera map ↑</a>
       </div>
     </header>
@@ -119,9 +125,6 @@
     <header>
       <h2>Route studies · Landscape and village</h2>
       <div class="legend">
-        <a href="gameplay/current/village-comparison.jpg">Village before and after ↗</a>
-        <a href="gameplay/current/street-comparison.jpg">Street details before and after ↗</a>
-        <a href="gameplay/infrastructure.jpg">Bridges and landmarks ↗</a>
         <a href="#cameras">Camera map ↑</a>
       </div>
     </header>
@@ -138,41 +141,17 @@
         <img src="photoreal/09-village-road.webp" loading="lazy" alt="Cottage, workshop, farmhouse and storehouse · Concepts">
         <span>Roadside houses<small>Concepts</small></span>
       </a>
-      <a href="gameplay/current/09-village-road.jpg">
-        <img src="gameplay/current/09-village-road.jpg" loading="lazy" alt="Cottage, workshop, farmhouse and storehouse · In game">
-        <span>Roadside houses<small>In game</small></span>
-      </a>
       <a href="photoreal/10-village-lake.webp">
         <img src="photoreal/10-village-lake.webp" loading="lazy" alt="Inn, courtyard house, fishing shed and townhouse · Concepts">
         <span>Lakeside houses<small>Concepts</small></span>
-      </a>
-      <a href="gameplay/current/10-village-lake.jpg">
-        <img src="gameplay/current/10-village-lake.jpg" loading="lazy" alt="Inn, courtyard house, fishing shed and townhouse · In game">
-        <span>Lakeside houses<small>In game</small></span>
-      </a>
-      <a href="gameplay/current/village-gardens.jpg">
-        <img src="gameplay/current/village-gardens.jpg" loading="lazy" alt="Kitchen gardens, stone walls, laundry and a roadside vegetable stall">
-        <span>Village gardens<small>In game</small></span>
-      </a>
-      <a href="gameplay/current/gardens-comparison.jpg">
-        <img src="gameplay/current/gardens-comparison.jpg" loading="lazy" alt="Village streets and paths before on the left and after on the right">
-        <span>Streets and paths<small>Before and after</small></span>
       </a>
       <a href="photoreal/12-village-junctions.webp">
         <img src="photoreal/12-village-junctions.webp" loading="lazy" alt="Tiled gates, farm stand, lake lane and noticeboard">
         <span>Village junctions<small>Concepts</small></span>
       </a>
-      <a href="gameplay/current/12-village-junctions.jpg">
-        <img src="gameplay/current/12-village-junctions.jpg" loading="lazy" alt="Garden entrance, produce stand and two lane junctions in the game">
-        <span>Village junctions<small>In game</small></span>
-      </a>
       <a href="photoreal/13-orchard-and-shop.webp">
         <img src="photoreal/13-orchard-and-shop.webp" loading="lazy" alt="Flowering pears, downhill view, grocery forecourt and orchard lane">
         <span>Orchard and shop<small>Concepts</small></span>
-      </a>
-      <a href="gameplay/current/13-orchard-and-shop.jpg">
-        <img src="gameplay/current/13-orchard-and-shop.jpg" loading="lazy" alt="Orchard, view toward Fuji, grocery and uphill lane in the game">
-        <span>Orchard and shop<small>In game</small></span>
       </a>
     </div>
   </div>
@@ -197,25 +176,23 @@
 // Azimuth runs clockwise from north. The fan length only indicates composition.
 // Keep the game camera numbers stable when a location study is retired.
 const locations = [
-  {id:1,name:'Village shop',camera:[393,848],subject:[340,825],heading:292,
-   note:'From the waterfront lane, look across the forecourt to the striped awning. Leave the flower pots and entrance clear.'},
-  {id:3,name:'Cedar hairpin',camera:[308,344],subject:[400,305],heading:65,
+  {id:1,name:'Village shop',camera:[795,780],subject:[773,766],heading:302,
+   note:'Look to the right for the striped awning and bicycle just before the gravel meets the lower bridge approach.'},
+  {id:3,name:'Cedar hairpin',camera:[365,330],subject:[400,305],heading:57,
    note:'Start on the climbing straight. Frame the inside of the left turn with the higher road visible beyond it.'},
   {id:4,name:'Fuji lookout',camera:[444,136],subject:[466,153],heading:158,
    note:'From the back of the turnout, look past the pavilion on the left. Keep the southward view to Fuji open on the right.'},
-  {id:5,name:'Upper bridge',camera:[588,206],subject:[673,214],heading:96,
+  {id:5,name:'Upper bridge',camera:[617,211],subject:[673,214],heading:93,
    note:'Start on the west bank before the railing. Follow the deck across the gorge to the uphill bend.'},
-  {id:6,name:'Timber yard',camera:[810,165],subject:[926,137],heading:80,
+  {id:6,name:'Timber yard',camera:[856,154],subject:[926,137],heading:83,
    note:'Approach on the rising gravel road. Frame the log piles on the left as the road curls right past the sheds.'},
-  {id:7,name:'Farm bends',camera:[1212,487],subject:[1108,534],heading:247,
+  {id:7,name:'Farm bends',camera:[1212,491],subject:[1108,534],heading:263,
    note:'Look down the terrace edge into the left bend, with sunflowers on the inside and the next sweep beyond.'},
-  {id:8,name:'Cherry lane',camera:[955,728],subject:[853,755],heading:250,
+  {id:8,name:'Cherry lane',camera:[955,710],subject:[853,755],heading:250,
    note:'Before the shoreline curve, follow the blossoms toward the river. Leave a glimpse of the lake on the left.'},
-  {id:9,name:'Lower bridge',camera:[763,786],subject:[647,771],heading:277,
+  {id:9,name:'Lower bridge',camera:[734,785],subject:[647,771],heading:276,
    note:'From the dirt approach, frame the change to asphalt, the railings and the first village roofs across the water.'},
 ];
-const roadsideShop = {...locations[0],camera:[166,688],subject:[177,713],heading:156,
-  note:'The shop sits on the last gravel bend. Follow the path on its right to the western pier. <a href="gameplay/01-village-shop.jpg">See the in-game approach at 3.30 km ↗</a>'};
 const approaches = [
   {id:11,name:'Lower bridge eastbound',camera:[564,767],subject:[656,777],heading:96,opposite:9,
    note:'Leave the village on asphalt. The lake opens on the right, with Cherry Lane straight ahead across the river.'},
@@ -224,35 +201,39 @@ const approaches = [
   {id:13,name:'Cedar descent',camera:[370,259],subject:[401,282],heading:126,opposite:3,
    note:'Descend into the right hairpin. The guardrail follows the outer edge across the trees, with hydrangeas on the inside bank.'}
 ];
-let shots;
+const shots=locations.concat(approaches);
 const svg=document.querySelector('svg'), list=document.querySelector('ol');
 const readout=document.querySelector('.readout'), map=document.querySelector('figure');
-const original=document.querySelector('#original');
-original.checked=new URLSearchParams(location.search).has('original');
-const game=document.querySelector('#game');
+const artwork=document.querySelector('#artwork'), markers=document.querySelector('#markers');
+function changeMap(){
+  const path='north-shore-'+artwork.value+'.png';
+  map.querySelector('img').src=path;
+  document.querySelector('#full').href=path;
+}
+artwork.onchange=changeMap;
+markers.onchange=()=>svg.classList.toggle('off',!markers.checked);
+changeMap();
+markers.onchange();
 const lapViews=[
   ['04-eastern-piers','Eastern piers','0.50','Two piers to the right as the road climbs left along Cherry Lane'],
   ['05-upper-shrine','Upper shrine','2.28','Stone steps and a vermilion gate above the left hairpin'],
   ['06-western-pier','Western pier','3.25','A single jetty under Mount Fuji at the gravel fork']
 ];
 function showLap(){
-  const mode=game.checked?'In-game screenshot':'Photorealistic concept';
   document.querySelector('#lap .frames').innerHTML=lapViews.map(([file,name,km,alt])=>{
-    const path=game.checked?'gameplay/current/'+file+'.jpg':'photoreal/'+file+'.png';
-    return `<a href="${path}" aria-label="Open ${name} · ${mode}">
+    const path='photoreal/'+file+'.png';
+    return `<a href="${path}" aria-label="Open ${name} · Concept">
       <img src="${path}" alt="${alt}" loading="lazy">
       <span>${name}<small>${km} km</small></span></a>`;
   }).join('');
 }
-game.onchange=showLap;
 showLap();
-const directory=()=>original.checked?'original/':'';
 const rad=Math.PI/180, half=38*rad;
 const compass=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
 const bearing=h=>String(h).padStart(3,'0')+'° '+compass[Math.round(h/22.5)%16];
 function frameLink(shot,preview=false) {
   const number=String(shot.id).padStart(2,'0');
-  const path=directory()+'targets/'+number+'-'+shot.name.toLowerCase().replaceAll(' ','-')+'.png';
+  const path='targets/'+number+'-'+shot.name.toLowerCase().replaceAll(' ','-')+'.png';
   const caption=preview ? 'Open full size ↗' : number+' · '+shot.name;
   const detail=preview ? '1672 × 941' : bearing(shot.heading);
   return `<a href="${path}" aria-label="Open full-size ${shot.name}">
@@ -262,17 +243,13 @@ function frameLink(shot,preview=false) {
 const opposite=document.querySelector('#opposite');
 function showApproaches(){
   const frames=document.querySelector('#counterclockwise .frames');
-  frames.innerHTML=original.checked?'':approaches.map(shot=>{
+  frames.innerHTML=approaches.map(shot=>{
     const reverse=locations.find(view=>view.id===shot.opposite);
     return frameLink(opposite.checked?reverse:shot);
   }).join('');
 }
 opposite.onchange=showApproaches;
 function showArtwork(){
-  const studies=original.checked?locations:[roadsideShop,...locations.slice(1)];
-  shots=studies.concat(original.checked?[]:approaches);
-  if(selected>=shots.length) selected=-1;
-  list.replaceChildren();
   list.style.setProperty('--rows',Math.ceil(shots.length/2));
   shots.forEach(({id,name,heading,opposite},i)=>{
     const li=document.createElement('li');
@@ -281,24 +258,12 @@ function showArtwork(){
     li.firstChild.onclick=()=>select(i);
     list.append(li);
   });
-  document.querySelector('#counterclockwise').hidden=original.checked;
-  document.querySelector('a[href="#counterclockwise"]').hidden=original.checked;
   showApproaches();
-  document.querySelector('#lap').hidden=original.checked;
-  document.querySelector('#studies').hidden=original.checked;
-  document.querySelector('a[href="#studies"]').hidden=original.checked;
-  document.querySelector('a[href="#lap"]').hidden=original.checked;
-  map.querySelector('img').alt=original.checked
-    ? 'Village piers below the cedar switchbacks, with farm terraces to the east.'
-    : 'Shrine at the upper western hairpin. One pier west of the village and two below the eastern farms.';
-  map.querySelector('img').src=directory()+'north-shore-aerial.png';
-  document.querySelector('#sheet').href=directory()+'r34-model-sheet.png';
-  document.querySelector('#targets .frames').innerHTML=studies.map(shot=>frameLink(shot)).join('');
-  const chase=[[directory()+'switchbacks-chase.png','Fuji descent']];
-  if(!original.checked) chase.push(
+  document.querySelector('#targets .frames').innerHTML=locations.map(shot=>frameLink(shot)).join('');
+  const chase=[['switchbacks-chase.png','Fuji descent'],
     ['photoreal/02-cedar-hairpin.png','Cedar hairpin'],
     ['photoreal/03-cherry-lane.png','Cherry Lane']
-  );
+  ];
   document.querySelector('#driving .frames').innerHTML=chase.map(([path,name])=>
     `<a href="${path}"><img src="${path}" alt="" width="1672" height="941" loading="lazy"><span>${name}</span></a>`
   ).join('');
@@ -306,7 +271,14 @@ function showArtwork(){
 }
 let selected=-1;
 function select(index) {
-  selected=index===selected ? -1 : index;
+  selected=index===selected && markers.checked ? -1 : index;
+  if (selected>=0) {
+    markers.checked=true;
+    markers.onchange();
+  }
+  updateSelection();
+}
+function updateSelection(){
   for(let i=0;i<shots.length;i++) {
     list.children[i].firstChild.setAttribute('aria-pressed',String(i===selected));
     svg.children[i].classList.toggle('active',i===selected);
@@ -314,7 +286,7 @@ function select(index) {
   }
   const shot=shots[selected];
   readout.innerHTML=shot ? '<strong>'+shot.id+' · '+shot.name+' · '+bearing(shot.heading)+'</strong>'+frameLink(shot,true)+'<p>'+shot.note+'</p>'
-    : '<small>Approximate headings measured clockwise from north</small><p>Select a shot to isolate its view. Select it again to see all locations.</p>';
+    : '<small>Headings measured clockwise from north</small><p>Select a camera to see its view. Switch maps to compare the same spot in each.</p>';
 }
 function draw(){
   const w=map.clientWidth, k=w/1448, radius=w<550?10:14;
@@ -345,16 +317,13 @@ function draw(){
       <text x="${dx}" y="${dy+4}" text-anchor="middle" fill="white" font-size="${radius<12?11:14}" font-weight="650">${id}</text>
     </g>`;
   }).join('');
-  const previous=selected;
-  selected=-1;
-  select(previous);
+  updateSelection();
 }
 svg.onclick=e=>{
   const shot=e.target.closest('.shot');
   if(shot)select(Number(shot.dataset.index));
 };
 document.addEventListener('keydown',e=>{if(e.key==='Escape')select(-1)});
-original.onchange=showArtwork;
 showArtwork();
 new ResizeObserver(draw).observe(map);
 </script>
