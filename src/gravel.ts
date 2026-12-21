@@ -2,6 +2,33 @@ import * as T from 'three'
 import { erosionAt } from './erosion.ts'
 import { smooth } from './map.ts'
 
+// Project the same pieces of shale and cedar litter through the circuit,
+// side paths and ground. Keep the peaks of light stones exposed as fine
+// soil collects around them, then pick up needles in sheltered pockets.
+export const vergeGLSL = `
+  uniform highp sampler2DArray vergeTiles;
+  vec3 vergeStone(vec2 p) {
+    return texture(vergeTiles,vec3(p/2.95,0.),-.35).rgb*.79;
+  }
+  vec3 vergeLitter(vec2 p) {
+    return texture(vergeTiles,vec3(p*.29,1.)).rgb;
+  }
+  vec3 vergeSoil(vec3 stone, vec3 leaves, float shade, float drift, float fleck) {
+    float fines = smoothstep(.18,.84,drift+.56*(fleck-.5)-.86*(stone.g-.24));
+    vec3 scree = stone*mix(vec3(.64,.62,.64),vec3(.46,.395,.32),fines);
+    float cover = smoothstep(.31,.9,.65*shade+.39*drift+.41*fleck-.48*(stone.g-.22));
+    vec3 earth = mix(scree,leaves*vec3(1.48,1.56,1.51),.12+.69*cover);
+    return earth*(.79+.41*fleck)*(1.-.32*shade);
+  }
+  // Recover a small surface gradient in view space from the same grains
+  // used for colour. Mip filtering flattens subpixel stones at distance.
+  vec3 surfaceGradient(vec3 viewPos, vec3 n, float h) {
+    vec3 dx = dFdx(viewPos), dy = dFdy(viewPos);
+    vec3 slope = cross(dx,n)*dFdy(h)+cross(n,dy)*dFdx(h);
+    return slope/max(.00001,abs(dot(cross(dx,dy),n)));
+  }
+`
+
 // The third layer of looseSurfaces carries the height and slope of the
 // crushed gravel. Trace only the foreground. An explicit footprint keeps
 // all the samples on the same mip, including at the edges of a stone.

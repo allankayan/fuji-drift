@@ -8,7 +8,7 @@ import { airflow, carSpace } from './vehicleLighting.ts'
 import { roadProjection } from './tracks.ts'
 import { Props, V, color, mapleBend, pick, random } from './geometry.ts'
 import { cherryRun, cherryStart, field, forest, meadows, understory, woodlandEdge, type Tree } from './planting.ts'
-import { frame, ground, millEdge, inPaddy, length, lookoutDistance, nearby, river, shopEdge, shore, shrine, shrinePoint, roadProfile, width } from './map.ts'
+import { frame, ground, millEdge, inPaddy, length, lookoutDistance, nearby, river, shopEdge, shore, shrine, shrinePoint, roadProfile, turnoutEdge, width } from './map.ts'
 
 const up = new V(0, 1, 0)
 function spray(
@@ -526,7 +526,7 @@ export function plant(props: Props) {
       if (inPaddy(x, z) || Math.abs(x - river(z)) < width(z) + 24) continue
       if (x < 205 && z < 225 && props.planting.occupied(x, z)) continue
       const shrub = pick(['fern', 'branch', 'wildflowers'] as const)
-      if (millEdge(x, z) < 1 || shopEdge(x, z) < 6 || (x < 605 && z > 600 && props.planting.occupied(x, z))) continue
+      if (turnoutEdge(x, z) < 1 || millEdge(x, z) < 1 || shopEdge(x, z) < 6 || (x < 605 && z > 600 && props.planting.occupied(x, z))) continue
       props.place(shrub, x, ground(x, z) + 0.38, z, 2.4, 1.9, 2, 0xb8dc85, s)
     }
   }

@@ -81,27 +81,30 @@ export class Grid {
   colors: number[] = []
   indices: number[] = []
   readonly columns: number
+  private readonly colorSize: 3 | 4
   private stripStart = 0
 
   // Keep separate patches in the same draw without stitching their edges.
   startStrip() {
     this.stripStart = this.positions.length / 3
   }
-  constructor(columns: number) {
+  constructor(columns: number, colorSize: 3 | 4 = 3) {
     this.columns = columns
+    this.colorSize = colorSize
   }
-  add(x: number, y: number, z: number, c: T.Color, u = x / 7, v = z / 7) {
+  add(x: number, y: number, z: number, c: T.Color, u = x / 7, v = z / 7, alpha = 1) {
     const i = this.positions.length / 3,
       w = this.columns
     this.positions.push(x, y, z)
     this.uvs.push(u, v)
     this.colors.push(c.r, c.g, c.b)
+    if (this.colorSize === 4) this.colors.push(alpha)
     if (i >= this.stripStart + w && i % w) this.indices.push(i - w - 1, i - 1, i, i - w - 1, i, i - w)
   }
   mesh(parent: T.Object3D, material: T.Material = flat, shadows = true) {
     const g = new T.BufferGeometry()
     g.setAttribute('position', new T.Float32BufferAttribute(this.positions, 3))
-    g.setAttribute('color', new T.Float32BufferAttribute(this.colors, 3))
+    g.setAttribute('color', new T.Float32BufferAttribute(this.colors, this.colorSize))
     g.setAttribute('uv', new T.Float32BufferAttribute(this.uvs, 2))
     g.setIndex(this.indices)
     g.computeVertexNormals()

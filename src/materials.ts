@@ -4,7 +4,8 @@ import { roadLighting } from './roadShadow.ts'
 import { farmSurface, toolRack, workFloor } from './farmSurfaces.ts'
 import { facade, siding, surroundings } from './architecture.ts'
 import { tireField, tireWindow } from './tracks.ts'
-import { gravelRelief } from './gravel.ts'
+import { gravelRelief, vergeGLSL } from './gravel.ts'
+import { vergeRange } from './map.ts'
 import { erosion } from './erosion.ts'
 import { skylight } from './daylight.ts'
 import { carSpace, chassisToShadow, rearLight, shadowProjection, silhouette } from './vehicleLighting.ts'
@@ -102,6 +103,10 @@ export const jointGravel = new T.MeshLambertMaterial({ map: shoulder, vertexColo
 export const concrete = paint('concrete', 1, 8)
 const patches = paint('patches', 1, 8)
 const humus = paint('ochiba', 1, 8)
+// The riverbank already uses all 16 fragment samplers. Store both
+// roadside colours in one array and let the GPU filter them in linear light.
+const vergeTiles = textureLayers('verge', T.MirroredRepeatWrapping, [shoulder, humus])
+vergeTiles.colorSpace = T.SRGBColorSpace
 const duff = paint('duff', 1, 4)
 gravel.wrapS = gravel.wrapT = asphalt.wrapS = asphalt.wrapT = T.RepeatWrapping
 const chips = paint('flaking', 1, 8)
@@ -917,18 +922,18 @@ function terrainMaterial(road: boolean, river = false) {
   })
   material.customProgramCacheKey = () => (road ? 'road' : river ? 'riverbank' : 'ground')
   material.onBeforeCompile = shader => {
-    shader.uniforms.detail = { value: road ? asphalt : grass }
+    shader.uniforms.detail = { value: grass }
     // Keep tree shade continuous across the edges of cuttings and paths.
     // The path UVs follow the ribbon, so sample litter in world space.
     shader.uniforms.patchMap = { value: bed }
-    shader.uniforms.humus = { value: humus }
+    shader.uniforms.vergeTiles = { value: vergeTiles }
     shader.uniforms.canopyShade = { value: canopyShade }
     shader.vertexShader = 'varying vec3 slopeUV;\n' + shader.vertexShader.replace(
       '#include <uv_vertex>', `
         #include <uv_vertex>
         slopeUV = position / 7.;`)
-    shader.fragmentShader = shadeGLSL +
-      'varying vec3 slopeUV; uniform sampler2D humus, patchMap;\n' + shader.fragmentShader
+    shader.fragmentShader = shadeGLSL + vergeGLSL +
+      'varying vec3 slopeUV; uniform sampler2D patchMap;\n' + shader.fragmentShader
     if (!road) {
       shader.uniforms.yards={value:yardMap}
       shader.uniforms.fields={value:fields}
@@ -944,28 +949,39 @@ function terrainMaterial(road: boolean, river = false) {
         '#include <map_fragment>',
         road
           ? `
-        vec3 dirt = texture2D(map, vMapUv,-.4).rgb;
-        float verge = smoothstep(.31,.5,abs(vMapUv.x-.5));
-        dirt = max(vec3(.03),dirt*1.62-.16) * (1.-.49*verge);
-        vec3 tar = texture2D(detail, vMapUv * 1.65).rgb;
-        float paved = 1. - smoothstep(.21, .46, vColor.r);
-        diffuseColor.rgb *= mix(dirt * vec3(1.48,1.58,1.89), tar * 7., paved);
         vec2 groundXZ = slopeUV.xz*7.;
         float shade = shelter(groundXZ);
         float tussock = texture2D(patchMap,groundXZ*.086).r;
         float clover = texture2D(patchMap,groundXZ*.39).r;
-        float rim = smoothstep(.23,.52,abs(vMapUv.x-.5)+.21*(clover-.48));
-        float litter = shade*(.15+.73*rim+.26*(tussock-.5));
-        vec3 fallen = texture2D(humus,slopeUV.xz*1.95).rgb*vec3(1.21,1.31,1.17);
-        diffuseColor.rgb = mix(diffuseColor.rgb,fallen,litter)*(1.-.52*shade);
+        vec3 stone = vergeStone(groundXZ);
+        vec3 soil = vergeSoil(stone,vergeLitter(groundXZ),shade,tussock,clover);
+        vec3 fines = texture2D(map,groundXZ*.31,-.5).rgb;
+        // Larger fragments are still visible across the shallow dip
+        // beyond the shoulder, where the fine grit filters away.
+        vec3 chips = texture(vergeTiles,vec3(mat2(.14,.08,-.08,.14)*groundXZ,0.),-.55).rgb;
+        vec3 weeds = texture2D(detail,groundXZ*.53).rgb;
+        float across = abs(vMapUv.x-.5);
+        float shoulder = smoothstep(.26,.49,across+.13*(clover-.5)+.07*(tussock-.5));
+        float wheel = 1.-smoothstep(.018,.108,abs(across-.18)+.053*(tussock-.5));
+        float junction = 1.-smoothstep(6.7,10.4,vColor.a*${vergeRange}.+1.6*(tussock-.5));
+        // Two shallow worn lines merge into loose stone at the junction.
+        vec3 packedEarth = max(vec3(.035),1.22*fines-.103)*vec3(.96,.97,1.04);
+        packedEarth *= (.85+.31*clover+.27*wheel)*(1.-.49*shade);
+        float wear = (.15+.55*wheel+.26*clover)*(1.-shoulder)*(1.-junction);
+        diffuseColor.rgb = mix(soil,packedEarth*vColor.rgb,wear);
+        float rubble = (1.-junction)*(1.-.77*wheel);
+        diffuseColor.rgb *= 1.+rubble*clamp(2.4*(chips.g-.34),-.56,.92);
+        diffuseColor.rgb = mix(diffuseColor.rgb,weeds*vec3(.49,.61,.41)*(1.-.5*shade),
+          shoulder*shoulder*(1.-junction)*(.27+.66*tussock));
       `
           : `
         vec3 n = abs(normalize(cross(dFdx(slopeUV),dFdy(slopeUV))));
         float bank = 1. - smoothstep(.47,.87,n.y);
         vec2 face = vec2(n.x > n.z ? slopeUV.z : slopeUV.x, slopeUV.y);
-        float shade = shelter(slopeUV.xz * 7.);
-        vec3 floorTile = texture2D(humus, vMapUv*1.95).rgb;
-        floorTile = mix(floorTile,texture2D(humus,face*1.48).rgb,bank);
+        vec2 groundXZ = slopeUV.xz*7.;
+        float shade = shelter(groundXZ);
+        vec3 floorTile = vergeLitter(groundXZ);
+        floorTile = mix(floorTile,texture(vergeTiles,vec3(face*1.48,1.)).rgb,bank);
         vec3 grass = texture2D(detail, mat2(1.48,.93,-.93,1.48)*vMapUv).rgb;
         vec3 dirt = texture2D(map, vMapUv * 2.15).rgb;
         dirt = max(vec3(.035),dirt*1.95-.25);
@@ -973,7 +989,6 @@ function terrainMaterial(road: boolean, river = false) {
         vec3 pasture = grass * vec3(2.06,2.1,6.1) + vec3(.046,.052,.18);
         // Break up the repeated grass tile across open slopes. Broad dry
         // swathes and pockets of deeper green persist past the last blades.
-        vec2 groundXZ = slopeUV.xz*7.;
         float dryness = texture2D(patchMap,groundXZ*.009).r;
         float tussock = texture2D(patchMap,groundXZ*.086).r;
         float clover = texture2D(patchMap,groundXZ*.39).r;
@@ -1015,30 +1030,41 @@ function terrainMaterial(road: boolean, river = false) {
       #include <lights_fragment_end>
       reflectedLight.indirectDiffuse *= 1.-.07*shade;
     `)
-    if(!road) {
+    if (road) {
+      // Vertex tint is already applied to the worn path, leaving the
+      // common gravel at the mouth independent of the lane colour.
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <color_fragment>', '')
+        .replace('#include <normal_fragment_maps>', `
+          normal = normalize(normal - .024*surfaceGradient(vViewPosition,normal,mix(stone.g,fines.g,wear)));
+          if (across > .481+.095*(clover-.5)+.066*(stone.g-.21)) discard;
+        `)
+    } else {
       shader.fragmentShader=shader.fragmentShader
         .replace('#include <normal_fragment_maps>', `
-          // Small-scale relief fades as the footprint crosses several blades.
           float height = mix(grass.g,moss.g,cover);
-          vec3 relief = cross(dFdx(vViewPosition),normal)*dFdy(height)
-                      + cross(normal,dFdy(vViewPosition))*dFdx(height);
-          float area = max(1e-5,abs(dot(cross(dFdx(vViewPosition),dFdy(vViewPosition)),normal)));
-          normal = normalize(normal + relief * (.041*lawn/area));
+          vec3 roots = surfaceGradient(vViewPosition,normal,height)*.041*lawn;
+          vec3 grains = -.024*surfaceGradient(vViewPosition,normal,stone.g);
+          normal = normalize(normal + mix(roots,grains,loose));
         `)
         .replace('void main() {',yardGLSL+'void main() {')
         .replace('#include <color_fragment>', `
-          #include <color_fragment>
-          vec2 lot=slopeUV.xz*7.;
-          // Foot traffic scuffs pale stone through the compacted soil.
+          diffuseColor.rgb *= vColor.rgb;
+          vec2 lot = groundXZ;
+          vec3 stone = vergeStone(lot);
+          vec3 soil = vergeSoil(stone,floorTile,shade,tussock,clover);
+          float drift = 2.8*(tussock-.5)+1.4*(clover-.5)-1.5*(stone.g-.24);
+          float distanceToRoad = vColor.a*${vergeRange}.;
+          float loose = 1.-smoothstep(6.65,8.65,distanceToRoad+clamp(drift,-1.45,.48));
+          // The lookout has a broad trampled centre with small pockets
+          // of regrowth around the perimeter and between the bushes.
           vec2 rim = lot - vec2(460.,154.);
           if (abs(rim.x)<27. && abs(rim.y)<14.) {
-            float scuff = texture2D(patchMap,lot*.23).r;
-            vec2 gravelUV = abs(fract(lot*.22 + .019*scuff)*2.-1.);
-            vec3 gravel = texture2D(beach,.012+.476*gravelUV).rgb;
             float edge = max(length(rim*vec2(.55,1.))-11., rim.y-9.9);
-            float worn = 1.-smoothstep(-.71,.53,edge+.8*(scuff-.5)+.46*(dirt.r-.3));
-            vec3 stones = mix(gravel*vec3(1.48,1.32,1.21), dirt*vec3(1.18,1.33,1.59),.28+.27*scuff);
-            diffuseColor.rgb = mix(diffuseColor.rgb, stones*(1.-.42*shade), worn);
+            float worn = 1.-smoothstep(-2.2,1.35,edge+drift);
+            float swept = smoothstep(7.,12.,distanceToRoad)*smoothstep(.19,.8,clover+.34*(tussock-.5));
+            soil = mix(soil,max(vec3(.04),dirt*.64)*vec3(.91,.97,1.08)*(1.-.44*shade),.66*swept);
+            loose = max(loose,worn);
           }
           if(abs(lot.x-894.)<43. && abs(lot.y-144.)<32.) {
             // Unsorted gravel swept out of the loading bays, with islands
@@ -1076,6 +1102,7 @@ function terrainMaterial(road: boolean, river = false) {
             vec3 yardColor=mix(varied,apron*vec3(1.18,1.19,1.16)*(1.-.53*shade),wear);
             diffuseColor.rgb=mix(diffuseColor.rgb,yardColor,confidence);
           }
+          diffuseColor.rgb = mix(diffuseColor.rgb,soil,loose);
         `)
     }
     if (river) {
@@ -1168,7 +1195,8 @@ roadMaterial.onBeforeCompile = shader => {
   shader.uniforms.hardSurfaces = { value: hardSurfaces }
   shader.uniforms.looseSurfaces = { value: looseSurfaces }
   shader.uniforms.tireWindow = { value: tireWindow }
-  const tiles = { shoulder, asphaltSurface, asphalt, patches, humus, bed, clay, tireField: tireField.texture }
+  shader.uniforms.vergeTiles = { value: vergeTiles }
+  const tiles = { asphaltSurface, asphalt, patches, bed, clay, tireField: tireField.texture }
   for (const [name, value] of Object.entries(tiles)) shader.uniforms[name] = { value }
   shader.uniforms.canopyShade = { value: canopyShade }
   const varyings = 'varying vec4 vWear; varying vec3 vGround; varying float wetness;\n'
@@ -1187,7 +1215,7 @@ roadMaterial.onBeforeCompile = shader => {
     varyings +
     'uniform highp sampler2DArray hardSurfaces, looseSurfaces; uniform vec3 tireWindow; uniform vec4 skylight; uniform float rearLight; uniform samplerCube roadReflection; uniform sampler2D ' +
     Object.keys(tiles).join(', ') +
-    ';\n' + gravelRelief +
+    ';\n' + gravelRelief + vergeGLSL +
     shader.fragmentShader
       .replace('#include <normal_fragment_begin>', '')
       .replace(
@@ -1222,7 +1250,7 @@ roadMaterial.onBeforeCompile = shader => {
       float edgePass = abs(abs(x+.4*vWear.x+.35*sin(.095*s))-1.68);
       float slide = 1.-smoothstep(.05,.46,edgePass+.35*patchiness);
       vec2 rutUV = vec2(.558+track*.267+.021*sin(.37*s+x),s*.269+.014*sin(2.*x));
-      vec3 stones = texture2D(shoulder,world/2.95,-.35).rgb*.79;
+      vec3 stones = vergeStone(world);
       float spill = edge-.43*sign(x)*vWear.x + 2.7*patchiness + .37*sin(.42*s+x);
       float bank = smoothstep(3.43,5.84,spill);
       float grit = sealed ? .15 : .62*texture2D(map,vec2(x*.64,s*.544),-.34).g;
@@ -1303,7 +1331,7 @@ roadMaterial.onBeforeCompile = shader => {
       float gravelTip = smoothstep(.17,.33,grit+.066*ridge+.044*(sediment-.5));
       loam = mix(loam,stones*vec3(.78,.56,.39),gravelTip*(.24+.32*ridge));
       dirt = mix(dirt,loam,mud*.94);
-      vec3 litter = sealed ? vec3(0.) : texture2D(humus,world*.29).rgb;
+      vec3 litter = sealed ? vec3(0.) : vergeLitter(world);
       float leaves = smoothstep(3.17,5.97,spill+stones.r+1.5*(grit-.14));
       dirt = mix(dirt,litter*vec3(1.76,1.61,1.46),leaves*max(.31,forest));
       float waterline = .99*hollow+.69*scuff+.21*traffic+.12*cut+.09*slide
@@ -1452,6 +1480,18 @@ roadMaterial.onBeforeCompile = shader => {
         }
       }
       float loose = gravelArea*(1.-concrete);
+      // Finish the change of material before the terrain intersects
+      // the outer row. Vary the inward spill, never the seam itself.
+      float fringe = 0.;
+      if (edge>3.45 && !sealed) {
+        float drift = texture2D(bed,world*.086).r;
+        float fleck = texture2D(bed,world*.39).r;
+        float start = clamp(4.47+2.6*(drift-.5)+1.4*(fleck-.5)-1.5*(stones.g-.24),3.45,5.08);
+        fringe = smoothstep(start,5.68,edge)*loose*(1.-smoothstep(-10.,-5.,vWear.w));
+        vec3 roadside = vergeSoil(stones,litter,canopy,drift,fleck);
+        diffuseColor.rgb = mix(diffuseColor.rgb,roadside,fringe);
+      }
+      vec3 grainSlope = -.024*surfaceGradient(vViewPosition,normal,stones.g);
       float press = print.r*loose;
       float lip = print.g*loose;
       float wake = print.b*pools;
@@ -1493,7 +1533,9 @@ roadMaterial.onBeforeCompile = shader => {
       }
       rough = mix(clamp(rough-.09*traffic-.11*mud-.16*press+.14*lip,.24,1.),.105,pools);
       rough = min(1.,rough+.19*wake+.17*press*pools);
-      diffuseColor.rgb *= mix(1.+(height-.5)*(.72+.16*loose),1.,pools);
+      diffuseColor.rgb *= 1.+(height-.5)*(.72+.16*loose)*(1.-pools)*(1.-fringe);
+      micro = mix(micro,grainSlope,fringe);
+      shadeGravel *= 1.-fringe;
       vec3 heave = mat3(viewMatrix)*vec3(furrowSlope.x,0.,furrowSlope.y);
       normal = normalize(normal + micro + heave*loose*(.31+.46*mud));
     `
@@ -1506,14 +1548,14 @@ roadMaterial.onBeforeCompile = shader => {
         '#include <opaque_fragment>',
         `
       vec3 eye = normalize(vViewPosition);
-      float glaze = pow(1.-saturate(dot(normal,eye)),4.);
+      float glaze = pow(1.-saturate(dot(normal,eye)),4.)*(1.-fringe);
       vec3 reflected = transformDirectionByInverseViewMatrix(reflect(-eye,normal),viewMatrix);
       vec3 surroundings = sealed ? vec3(0.) : textureLod(roadReflection,reflected,6.2*rough).rgb;
       vec3 mist = vec3(.025,.034,.04) * smoothstep(-.05,.26,reflected.y);
       surroundings += mist;
       float film = mud*(.066+.21*traffic+.12*clods+.13*trough);
       float broken = pools*(.93-.62*press-.33*wake-.39*lip);
-      float wet = (dampFilm + broken + film + press*mud*.19)*(1.-smoothstep(20.,62.,length(vViewPosition)));
+      float wet = (dampFilm + broken + film + press*mud*.19)*(1.-smoothstep(20.,62.,length(vViewPosition)))*(1.-fringe);
       vec3 halfRay = normalize(eye + directionalLights[0].direction);
       // GGX distribution with Schlick visibility for grains and standing water.
       float nh = saturate(dot(normal,halfRay));
@@ -1524,7 +1566,7 @@ roadMaterial.onBeforeCompile = shader => {
       float den = nh*nh*(alpha2-1.)+1.;
       float geometry = nl/(mix(nl,1.,k)*mix(nv,1.,k));
       float specular = .07958*alpha2*geometry/(den*den);
-      float lit = smoothstep(.01,.14,reflectedLight.directDiffuse.g);
+      float lit = smoothstep(.01,.14,reflectedLight.directDiffuse.g)*(1.-fringe);
       outgoingLight = mix(outgoingLight,surroundings,min(.93,wet*(.23+.72*glaze)));
       outgoingLight += vec3(1.,.94,.83)*min(3.,specular*.126)*lit;
       float alignment=1.-saturate(dot(skylight.xyz,reflected));

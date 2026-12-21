@@ -19,9 +19,12 @@ import {
   millRoad,
   moisture,
   meters,
+  nearby,
   surface,
   smooth,
+  vergeDistance,
   vergeFade,
+  vergeRange,
   roadProfile,
   shore
 } from './map.ts'
@@ -29,7 +32,7 @@ import {
 export function lane(scene: T.Scene, props: Props, points: Point[], width: number, tint = 0xdbcdbd, street = false) {
   const curve = new T.CatmullRomCurve3(points.map(([x, z]) => new V(x, 0, z)))
   const margin: number[] = []
-  const grid = new Grid(5),
+  const grid = new Grid(5, street ? 3 : 4),
     steps = Math.ceil(curve.getLength())
   for (let i = 0; i <= steps; i++) {
     const p = curve.getPointAt(i / steps),
@@ -44,7 +47,25 @@ export function lane(scene: T.Scene, props: Props, points: Point[], width: numbe
         props.cover.add(x, z, i % 5 ? 'grass' : 'plume', 0.32 + 0.17 * Math.sin(i * 1.73))
       const shade = color(tint, 0.94 + random() * 0.08)
       if (!street) {
-        grid.add(x, ground(x, z) + 0.13, z, shade, k / 4 + .5, i / 6)
+        const road = nearby(x, z)
+        // Run beneath the road crown and rise gently onto the rendered
+        // terrain. Retain the surveyed height under the shrine steps.
+        const terrain = props.cover.terrain.elevation(x, z)
+        const edge = Math.abs(k) === 2
+        const crown = edge ? .016 : .059
+        const mouth = terrain + crown * smooth(road.d, 5.3, 7.4)
+        const y = T.MathUtils.lerp(mouth, ground(x, z, road) + .13, smooth(road.d, 9, 15))
+        grid.add(x, y, z, shade, k / 4 + .5, i / 6, vergeDistance(road))
+        // Grass creeps into the unused corners at a junction. Set short
+        // fans just inside the ragged margin, clear of the wheel paths.
+        if (edge && road.d > 6.8 && road.d < 32 && Math.sin(i*.72+k) > -.45) {
+          for (let j = 0; j < 5; j++) {
+            const a = i*43.2+j*4.3+k
+            const inset = .18*k*Math.cos(a*2.7), along = .53*Math.sin(a)
+            const u = x+t.z*inset+t.x*along, v = z-t.x*inset+t.z*along
+            props.cover.add(u, v, j ? 'grass' : 'sedge', .21+.2*Math.cos(a)**2)
+          }
+        }
         continue
       }
       const y = props.cover.terrain.elevation(x,z)
@@ -78,6 +99,34 @@ export function lane(scene: T.Scene, props: Props, points: Point[], width: numbe
   }
   const mesh = grid.mesh(scene, street ? cartTrack : trackMaterial)
   if (street) mesh.geometry.setAttribute('margin', new T.Float32BufferAttribute(margin,2))
+  else junctionStones(props, mesh.geometry)
+}
+
+// Seat loose chips on the actual path triangles, including where the
+// crown rolls away from the raised shoulder. Skip the swept wheel lines.
+function junctionStones(props: Props, path: T.BufferGeometry) {
+  const { position, uv, color } = path.attributes
+  const index = path.index!
+  const a = new V(), b = new V(), c = new V(), point = new V()
+  let seed = 375
+  const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+  for (let i = 0; i < index.count; i += 3) {
+    const j = index.getX(i), k = index.getX(i+1), l = index.getX(i+2)
+    if (color.getW(j) >= 1) continue
+    a.fromBufferAttribute(position,j)
+    b.fromBufferAttribute(position,k)
+    c.fromBufferAttribute(position,l)
+    for (let n = 0; n < 7; n++) {
+      const t = Math.sqrt(rand()), u = 1-t, v = rand()*t, w = t-v
+      const d = vergeRange * (u*color.getW(j) + v*color.getW(k) + w*color.getW(l))
+      if (d < 6.35 || d > 13.5) continue
+      const x = Math.abs(u*uv.getX(j) + v*uv.getX(k) + w*uv.getX(l) - .5)
+      if (x > .425 || (Math.abs(x-.18) < .07 && rand() < .9)) continue
+      point.copy(a).multiplyScalar(u).addScaledVector(b,v).addScaledVector(c,w)
+      const r = .03 + (.067+.12*x)*rand()**3
+      props.place('pebble', point.x, point.y, point.z, r*1.35, r*.73, r, n%3 ? 0x91857b : 0xb9ad99, i+n)
+    }
+  }
 }
 
 export function roads(scene: T.Scene, props: Props) {

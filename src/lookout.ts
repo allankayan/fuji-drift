@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { Props, V, windTime } from './geometry.ts'
 import { Joinery, joineryMaterial } from './joinery.ts'
 import { castShade } from './light.ts'
-import { lookout } from './map.ts'
+import { lookout, nearby, turnoutEdge } from './map.ts'
 
 const floor = lookout.level
 const up = new V(0, 1, 0)
@@ -277,6 +277,21 @@ function rim(props: Props) {
     const z = 167.4 + rand() * 6.2
     const size = 1.5 + rand() * 2.9
     props.place('branch', x, elevation(x, z) + size * 0.29, z, size, size * 0.74, size, 0xc3d48f, i)
+  }
+  // Gravel thrown out of the bend collects in shallow, broken fans.
+  // Leave the central approach to the rail open for foot traffic.
+  for (let i = 0; i < 190; i++) {
+    const cx = 440 + 40 * rand(), cz = 144 + 14 * rand()
+    const edge = turnoutEdge(cx, cz)
+    if (edge > 1 || nearby(cx, cz).d < 7) continue
+    const verge = edge > -2.4 && (cx < 451 || cx > 466)
+    for (let j = 0; j < 11; j++) {
+      const x = cx + 1.65 * (rand() - rand()), z = cz + .77 * (rand() - rand())
+      if (nearby(x, z).d < 6.55) continue
+      const r = .028 + (.078 + (verge ? .087 : 0)) * rand() ** 3
+      props.place('pebble', x, elevation(x,z), z, r*1.35, r*.73, r, j % 3 ? 0x91857b : 0xb9ad99, i+j)
+      if (verge && j % 2) props.cover.add(x,z,j === 1 ? 'sedge' : 'grass',.17 + .31*rand())
+    }
   }
 }
 

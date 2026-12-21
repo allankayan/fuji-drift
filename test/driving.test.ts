@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { drivingPose, linkStart, practiceStart } from '../src/chase.ts'
 import { type Car, type Input, drive, slip, spawn, step } from '../src/driving.ts'
-import { at, bridges, frame, length, meters, nearby, shrinePoint } from '../src/map.ts'
+import { at, bridgeClearance, bridges, frame, length, meters, nearby, rails, retainingWalls, shrinePoint } from '../src/map.ts'
 
 function run(car: Car, seconds: number, controls: Partial<Input>) {
   const input = { throttle: false, brake: false, steer: 0, handbrake: false, ...controls }
@@ -216,6 +216,38 @@ test('lateral position on the same road never changes the tire forces', () => {
   })
   assert.deepEqual(states[0], states[1])
   assert.deepEqual(states[1], states[2])
+})
+
+test('grip and drag match the road all the way to physical barriers', () => {
+  function check(s: number, side: number, edge: number) {
+    const center = spawn(s)
+    center.forward = 20
+    center.sideways = -side * 4
+    const { x, z } = frame(s).offset(side * (edge - 0.9 / meters - 0.05))
+    const outside = { ...center, x, z }
+    for (const car of [center, outside]) {
+      assert.equal(run(car, step, { brake: 0.4, steer: -side }), false)
+    }
+    assert.equal(outside.forward, center.forward)
+    assert.equal(outside.sideways, center.sideways)
+    assert.equal(outside.yawRate, center.yawRate)
+  }
+  for (const { start, run, side, offset } of rails) check(start + run / 2, side, offset - 0.2)
+  for (const { start, run, side } of retainingWalls) check(start + run / 2, side, 8)
+  for (const { s } of bridges) for (const side of [-1, 1]) check(s, side, bridgeClearance)
+})
+
+test('only the outer strip of open runoff slows the car', () => {
+  function speed(d: number) {
+    const car = spawn(linkStart, 'clockwise', frame(linkStart).offset(d))
+    car.forward = 20
+    assert.equal(run(car, step, {}), false)
+    return car.forward
+  }
+  for (const side of [-1, 1]) {
+    assert.equal(speed(side * 6.9), speed(0))
+    assert.ok(speed(side * 7.7) < speed(0))
+  }
 })
 
 test('a sliding car can run wider on either open verge before hitting the boundary', () => {

@@ -8,7 +8,7 @@ import { terrainDetail } from './terrain-detail.ts'
 import * as T from 'three'
 import { bed as ripples, riverGravel, clouds, eastRidge, westRidge, westernPass, kohan, panorama, terrain, riverTerrain, riceLeaf, riceSurface, mudbank, retainingWall, fieldstone } from './materials.ts'
 import { Grid, Props, color, pick, random } from './geometry.ts'
-import { bridges, frame, paddies, inPaddy, ground, lookout, millEdge, nearby, piers, river, shopEdge, shore, smooth, water, width } from './map.ts'
+import { bridges, frame, paddies, inPaddy, ground, lookout, millEdge, nearby, piers, river, shopEdge, shore, smooth, turnoutEdge, vergeDistance, water, width } from './map.ts'
 import { canopyShade, castShade, shadeGLSL } from './light.ts'
 import { landStep } from './grass.ts'
 import { netRacks } from './gardens.ts'
@@ -32,10 +32,11 @@ function landShade(x: number, z: number, h: number, d: number) {
   if (coast < 23 && netRacks.some(([u,v]) => Math.hypot(x-u,z-v)<4.2)) return color(0xb9ae9b,noise)
   if (coast < 9 + 3 * Math.sin(x * 0.11) || bank < 6) return color(0xcebfa0, noise)
   if (bank < 16 && z < 650) return color(0x778453, noise)
-  if (
-    (Math.hypot(x - 463, z - 149) < 25 && z < 166) ||
-    (x > 300 && x < 390 && z > 812 && z < 858)
-  )
+  // Keep the forest side of the turnout grassy. The material wears a
+  // clearing through the turf on the pavilion side.
+  if (Math.hypot(x - 463, z - 149) < 25 && z < 166)
+    return color(0x788741, noise)
+  if (x > 300 && x < 390 && z > 812 && z < 858)
     return color(0xc5ac78, noise)
   if (d < 6.35) return color(0xbaaa73, noise)
   if (d < 10) return color(0x84934a, noise)
@@ -55,7 +56,7 @@ export function landscape(scene: T.Scene, props: Props) {
   // Overlap tile boundaries exactly. The finer grid keeps the graded verges smooth.
   for (let i = -1; i <= 6; i++)
     for (let j = -1; j < 4; j++) {
-      const grid = new Grid(97)
+      const grid = new Grid(97, 4)
       const riverTile = i === 2 || (i === 3 && j < 3)
       for (let b = 0; b <= 96; b++)
         for (let a = 0; a <= 96; a++) {
@@ -67,10 +68,11 @@ export function landscape(scene: T.Scene, props: Props) {
           const shade = landShade(x, z, y, road.d)
           const path = shopEdge(x, z)
           if (path < 2) shade.lerp(color(0xb9a17c), (1 - smooth(path, -1, 2)) * 0.94)
-          const clearance = Math.min(road.d - 6.55, shore(x) - z - 2, Math.abs(x - river(z)) - width(z) - 1, path)
+          const clearance = Math.min(road.d - 6.55, shore(x) - z - 2, Math.abs(x - river(z)) - width(z) - 1, path, turnoutEdge(x,z))
           props.cover.terrain.set(x, z, y, shade, clearance)
-          if (riverTile) grid.add(x,y,z,shade,Math.abs(x-river(z))-width(z),y-streamLevel(z))
-          else grid.add(x, y, z, shade)
+          const verge = vergeDistance(road)
+          if (riverTile) grid.add(x,y,z,shade,Math.abs(x-river(z))-width(z),y-streamLevel(z),verge)
+          else grid.add(x, y, z, shade, x/7, z/7, verge)
         }
       terrainDetail(grid.mesh(scene, riverTile ? riverTerrain : terrain), grid.columns)
     }

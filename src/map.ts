@@ -13,6 +13,10 @@ export function lookoutDistance(p: { x: number; z: number }) {
   return Math.hypot(p.x - lookout.x, p.z - lookout.z)
 }
 
+export function turnoutEdge(x: number, z: number) {
+  return Math.max(Math.hypot((x - 460) * .55, z - 154) - 11, z - 163.9)
+}
+
 // Distance from the graded mill yard. The apron opens to the gravel
 // shoulder between stacks, then tapers into the outside of the bend.
 export function millEdge(x: number, z: number) {
@@ -314,6 +318,14 @@ export function moisture(x: number, z: number) {
 export function gravelFade(s: number) {
   const bridge = Math.abs(s - bridges[0].s) - bridges[0].half
   return smooth(Math.min(s - pavementEnd, pavementStart - s, bridge), 0, 12)
+}
+
+// Store distance to the gravel centreline in ground vertex alpha. Leave
+// enough room for interpolation across the 2.5-unit terrain triangles.
+export const vergeRange = 14
+export function vergeDistance(road: ReturnType<typeof nearby>) {
+  if (road.d >= vergeRange) return 1
+  return lerp(1, road.d / vergeRange, gravelFade(road.s))
 }
 
 // Bridge decks end flush with the rail posts. Elsewhere carry the gravel

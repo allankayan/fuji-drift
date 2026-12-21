@@ -261,24 +261,23 @@ function integrate(car: Car, input: Input, grip: number, slope: number, drag: nu
 
 // Return whether a physical boundary constrained the car this tick.
 export function drive(car: Car, input: Input) {
-  const { dir, p } = frame(car.s)
+  const { dir, p, right } = frame(car.s)
   const u = car.forward,
     v = car.sideways
   const sin = Math.sin(car.yaw),
     cos = Math.cos(car.yaw)
   const slope = -gravity * dir.y * (dir.x * sin - dir.z * cos)
-  // The outside tires reach the verge before the center crosses the edge.
-  // Let that pair slow the car while the inside tires can still steer it.
-  const distance = nearby(car.x, car.z).d
-  const verge = smooth(distance, 6 - 0.75 / meters, 6.5)
-  const loose = smooth(distance, 6, 7)
+  // The car's centre stays within 7 map units even against the widest
+  // guardrail or wall. Only open runoff reaches the softer outer strip.
+  const distance = Math.abs((car.x - p.x) * right.x + (car.z - p.z) * right.z)
+  const verge = smooth(distance, 7, 8)
   const material = surface(car.s)
   const damp = material === 'Gravel' ? smooth(moisture(p.x,p.z),.33,.94) : 0
   // Affect peak tire adhesion most. Once the tires slide through the
   // surface film, shearing loose aggregate accounts for most resistance.
   const adhesion = 1 - .88*Math.max(car.skid,car.lock)
   const load = lerp(1,car.verticalLoad,.17*adhesion)
-  const grip = gravity * lerp(friction[material]*(1+(.004-.031*damp)*adhesion), 0.92, loose)*load
+  const grip = gravity * lerp(friction[material]*(1+(.004-.031*damp)*adhesion), 0.92, verge)*load
   // Work spent pushing soft soil aside, plus the speed-dependent cost
   // of clearing water. Ramp in from rest without changing hill starts.
   const plough = damp * (.07 + damp * .0005 * u * u * smooth(Math.abs(u), 14, 24))

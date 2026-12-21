@@ -20,6 +20,9 @@ import {
   roadProfile,
   shore,
   surface,
+  turnoutEdge,
+  vergeDistance,
+  vergeRange,
   views,
   water,
   width
@@ -53,6 +56,23 @@ test('the route loops smoothly and the terrain clears its full width', () => {
       assert.ok(ground(q.x, q.z) < q.y + roadProfile(s, d), 'terrain above road at ' + s)
     }
   }
+})
+
+test('gravel carries through the forest junction and turnout but stops at sealed surfaces', () => {
+  for (const [x, z] of [[130, 614], [463, 149]]) {
+    const { offset } = frame(nearby(x, z).s)
+    for (const lateral of [-8, -6, 6, 8]) {
+      const p = offset(lateral)
+      const distance = vergeDistance(nearby(p.x, p.z)) * vergeRange
+      assert.ok(Math.abs(distance - Math.abs(lateral)) < .05)
+    }
+  }
+  for (const s of [0, ...bridges.map(b => b.s)]) {
+    const p = frame(s).offset(6)
+    assert.equal(vergeDistance(nearby(p.x, p.z)), 1)
+  }
+  assert.equal(vergeDistance(nearby(-200, -200)), 1)
+  assert.ok(turnoutEdge(455, 158) < 0 && turnoutEdge(455, 130) > 0)
 })
 
 test('the worn middle rises gradually to the sides and meets level bridge decks', () => {
