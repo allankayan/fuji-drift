@@ -6,7 +6,7 @@ import * as T from 'three'
 // The real road samples the probe. Draw a diffuse copy into it so downward
 // rays pick up the local pavement and dappled sun, without
 // ever binding the active colour attachment as a shader input.
-export function renderRoad(scene: T.Scene, surface: T.Mesh, columns: number) {
+export function renderRoad(scene: T.Scene, surface: T.Mesh, columns: number, pavement?: T.Material) {
   const diffuse = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
   diffuse.onBeforeCompile = shader => {
     roadLighting(shader)
@@ -22,6 +22,21 @@ export function renderRoad(scene: T.Scene, surface: T.Mesh, columns: number) {
 
   // The main view and the probe cull each section independently.
   for (const part of splitRibbon(surface, columns, 128)) {
+    const { index, attributes, drawRange } = part.geometry
+    if (pavement && attributes.wear) {
+      // Include both boundary rows. Even one mixed triangle needs the
+      // original surface interpolants. The depth test also excludes bridges.
+      const first = index!.getX(drawRange.start)
+      const last = first + columns * (1 + drawRange.count / (6 * (columns - 1)))
+      let paved = true
+      for (let i = first; i < last; i++) {
+        if (attributes.wear.getZ(i) !== 1 || attributes.wear.getW(i) > -10) {
+          paved = false
+          break
+        }
+      }
+      if (paved) part.material = pavement
+    }
     const reflection = new T.Mesh(part.geometry, diffuse)
     reflection.layers.set(1)
     cullByBox(reflection, part.geometry.boundingBox!)

@@ -3,14 +3,18 @@ import assert from 'node:assert/strict'
 import { CatmullRomCurve3, Vector3 } from 'three'
 import { channelEdge, channelInset, channels, channelWidth, crossings } from '../src/channels.ts'
 import {
+  cornerMaples,
+  directions,
   fishCrates,
   footways,
+  gardenCan,
   netRacks,
   orchardPath,
   orchardRows,
   skiffBeam,
   skiffs,
-  trainingSpan
+  trainingSpan,
+  vergePots
 } from '../src/gardens.ts'
 import { lanes, lots, serviceSite } from '../src/lots.ts'
 import {
@@ -71,6 +75,21 @@ test('the drain covers span every lane and footway that crosses a kerb, includin
     }
   }
   assert.ok(junctions.every(c => hit.has(c)))
+})
+
+test('roadside trees, pots and direction signs clear the channels and curved access lanes', () => {
+  const paths = [...lanes, ...footways.map(p => [p, 2.2] as const)].map(([points, width]) => ({
+    path: samples(points, 0.1),
+    radius: width / 2
+  }))
+  const signs = directions.map(([x, z]) => [x, z, 2.24])
+  const trees = cornerMaples.map(([x, z]) => [x, z, 1.24])
+  for (const [x, z, diameter] of [...vergePots, ...signs, ...trees, [gardenCan[0], gardenCan[1], 1.86]]) {
+    const margin = diameter / 2 + 0.1
+    assert.ok(nearby(x, z).d > channelEdge + channelWidth + margin, 'over the drain at ' + x)
+    for (const { path, radius } of paths)
+      assert.ok(path.every(p => Math.hypot(p.x - x, p.z - z) > radius + margin), 'in the lane at ' + x)
+  }
 })
 
 test('orchard wires skip the footpath and stop at headlands and missing trees', () => {

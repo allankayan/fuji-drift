@@ -14,7 +14,7 @@ import { landStep } from './grass.ts'
 import { netRacks } from './gardens.ts'
 import { field, woodland } from './planting.ts'
 import { openWater, swellVertex, waterLight } from './lake.ts'
-import { skylight, goldenHour, sunRadius } from './daylight.ts'
+import { skylight, goldenHour, villageLight, sunRadius } from './daylight.ts'
 import { halfWidth } from './jetty.ts'
 
 function landShade(x: number, z: number, h: number, d: number) {
@@ -74,7 +74,10 @@ export function landscape(scene: T.Scene, props: Props) {
           if (riverTile) grid.add(x,y,z,shade,Math.abs(x-river(z))-width(z),y-streamLevel(z),verge)
           else grid.add(x, y, z, shade, x/7, z/7, verge)
         }
-      terrainDetail(grid.mesh(scene, riverTile ? riverTerrain : terrain), grid.columns)
+      const tile = grid.mesh(scene, riverTile ? riverTerrain : terrain)
+      // Only the river margin stores data independent of world position.
+      if (!riverTile) tile.geometry.deleteAttribute('uv')
+      terrainDetail(tile, grid.columns)
     }
   // Carry the foothills beyond the detailed tiles when the map is tilted.
   const skirt = new Grid(193)
@@ -126,7 +129,7 @@ export function landscape(scene: T.Scene, props: Props) {
   const waterMat = new T.ShaderMaterial({
     uniforms: {
       ...waterLight,
-      skylight, goldenHour,
+      skylight, goldenHour, villageLight,
       time: { value: 0 },
       skyMap: { value: panorama },
       clouds: { value: clouds },
@@ -471,7 +474,7 @@ export function landscape(scene: T.Scene, props: Props) {
 const skyShader = `
   uniform sampler2D skyMap, clouds, eastRidge, westRidge, westernPass;
   uniform vec4 skylight;
-  uniform float goldenHour;
+  uniform float goldenHour, villageLight;
   vec3 skyColor(vec3 ray, bool showDisc) {
     vec3 d = normalize(ray);
     float bearing = atan(cameraPosition.x - 600., 5260. - cameraPosition.z);
@@ -550,10 +553,16 @@ const skyShader = `
     float edge = max(.0004, .65*fwidth(radius));
     float disc = 1.-smoothstep(${sunRadius}-edge,${sunRadius}+edge,radius);
     // Keep headroom in the backlit clouds for the bright disc and spikes.
-    float backlight = exp(-toward*6.);
-    sky *= mix(vec3(1.),vec3(.69,.56,.4),backlight);
+    float backlight = exp(-toward*(6.+4.4*villageLight));
+    vec3 sunTint = mix(vec3(.69,.56,.4),vec3(.84,.80,.78),villageLight);
+    sky *= mix(vec3(1.),sunTint,backlight);
+    // Dry air above the lake reveals more blue between the sunlit
+    // cumulus. Keep the low range and clouds at their original values.
+    float blueSky = smoothstep(.042,.246,sky.b-sky.r)*smoothstep(.247,.59,v);
+    sky = mix(sky, sky*vec3(.33,.65,.906), blueSky*villageLight*backlight);
     vec3 gleam = mix(vec3(1.,.626,.276),vec3(1.,.45,.16),goldenHour);
-    float halo = .25*backlight + .19*exp(-toward*115.) + .35*exp(-radius*61.);
+    gleam = mix(gleam,vec3(1.,.769,.508),villageLight);
+    float halo = (.25-.201*villageLight)*backlight + (.19-.052*villageLight)*exp(-toward*115.) + .35*exp(-radius*61.);
     // The lake integrates the disc separately over the wave slopes.
     return sky+gleam*halo+vec3(10.,8.7,6.1)*(showDisc ? disc : 0.);
   }
@@ -563,7 +572,7 @@ export function horizon(scene: T.Scene) {
   const sky = new T.Mesh(
     new T.SphereGeometry(8600, 48, 24),
     new T.ShaderMaterial({
-      uniforms: { skylight, goldenHour, skyMap: { value: panorama }, clouds: { value: clouds }, eastRidge: { value: eastRidge }, westRidge: { value: westRidge }, westernPass: { value:westernPass } },
+      uniforms: { skylight, goldenHour, villageLight, skyMap: { value: panorama }, clouds: { value: clouds }, eastRidge: { value: eastRidge }, westRidge: { value: westRidge }, westernPass: { value:westernPass } },
       side: T.BackSide,
       depthWrite: false,
       // Pin the panorama to the far plane even for the short-range reflection probe.

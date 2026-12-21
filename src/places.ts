@@ -1,7 +1,8 @@
 import { stackStones } from './stonework.ts'
-import { fieldstone } from './materials.ts'
+import { bikePaint, fieldstone } from './materials.ts'
 import { buildLookout } from './lookout.ts'
-import { onFootway } from './gardens.ts'
+import { junctions } from './junctions.ts'
+import { gardenCan, onFootway, vergePots } from './gardens.ts'
 import { landing } from './landing.ts'
 import { bicycle } from './bicycle.ts'
 import { shopBuilding, forecourt } from './market.ts'
@@ -130,7 +131,7 @@ export function places(scene: T.Scene, props: Props) {
       props.place('hydrangea', u, ground(u, z) + 0.65, z, 2.9, 2, 2.5, 0xffffff, i)
     }
   }
-  bicycle(props)
+  bicycle(props, bikePaint)
   forecourt(props)
   lane(scene, props, cherryPier.path, 4)
   jetties(scene)
@@ -145,24 +146,21 @@ export function places(scene: T.Scene, props: Props) {
   powerLines(scene, props, feeds)
   fittings(scene, props)
   vergeGardens(props)
+  junctions(props)
 }
 
 // Small, mismatched pots grouped clear of the drains, garden walks and
 // the turn into the fishing lane. Use the same plant mesh as the hedges.
 function vergeGardens(props:Props){
-  for (const [x,z,r,kind] of [
-    [438.15,760.91,.612,0],[437.51,760.49,.453,1],[438.64,761.32,.37,2],
-    [437.84,761.74,.684,3],[436.86,760.35,.485,2],
-    [431.16,760.6,.372,2],[430.59,760.38,.589,1],[429.91,760.21,.69,3],
-    [441.08,743.8,.51,1],[440.26,743.72,.624,0],[439.65,743.68,.372,3],
-    [420.76,741.33,.68,2],[420.03,741.08,.389,1],
-    [502.68,751.04,.571,0],[501.98,750.84,.654,3],
-    [512.38,767.35,.624,2],[511.7,767.19,.416,1]
-  ]){
+  const [a,b,yaw]=gardenCan
+  const base=props.cover.terrain.elevation(a,b)
+  props.place('wateringCan',a,base,b,.94,.94,.94,0x849f95,yaw)
+  props.cover.terrain.clear(a,b,.634,.53,0)
+  props.contact(a,b,.526,.537)
+  for (const [x,z,r,kind] of vergePots) {
     const y=props.cover.terrain.elevation(x,z)
     const tint=[0xa56342,0x554937,0x626e74,0x8c4c36][kind]
-    props.place('planter',x,y+r*.51,z,r,r,r,tint,x)
-    props.place('pole',x,y+r*.891,z,r*.858,.073,r*.858,0x37291b)
+    props.place('flowerpot',x,y+r*.51,z,r,r,r,tint,x)
     const type=kind===2?'swordFern':kind===3?'satsukiBuds':'satsuki'
     const w=kind===2?r:r*1.98
     props.place(type,x,y+r*.901,z,w,w*(kind===3?1.53:.89),w,0xfffcf6,x-z)

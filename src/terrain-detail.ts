@@ -1,5 +1,5 @@
 import { ambientReceiver } from './ambientOcclusion.ts'
-import { cullByBox } from './visibility.ts'
+import { cullByBox, distantIndex } from './visibility.ts'
 import type * as T from 'three'
 
 // Collapse flat 2x2 patches seen across the valley. Keep every tile edge
@@ -39,19 +39,16 @@ export function distantIndices(positions: ArrayLike<number>, stride: number) {
   return indices
 }
 
-// Both levels use the original normals, UVs and vertex colours. Only the
-// index interval changes per draw, with no geometry uploads while driving.
+// Every square terrain grid has the same fine topology. Share that
+// immutable buffer across tiles, retaining a custom index for each
+// distant silhouette. Neither level needs a vertex upload when switching.
+const regular = new Map<number, T.BufferAttribute>()
 export function terrainDetail(tile: T.Mesh, stride: number) {
   const g = tile.geometry
   ambientReceiver(tile)
-  const fine = g.index!
-  const coarse = distantIndices(g.attributes.position.array, stride)
-  const fineCount = fine.count, coarseCount = coarse.length
-  g.setIndex([...fine.array, ...coarse])
+  if (!regular.has(stride)) regular.set(stride,g.index!)
+  g.setIndex(regular.get(stride)!)
   g.computeBoundingBox()
   cullByBox(tile, g.boundingBox!)
-  tile.onBeforeRender = (_, scene, camera) => {
-    const far = scene.fog && g.boundingBox!.distanceToPoint(camera.position) > 420
-    g.setDrawRange(far ? fineCount : 0, far ? coarseCount : fineCount)
-  }
+  distantIndex(tile, distantIndices(g.attributes.position.array, stride), () => 420)
 }

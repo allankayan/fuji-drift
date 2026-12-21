@@ -17,6 +17,13 @@ function inspect() {
     buffer(node.instanceMatrix)
     buffer(node.instanceColor)
     buffer(node.geometry.index)
+    // The full-detail and distant index buffers share attributes. Count
+    // both index allocations even when one level is out of sight.
+    const levels = window.indexLevels.get(node)
+    if (levels) {
+      buffer(levels.near.index)
+      buffer(levels.far.index)
+    }
     for (const attr of Object.values(node.geometry.attributes)) buffer(attr)
     for (const material of [node.material].flat()) {
       const uniforms = renderer.properties.get(material).uniforms
@@ -87,6 +94,7 @@ try {
     const response = await route.fetch()
     const body = (await response.text()).replace(/const batches = [^;]*new Map\(\);/, `
       $&
+      window.indexLevels = indexLevels
       if (far) window.fillFaces = () => {
         const all = { intersectsBox: () => true }
         window.faceBytes = 0

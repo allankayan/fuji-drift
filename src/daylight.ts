@@ -9,6 +9,7 @@ export const sunRadius = 0.0085
 export const sunVectorGLSL = `vec3(${sunDirection.clone().normalize().toArray().join(',')})`
 export const skylight = { value: new T.Vector4(...sunDirection.toArray(), 0).normalize() }
 export const goldenHour = { value: 0 }
+export const villageLight = { value: 0 }
 
 type Clearing = { centre: Point; spread: Point; warmth: number }
 const openings: Clearing[] = [
@@ -32,6 +33,11 @@ const openings: Clearing[] = [
 export function daylight(eye: T.Vector3, enabled: boolean) {
   skylight.value.w = 0
   goldenHour.value = 0
+  // Keep the calibrated blue-sky exposure local to the main street,
+  // the lake lanes and the grocery. Fade back to the original daylight
+  // on the approaches and as the view rises above the rooftops.
+  const street = Math.max(175-eye.x,eye.x-817,636-eye.z,eye.z-905,eye.y-36)
+  villageLight.value = enabled ? 1 - T.MathUtils.smoothstep(street, 0, 51) : 0
   if (!enabled) return
   for (const field of openings) {
     const x = (eye.x - field.centre[0]) / field.spread[0]

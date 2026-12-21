@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { ambientCaster } from './ambientOcclusion.ts'
 import type { Props } from './geometry.ts'
-import { cullByBox } from './visibility.ts'
+import { cullByBox, distantIndex } from './visibility.ts'
 
 type Point = T.Vector2
 type Section = { foot: T.Vector3; crown: T.Vector3; outward: T.Vector3 }
@@ -168,7 +168,8 @@ export function stackStones(parent: T.Object3D, material: T.Material, wall: Wall
     colors: number[] = [],
     uv: number[] = [],
     weather: number[] = [],
-    indices: number[] = []
+    indices: number[] = [],
+    distant: number[] = []
   function flush() {
     if (!indices.length) return
     const g = new T.BufferGeometry()
@@ -189,12 +190,14 @@ export function stackStones(parent: T.Object3D, material: T.Material, wall: Wall
     )
     g.computeBoundingBox()
     const mesh = new T.Mesh(g, material)
+    // A narrower scenic lens resolves the bevels from farther out.
+    distantIndex(mesh, distant, camera => 31 * camera.projectionMatrix.elements[5])
     mesh.castShadow = mesh.receiveShadow = true
     mesh.layers.enable(1)
     ambientCaster(mesh)
     cullByBox(mesh, g.boundingBox!)
     parent.add(mesh)
-    positions.length = colors.length = weather.length = uv.length = indices.length = 0
+    positions.length = colors.length = weather.length = uv.length = indices.length = distant.length = 0
   }
 
   function stone(poly: Point[]) {
@@ -280,6 +283,23 @@ export function stackStones(parent: T.Object3D, material: T.Material, wall: Wall
       }
       const tip = positions.length / 3
       vertex(0, 0, 0, sign * (depth + 0.028 * random()), 1)
+      // Preserve the entire bedding perimeter so the two faces still
+      // meet. Across each pair of edges, jump to the middle bevel and
+      // then the centre. This drops five of every seven triangles.
+      const ridge = tip - 2 * n
+      const step = n < 5 ? 1 : 2
+      for (let k = 0; k < n; k += step) {
+        const next = k + step < n ? k + step : 0
+        const a = base + k, b = base + next, c = ridge + k, d = ridge + next
+        const mid = step === 2 && k + 1 < n ? a + 1 : a
+        if (sign > 0) {
+          if (a !== mid) distant.push(a, mid, c)
+          distant.push(mid, b, d, mid, d, c, c, d, tip)
+        } else {
+          if (a !== mid) distant.push(a, c, mid)
+          distant.push(mid, d, b, mid, c, d, d, c, tip)
+        }
+      }
       for (let k = 0; k < n; k++) {
         const a = previous + k,
           b = previous + ((k + 1) % n)

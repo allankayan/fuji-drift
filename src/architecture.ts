@@ -36,11 +36,16 @@ export function facade(map: T.Texture, kind: 'house' | 'shop' | 'entry' | 'sashe
       pane *= smoothstep(.003,.017,abs(p.x-.5))*recess;
       vec3 eye = normalize(vViewPosition);
       vec3 reflected = reflect(-eye,normal)*mat3(viewMatrix);
-      reflected.y += .038 + .012*sin(floor(p.x*8.)*2.7);
-      vec3 sky = textureCube(street,reflected,1.25).rgb;
+      // The putty beds hold each small pane at a slightly different
+      // angle. Give reflected branches a discontinuity at the join.
+      vec2 cell = floor(p*vec2(8.,6.));
+      float warp = .006*sin(32.*p.x+3.1*p.y) + .008*cos(dot(cell,vec2(8.7,2.5)));
+      reflected.y += .037 + warp;
+      reflected.xz += reflected.zx*vec2(1.,-1.)*warp;
+      vec3 sky = textureLod(street,reflected,.87).rgb;
       sky = mix(sky, vec3(dot(sky,vec3(.21,.72,.07))), .28);
       float grazing = 1.-clamp(dot(eye,normal),0.,1.);
-      float sheen = (.12+.53*pow(grazing,3.))*pane;
+      float sheen = (.167+.61*pow(grazing,3.))*pane;
       outgoingLight = mix(outgoingLight * ${kind === 'shop' ? '1.64' : '1.18'}, sky*vec3(.96,.98,1.),sheen);
       #include <opaque_fragment>`
       )
@@ -51,12 +56,11 @@ export function facade(map: T.Texture, kind: 'house' | 'shop' | 'entry' | 'sashe
 // Repeat boards and roofing by physical span. The roof pitch runs along
 // local Z, even for gables that face the street.
 export function siding(map: T.Texture, normalMap: T.Texture, roof = false, patina?: T.Texture) {
-  const skin = new T.MeshPhongMaterial({
-    map,
-    normalMap,
-    normalScale: new T.Vector2().setScalar(patina ? 1.08 : .64),
-    shininess: patina?29:roof ? 13 : 8,
-    specular: patina?0x404042:roof ? 0x32322f : 0x15120f
+  const skin = patina ? new T.MeshStandardMaterial({map,normalMap}) : new T.MeshPhongMaterial({
+    map,normalMap,
+    normalScale: new T.Vector2().setScalar(.64),
+    shininess: roof ? 13 : 8,
+    specular: roof ? 0x32322f : 0x15120f
   })
   skin.customProgramCacheKey = () => (patina ? 'kawara' : roof ? 'roof' : 'siding')
   skin.onBeforeCompile = shader => {
@@ -104,23 +108,47 @@ export function siding(map: T.Texture, normalMap: T.Texture, roof = false, patin
         }
         vNormalMapUv = vMapUv;`)
       shader.fragmentShader = location + 'uniform sampler2D patina;\n' +
-        shader.fragmentShader.replace('#include <color_fragment>', `
+        shader.fragmentShader.replace('#include <roughnessmap_fragment>', `
+          vec4 glaze = texture2D(normalMap, vNormalMapUv);
+          // As a tile shrinks into the normal-map mips, broaden the
+          // specular lobe to account for the missing curvature.
+          vec2 cell = vNormalMapUv*vec2(8.,7.);
+          vec2 footprint=fwidth(cell);
+          float seams=1.-smoothstep(.22,.91,max(footprint.x,footprint.y));
+          float diffuseGlaze=smoothstep(.04,.51,max(footprint.x,footprint.y));
+          float roughnessFactor=clamp(glaze.b+.085+.261*diffuseGlaze+.282*lichen,.37,.93);
+        `).replace('#include <normal_fragment_maps>',`
+          vec2 shape = (glaze.xy*255.-128.)/127.;
+          // Retain the low-frequency roll of the tile after the
+          // raised courses fade out. Filter each axis separately.
+          float phase=6.283185*(cell.x-.162);
+          float crest = .5+.5*cos(phase);
+          float rib=.47*sin(phase)*crest;
+          shape.x += rib*(1.-smoothstep(.17,.8,footprint.x))*diffuseGlaze;
+          shape.y -= .105*cos(6.283185*(cell.y-.06))*seams;
+          normal = normalize(tbn*vec3(shape,sqrt(max(.1,1.-dot(shape,shape)))));
+          diffuseColor.rgb *= .64+.72*glaze.a;
+        `).replace('#include <color_fragment>', `
           #include <color_fragment>
+          float lichen=0.;
           if (roofPoint.z>=0.) {
             float exposure = texture2D(patina,roofPoint.xy*.048).r;
             float spots = texture2D(patina,roofPoint.xy*.79).r;
             float damp = 1.-smoothstep(.0,.89,roofPoint.z);
-            float lichen = smoothstep(.78,.97,.86*spots+.46*exposure+.13*damp);
+            lichen = smoothstep(.8,1.,.86*spots+.46*exposure+.13*damp);
             float baked = .62+.66*exposure-.14*damp;
             vec3 clay = diffuseColor.rgb*vec3(.76,.84,1.076)*baked;
             diffuseColor.rgb = mix(clay,vec3(.195,.143,.05)*(.51+spots),lichen*.75);
           }`).replace('#include <lights_fragment_end>',`
+          // The roof is visible to the car's reflection probe. Use a
+          // diffuse horizon here so the pass never samples itself.
+          vec3 ray=reflect(-geometryViewDir,normal)*mat3(viewMatrix);
+          radiance=mix(vec3(.051,.042,.034),vec3(.338,.397,.512),smoothstep(-.2,.73,ray.y));
+          radiance*=1.-.84*material.roughness;
           #include <lights_fragment_end>
-          // Cool skylight grazes the glaze at shallow viewing angles.
-          if (roofPoint.z>=0.) {
-            float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
-            reflectedLight.indirectSpecular+=vec3(.034,.043,.063)*rim*rim*rim;
-          }`)
+          // Neighbouring ribs mask the reflection at a grazing angle.
+          float facing = dot(nonPerturbedNormal, geometryViewDir);
+          reflectedLight.directSpecular *= mix(.165,1.,smoothstep(.085,.56,facing))*(1.-.41*diffuseGlaze);`)
     }
   }
   return skin

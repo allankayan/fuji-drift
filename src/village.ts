@@ -1,7 +1,10 @@
+import { ivy } from './creeper.ts'
+import { blind, foundation, sash } from './frontage.ts'
+import { downspout, gutter } from './rainware.ts'
 import { stackStones } from './stonework.ts'
 import { fieldstone } from './materials.ts'
 import { onFootway } from './gardens.ts'
-import type { Vector3 } from 'three'
+import { Quaternion, type Vector3 } from 'three'
 import { aerial, condenser, cylinders } from './household.ts'
 import { elevation, roof, roofSlope, storehouse, type Panel, type Wall } from './buildings.ts'
 import { Props, V, pick } from './geometry.ts'
@@ -19,12 +22,7 @@ function opening(wall: Wall, kind: Panel, x: number, z: number, w: number, base 
   for (const s of [-1, 1]) wall(x + (s * w) / 2, y, z + 0.12, 0.16, h + 0.2, 0.21, dark)
   wall(x, base, z + 0.14, w + 0.3, 0.12, 0.33, beam)
   wall(x, base + h, z + 0.13, w + 0.25, 0.16, 0.27, dark)
-  if (kind === 'glass' || kind === 'display') {
-    const rail = kind === 'glass' ? 0.31 : 0.38
-    wall(x, base + h * rail, z + 0.1, w, 0.077, 0.16, beam)
-    for (const u of [-0.25, 0, 0.25])
-      wall(x + w * u, y + (rail * h) / 2, z + 0.086, 0.068, h * (1 - rail), 0.085, beam)
-  }
+  sash(wall,kind,x,base,z,w,h)
   if (kind === 'nets') {
     for (const s of [-1, 1]) wall(x + s * w * 0.18, y, z + 0.16, 0.17, h, 0.26, beam)
   }
@@ -62,28 +60,32 @@ function hipRoof(
     const half = i % 2 ? b : a
     const edge = i % 2 ? a : b
     const run = edge - (i % 2 ? topX : topZ)
-    face(
-      0,
-      h + rise / 2,
-      edge - run / 2,
-      half * 2,
-      0.21,
-      Math.hypot(run, rise),
-      0xe7dcd1,
-      Math.atan2(rise, run),
-      i % 2 && !farm ? 'hipEnd' : 'hip'
-    )
+    const triangular=i%2 && !farm
+    const length=Math.hypot(run,rise)
+    const pitch=Math.atan2(rise,run)
+    face(0,h+rise/2,edge-run/2,half*2,.21,length,0xe7dcd1,pitch,triangular?'hipEnd':'hip')
+    face(0,h+rise/2,edge-run/2,half*2,.21,length,0xe7dcd1,pitch,triangular?'endCourses':'hipCourses')
     face(0, h + 0.11, edge - 0.07, half * 2, 0.18, 0.44, 0x64686c, Math.atan2(rise, run), 'tileNoses')
     face(0, h + 0.19, edge - 1.3, (half - 1.3) * 2, 0.8, 0.17, dark)
     face(0, h - 0.1, edge, half * 2 + 0.11, 0.22, 0.22, dark)
-    face(0, h - 0.16, edge + 0.12, half * 2, 0.15, 0.18, 0x746258, 0, 'gutter')
+    gutter(face,half*2+.32,h-.097,edge+.17,0x958072)
+    const tails = Math.floor((half-1.42)/.64)
+    for (let j=-tails;j<=tails;j++)
+      face(j*.64,h+.043,edge-.64,.113,.156,1.37,j%3?beam:0x7a593f,Math.atan2(rise,run),'batten')
+
   })
   const head = h + rise
-  for (const u of [-1, 1])
-    for (const v of [-1, 1])
-      props.beam(point(u * a, h + 0.08, v * b), point(u * topX, head + 0.1, v * topZ), 0.38, slate, true)
+  for (const u of [-1, 1]) for (const v of [-1, 1]) {
+    const base=point(u*a,h+.08,v*b)
+    const peak=point(u*topX,head+.1,v*topZ)
+    props.beam(base,peak,.38,slate,true)
+    const mid=base.clone().lerp(peak,.5)
+    const angle=new Quaternion().setFromUnitVectors(new V(1,0,0),base.clone().sub(peak).normalize())
+    props.place('ridgeCaps',mid.x,mid.y+.131,mid.z,base.distanceTo(peak)+.18,.393,.393,0x838794,angle)
+  }
   if (!farm) {
     sides[0](0, head + 0.14, 0, 2 * topX + 0.36, 0.31, 0.43, slate)
+    sides[0](0,head+.328,0,2*topX+.571,.279,.417,0x898c92,0,'ridgeCaps')
     return
   }
   const cap = topX * 0.6
@@ -137,7 +139,7 @@ function veranda({ front, edge, face, w, h }: HouseFrame) {
   for (let j = 0; j <= 4; j++) {
     const u = (w - 0.36) * (j / 4 - 0.5)
     front(u, h / 2, edge, 0.23, h, 0.23, beam)
-    front(u, 0.1, edge, 0.56, 0.78, 0.55, 0x817d72)
+    front(u, 0.1, edge, 0.56, 0.78, 0.55, 0x817d72, 0, 'footing')
     front(u, h - 0.33, edge, 0.25, 0.32, 0.86, dark)
   }
   front(0, h - 0.11, edge, w + 0.6, 0.29, 0.31, dark)
@@ -183,7 +185,7 @@ function courtyard({ frame, facing, w, edge, plaster, colour, front, face }: Hou
   const wing = w * 0.38,
     u = (facing * (w - wing)) / 2
   const [end, r, rear, l] = frame(u, edge + 0.6)
-  end(0, -1.76, 0, wing + 0.22, 4.32, 5.61, 0x83786c)
+  end(0, -1.76, 0, wing + 0.22, 4.32, 5.61, 0x83786c, 0, 'footing')
   end(0, 2.39, 0, wing, 4.28, 5.34, plaster, 0, 'plaster')
   end(0, 0.85, 0, wing + 0.08, 0.86, 5.42, colour, 0, 'timber')
   for (const s of [-1, 1]) end((s * wing) / 2, 2.42, 2.67, 0.22, 4.36, 0.22, beam)
@@ -253,7 +255,7 @@ function workBay({
   }
   if (shed) {
     opening(front, 'nets', 0, edge, w - 1.78, 0.44, 3.59)
-    front(outer, -0.79, 0, annex, 2.02, d, 0x80776a)
+    front(outer, -0.79, 0, annex, 2.02, d, 0x80776a, 0, 'footing')
     for (const t of [-edge, 0, edge]) {
       const post = offset + outer + facing * (annex / 2 - 0.16)
       props.beam(point(post, 2.4, t), point(post - facing * 1.1, 3.52, t), 0.16, beam)
@@ -297,7 +299,7 @@ function workBay({
       for (const h of [0.43, 1.4, 2.19, 3.13])
         front(u, h, edge + 0.66 - (h - 1.78) * 0.15, 1.23, 0.1, 0.14, 0xb09272)
     }
-    front(facing * (w / 2 - 1.6), 0.21, edge + 0.71, 3.13, 0.41, 0.78, 0x817969)
+    front(facing * (w / 2 - 1.6), 0.21, edge + 0.71, 3.13, 0.41, 0.78, 0x817969, 0, 'footing')
     door = outer - annex / 4
   }
   return door
@@ -312,10 +314,7 @@ function cottage({ w, front, right, left, facing, edge, h, colour }: HouseFrame)
   end(0, 1.09, w / 2 + 0.91, 6.37, 4.58, 1.89, colour, 0, 'timber')
   opening(end, 'glass', 0, w / 2 + 1.86, 5.74, 0.92, 2.18)
   hood(end, 0, w / 2, 6.99, 3.64, 2.46, true)
-  for (const s of [-1, 1]) {
-    front(s * (w / 2 - 0.34), h / 2, edge + 0.27, 0.13, h, 0.13, 0x935e47, 0, 'pole')
-    front(s * (w / 2 - 0.34), h - 0.25, edge + 0.79, 0.14, 0.14, 1.24, 0x875843, -0.24)
-  }
+  downspout(front,-(w/2-.34),h-.102,edge+1.654,edge+.27,0x935e47)
   return 0
 }
 
@@ -358,7 +357,7 @@ function build(props: Props, lot: Lot, variant: number, services: Vector3[]) {
   }
   function frame(u: number, v: number) {
     const p = point(u, 0, v)
-    return Array.from({ length: 4 }, (_, i) => elevation(props, p.x, p.y, p.z, angle + (i * Math.PI) / 2))
+    return Array.from({ length: 4 }, (_, i) => elevation(props, p.x, p.y, p.z, angle + (i * Math.PI) / 2, undefined, 'framing'))
   }
   castShade(x, z, Math.hypot(width, depth) * 0.85, 0.88)
   props.planting.reserve(x, z, Math.hypot(width, depth) / 2 + 2)
@@ -371,20 +370,20 @@ function build(props: Props, lot: Lot, variant: number, services: Vector3[]) {
   const edge = d / 2
   const face = farm ? edge - 1.84 : edge
   const core = (face - edge) / 2
-  front(0, -1.77, core, w + 0.26, 4.36, edge + face + 0.26, 0x877e72)
+  front(0, -1.77, core, w + 0.26, 4.36, edge + face + 0.26, 0x877e72, 0, 'footing')
+  const belt = kura ? 3.12 : farm ? 3.89 : court ? 1.17 : 0
   front(
     0,
-    h / 2 + 0.16,
+    h / 2 + 0.16 + belt / 2,
     core,
     w,
-    h + 0.23,
+    h + 0.23 - belt,
     edge + face,
     kura || court || farm ? plaster : colour,
     0,
     kura || court || farm ? 'plaster' : 'timber'
   )
   if (kura || court || farm) {
-    const belt = kura ? 3.12 : farm ? 3.89 : 1.17
     front(0, belt / 2 + 0.17, core, w + 0.06, belt - 0.34, edge + face + 0.06, kura ? 0x786f6a : trim, 0, 'timber')
     front(0, belt, core, w + 0.14, 0.14, edge + face + 0.14, dark)
   }
@@ -424,7 +423,7 @@ function build(props: Props, lot: Lot, variant: number, services: Vector3[]) {
       const center=service && i===(facing>0?0:1)
         ? facing*Math.min(facing*u,service.windowLimit-bay/2) : u
       if (i === 2 && kind === 'cottage') {
-        side(-bay / 4, 0.02, t + 0.58, 3.19, 0.72, 1.22, 0x918579)
+        side(-bay / 4, 0.02, t + 0.58, 3.19, 0.72, 1.22, 0x918579, 0, 'footing')
       }
       opening(
         side,
@@ -460,6 +459,30 @@ function build(props: Props, lot: Lot, variant: number, services: Vector3[]) {
     shed
   })
 
+  // Fit screens to the hand rails and to the outer columns, leaving
+  // the entrance clear. Recess the shutter behind the exposed eave.
+  if (nearby(x,z).d < 43) {
+    // Keep the side with the service boxes accessible. The service
+    // corner of the courtyards is inset behind the projecting wing.
+    if ([1,4,5,6,8,10,11,14].includes(variant)) {
+      const side = annex||court ? -facing : variant%2?1:-1
+      const height = tall ? 3.895 : h-.53
+      ivy(front,side*(w*.5-.246),edge+.289,.197,height,-side*(1.71+variant%3*.46))
+    }
+    if (!farm && !court && !shed) foundation(front,w,face)
+    if (farm) {
+      blind(front,-w*.338,h-.468,edge+.241,w*.204,2.06)
+      blind(front,w*.336,h-.468,edge+.241,w*.203,1.31)
+    } else if (kind==='inn') {
+      blind(front,w*.303,7.764,face+.579,w*.204,1.95)
+      blind(front,w*.086,7.764,face+.579,w*.21,1.34)
+    } else if (kind==='cottage' && !mirrored) {
+      blind(front,-w*.36,h-.38,edge+.738,w*.215,1.81)
+    } else if (workshop && !mirrored) {
+      blind(front,door+annex*.49,3.54,edge-.16,annex*.411,1.57)
+    }
+  }
+
   // The downpipe and meter share the sheltered service corner.
   if (!shed && !kura) {
     const end = facing > 0 ? left : right
@@ -490,8 +513,7 @@ function build(props: Props, lot: Lot, variant: number, services: Vector3[]) {
     if (farm || court) {
       for (const s of [-1, 1]) {
         const k = s * (w / 2 - 0.2)
-        front(k, h / 2, edge + 0.26, 0.13, h, 0.13, 0x825640, 0, 'pole')
-        front(k, h - 0.24, edge + 0.78, 0.15, 0.14, 1.14, 0x6a483d, -0.25)
+        if (!court || s!==facing) downspout(front,k,h-.097,edge+1.47,edge+.265,0x986e58)
       }
     }
   }
@@ -511,7 +533,7 @@ function build(props: Props, lot: Lot, variant: number, services: Vector3[]) {
         3.13 + 0.11 * j,
         height,
         0.5,
-        j % 2 ? 0x847b71 : 0x968e80
+        j % 2 ? 0x847b71 : 0x968e80, 0, 'footing'
       )
     }
   }
@@ -525,17 +547,16 @@ function build(props: Props, lot: Lot, variant: number, services: Vector3[]) {
     const y = props.cover.terrain.elevation(p.x,p.z)
     const size = 0.54 + 0.16 * Math.sin(variant + j * 2.54)
     const tint = [0x874934, 0x3e5164, 0x69554b][(j + variant) % 3]
-    props.place('planter', p.x, y + size / 2, p.z, size, size, size, tint)
-    front(u, y - floor + size*.86, t, size*.89,.065,size*.89,0x423123,0,'pole')
+    props.place('flowerpot', p.x, y + size / 2, p.z, size, size, size, tint)
     props.contact(p.x,p.z,size,size)
     props.place(
-      j % 3 ? 'hydrangea' : 'fern',
+      j % 3 ? 'ajisai' : 'swordFern',
       p.x,
-      y + size * 1.73,
+      y + size * (j%3 ? 1.667 : .9),
       p.z,
-      size * 2.45,
-      size * 2.1,
-      size * 2.45,
+      size * (j%3 ? 2.45 : 1.27),
+      size * (j%3 ? 2.1 : 1.51),
+      size * (j%3 ? 2.45 : 1.27),
       0xfff9f1,
       j
     )
@@ -574,7 +595,7 @@ function build(props: Props, lot: Lot, variant: number, services: Vector3[]) {
     const p = point(offset + door, 0, t)
     if (nearby(p.x, p.z).d < 7.32) break
     props.cover.terrain.clear(p.x, p.z, 1.63, 1.18, angle)
-    front(door, ground(p.x, p.z) - floor - 0.07, t, 2.14, 0.22, 0.84, j % 3 ? 0x958c7c : 0x7e7669)
+    front(door, ground(p.x, p.z) - floor - 0.07, t, 2.14, 0.22, 0.84, j % 3 ? 0x958c7c : 0x7e7669, 0, 'footing')
   }
 }
 

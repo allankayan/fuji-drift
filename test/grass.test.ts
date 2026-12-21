@@ -177,7 +177,24 @@ test('planting masks retain narrow gaps and signed cell addresses in every quadr
   }
 })
 
-test('the terrain and hill planting tables together stay below 21 MB', () => {
+test('packed grass bounds enclose the surface at the waterline, lookout and high elevations', () => {
+  for (const height of [0.031, 131.703, 1500.123]) {
+    const map = new GrassMap(0, 0, 2.5, 2, 2)
+    for (const x of [0, 2.5])
+      for (const z of [0, 2.5]) map.set(x, z, height, lawn, Infinity)
+    const { collect } = grassBlocks(map, 0.25, 4, 0)
+    const y = map.elevation(1, 1)
+    const frustum = new Frustum()
+    frustum.intersectsBox = box => {
+      assert.ok(box.min.y <= y - .01 && box.max.y >= y + .01)
+      assert.ok(box.max.y - box.min.y < .08)
+      return true
+    }
+    assert.ok(collect(new Vector3(1, y, 1), frustum) > 0)
+  }
+})
+
+test('the terrain and hill planting tables together stay below 16 MB', () => {
   const maps = [new GrassMap(-240, -240, 2.5, 769, 481), new GrassMap(-1196, -1140, 20, 193, 105)]
   let total = 0
   for (const map of maps) {
@@ -185,5 +202,5 @@ test('the terrain and hill planting tables together stay below 21 MB', () => {
     if (map === maps[0]) spacings.push(1.24)
     for (const spacing of spacings) total += grassBlocks(map, spacing, 1, 2, 0, []).bytes
   }
-  assert.ok(total < 21_000_000)
+  assert.ok(total < 16_000_000)
 })

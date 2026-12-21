@@ -23,7 +23,7 @@ const wood = 0, twig = 1, needles = 2, sprig = 3, leaf = 4, individual = 5
 type Species = 'maple' | 'cherry' | 'cedar' | 'pear'
 
 // Lobes around the petiole at (300, 263) in the top left of sprigs.webp.
-const lobes = [
+export const mapleLobes = [
   [-136, 0], [-65, -17], [-19, -10], [39, -6], [91, 28],
   [48, 23], [93, 112], [21, 40], [-17, 143], [-27, 46],
   [-119, 88], [-54, 18]
@@ -153,11 +153,11 @@ export function crownGeometry(form: CrownForm) {
     const size = (maple ? .00017 : .00015) * (1 + .21 * Math.cos(5.1 * yaw))
     const start = pos.length / 3
     vertex(centre, u / 1254, 1 - v / 1254, individual, light * .68)
-    const n = maple ? lobes.length : 15
+    const n = maple ? mapleLobes.length : 15
     for (let j = 0; j < n; j++) {
       const phi = j * 2 * Math.PI / n
       const radius = j % 3 ? 54 : 31
-      const [x, y] = maple ? lobes[j] : [radius * Math.cos(phi), radius * Math.sin(phi)]
+      const [x, y] = maple ? mapleLobes[j] : [radius * Math.cos(phi), radius * Math.sin(phi)]
       const fold = maple ? -.0027 * (x * x + y * y) : .39 * radius
       const p = centre.clone().addScaledVector(lateral, x * size)
         .addScaledVector(axis, y * size).addScaledVector(normal, fold * size)

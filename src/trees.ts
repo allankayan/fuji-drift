@@ -229,7 +229,7 @@ function sakuraDrift(props: Props, x: number, z: number) {
   }
 }
 
-function grow(props: Props, tree: Tree) {
+function grow(props: Props, tree: Tree, firstBranch = tree.h * 0.32) {
   const { x, y, z, h, species, angle, detail } = tree
   const cedar = species === 'cedar',
     cherry = species === 'cherry'
@@ -285,7 +285,7 @@ function grow(props: Props, tree: Tree) {
     // The lower limbs extend beyond the crown over the field margins.
     for (let i = 0; i < 3; i++) {
       const a = angle + i * 2.4
-      const base = new V(x, y + h * 0.32, z)
+      const base = new V(x, y + firstBranch, z)
       spray(props, 'shadeLeaves', base, a, h * 0.43, 0.56)
       spray(props, 'sunLeaves', base, a + 0.17, h * 0.48, -0.77)
     }
@@ -596,17 +596,18 @@ export function plant(props: Props) {
 
   // Keep the middle of the lookout open, with low maple branches
   // reaching in from either end of the rail and cedars down the slope.
-  for (const [u, v, h, angle] of [
-    [452.58, 167.6, 15.8, 2.95],
+  for (const [u, v, h, angle, firstBranch = h * 0.32] of [
+    [452.58, 167.6, 17.8, 2.95, 7.24],
     [467.45, 167.7, 16.9, 2.6],
     [449.4, 169.1, 11.6, 2.4],
     [474, 159.5, 13, -0.1]
   ]) {
     const y = props.cover.terrain.elevation(u, v)
-    grow(props, { x: u, y, z: v, h, angle, detail: true, species: 'maple' })
+    // Lift the lowest bough on the west side of the opening above Fuji.
+    grow(props, { x: u, y, z: v, h, angle, detail: true, species: 'maple' }, firstBranch)
     for (let i = 0; i < 6; i++) {
       const a = i * 2.4 + angle
-      const base = new V(u, y + 5.3 + 0.28 * i, v)
+      const base = new V(u, y + Math.max(5.3, firstBranch) + 0.28 * i, v)
       spray(props, i % 2 ? 'sunLeaves' : 'shadeLeaves', base, a, 3.9 + 0.56 * Math.sin(i), 0.39 * Math.cos(a))
     }
   }

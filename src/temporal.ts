@@ -6,6 +6,44 @@ export const carMask = `
   }
 `
 
+// Short-range ambient visibility in the built-up stretches. Sample a
+// spiral in view space before reprojection so the lens can accumulate
+// different directions across frames. No extra G-buffer or render target.
+const streetContact = `
+  uniform vec2 viewScale;
+  uniform float village, rotation;
+
+  vec3 toNeighbour(vec2 uv, vec2 offset, vec3 ray, float center) {
+    float z = texture2D(depth,uv+offset).r;
+    float d = planes.x/(1.-z*(1.-planes.x/planes.y));
+    return (d-center)*ray + vec3(2.*offset*viewScale*d,0.);
+  }
+
+  float contact(vec2 uv, float d) {
+    vec3 ray = vec3((uv*2.-1.)*viewScale,-1.);
+    vec3 l = toNeighbour(uv,vec2(-texel.x,0.),ray,d);
+    vec3 r = toNeighbour(uv,vec2(texel.x,0.),ray,d);
+    vec3 b = toNeighbour(uv,vec2(0.,-texel.y),ray,d);
+    vec3 t = toNeighbour(uv,vec2(0.,texel.y),ray,d);
+    // Favour the same surface when a neighbour crosses a silhouette.
+    vec3 n = normalize(cross(abs(l.z)<abs(r.z) ? -l : r, abs(b.z)<abs(t.z) ? -b : t));
+    float phase = fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837)))+rotation);
+    vec2 dir = vec2(cos(phase*6.283),sin(phase*6.283));
+    float radius = min(43.,.49/(2.*d*texel.y*viewScale.y));
+    float blocked = 0.;
+    for(int i=0;i<6;i++) {
+      float u = (float(i)+.5)/6.;
+      vec2 offset = round(dir*(1.5+radius*u*u))*texel;
+      vec3 v = toNeighbour(uv,offset,ray,d);
+      float square = dot(v,v);
+      float cosine = (dot(v,n)-.002)*inversesqrt(square+.00001);
+      blocked += max(0.,cosine-.043)*max(0.,1.-square*1.72);
+      dir = mat2(-.73737,.67549,-.67549,-.73737)*dir;
+    }
+    return min(.59,.32*blocked);
+  }
+`
+
 // The history buffer holds scene-linear light and view depth. Reproject
 // static surfaces with the previous camera. The moving car needs its own
 // transform or its paint leaves a trail on the road in every tight bend.
@@ -17,11 +55,16 @@ export const combine = `
   uniform float persistence;
   uniform bool hasCar, still;
   ${carMask}
+  ${streetContact}
 
   void main() {
     float z=texture2D(depth,uv0).r;
     float distanceNow=planes.x/(1.-z*(1.-planes.x/planes.y));
     vec3 current=texture2D(frame,uv0).rgb;
+    if (village>0. && distanceNow<60.) {
+      float amount = village*(1.-smoothstep(27.,60.,distanceNow));
+      current *= 1.-amount*contact(uv0,distanceNow);
+    }
     gl_FragColor=vec4(current,distanceNow);
     if(persistence<=0.) return;
 

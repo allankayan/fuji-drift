@@ -2,13 +2,13 @@ import * as T from 'three'
 import { channelEdge, channels, channelWidth, crossings } from './channels.ts'
 import { Grid, Props, color, windTime } from './geometry.ts'
 import { frame, type Point } from './map.ts'
-import { boulder, margins, roadReflection } from './materials.ts'
+import { boulder, kerbStone, roadReflection } from './materials.ts'
 
 // Use the existing street probe. A dark bed shows through the ripples,
 // especially where the water meets the shaded inner faces of the kerbs.
 function runoff() {
-  const film = new T.MeshLambertMaterial({ map: boulder.map, side: T.DoubleSide })
-  film.onBeforeCompile = shader => {
+  const film = new T.MeshLambertMaterial({ map: boulder.map, vertexColors: true, side: T.DoubleSide })
+  film.onBeforeCompile = (shader) => {
     shader.uniforms.street = roadReflection
     shader.uniforms.windTime = windTime
     shader.fragmentShader =
@@ -18,14 +18,14 @@ function runoff() {
         `
         vec2 uv = vMapUv;
         vec2 ripples = texture2D(map, vec2(uv.x*.46,uv.y*.37-.16*windTime)).rg;
-        float ripple = sin(uv.y*26.+2.7*windTime+sin(uv.x*13.)+ripples.x*14.);
+        float ripple = sin(uv.y*24.+1.9*windTime+sin(uv.x*13.)+ripples.x*12.);
         vec3 n = normalize(vec3(.19*(ripples.y-.23),1.,.052*ripple));
         vec3 ray = -normalize(vViewPosition)*mat3(viewMatrix);
         vec3 reflection = textureCube(street,reflect(ray,n),.65).rgb;
         float sheen = pow(1.-abs(dot(n,ray)),4.);
-        float shade = smoothstep(.0,.23,min(uv.x,1.-uv.x));
-        outgoingLight = (.27+.73*shade)*(.15*outgoingLight+vec3(.007,.017,.013)
-                        +reflection*(.07+.22*sheen));
+        float shade = smoothstep(.0,.29,min(uv.x,1.-uv.x));
+        outgoingLight = vColor.rgb*(.18+.82*shade)*(.14*outgoingLight+vec3(.005,.012,.008)
+                        +reflection*(.053+.26*sheen));
         #include <opaque_fragment>`
       )
   }
@@ -53,48 +53,63 @@ export function drainage(props: Props) {
     )
     const p = offset(across)
     const size = 0.92 + 0.078 * Math.sin(s)
-    const level = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), normal)
-    props.place('pole', p.x, p.y - 0.008, p.z, size * 1.072, 0.027, size * 1.072, 0x423e38, level)
     props.place('accessCover', p.x, p.y + 0.012, p.z, size, size, 1, s % 2 ? 0xd1c9be : 0xe6ddd2, q)
   }
   const water = runoff()
-  const stone = new T.MeshLambertMaterial({ map: margins, vertexColors: true, side: T.DoubleSide })
   for (const { start, end, side } of channels) {
-    // Chamfered coping, dampened at the waterline. The outer skirt extends
-    // below the ground mesh to hide small differences in grade on curves.
+    // Measured distance around the casting maintains the grain over the
+    // eased arrises. Stagger the joints, then recess, dampen and chip them.
     const profile: Point[] = [
       [-0.11, -0.21],
-      [-0.11, -0.035],
-      [-0.08, -0.012],
-      [0.13, -0.014],
-      [0.15, -0.045],
-      [0.15, -0.16]
+      [-0.11, -0.051],
+      [-0.095, -0.024],
+      [-0.074, -0.012],
+      [0.111, -0.013],
+      [0.134, -0.022],
+      [0.15, -0.044],
+      [0.15, -0.165]
     ]
-    const kerbs = [new Grid(profile.length), new Grid(profile.length)]
-    const stream = new Grid(2)
-    for (let s = start; s <= end; s++) {
-      const { offset } = frame(s)
-      for (let i = 0; i < 2; i++) {
-        const sample = (u: number) => offset(side * (channelEdge + (i ? channelWidth - u : u)))
-        const p = sample(0.145)
-        stream.add(p.x, p.y - 0.125, p.z, color(0xffffff), i, s)
-        const moss = 0.5 + 0.35 * Math.sin(s * 0.32 + i) + 0.21 * Math.sin(s * 2.8)
-        for (const [u, h] of profile) {
-          const q = sample(u)
-          const tone = color(0xf7f7ee).lerp(
-            color(0x697139),
-            Math.max(0, moss - 0.35) * (h < -0.04 ? 1 : 0.65)
-          )
-          tone.multiplyScalar((h < -0.05 ? 0.59 : 1.18) * (0.93 + 0.14 * Math.cos(s * 18.42)))
-          // Mirror each metre to keep the UVs in the concrete quadrant.
-          const grain = 0.021 + 0.455 * (Math.abs(s + i) % 2)
-          const damp = 0.16 + 1.04 * (h + 0.16) - 0.39 * u
-          kerbs[i].add(q.x, q.y + h, q.z, tone, grain, damp)
+    let perimeter = 0
+    const grain = profile.map(([u, h], k) => {
+      if (k) perimeter += Math.hypot(u - profile[k - 1][0], h - profile[k - 1][1])
+      return perimeter
+    })
+    const coping = new Grid(profile.length)
+    for (let i = 0; i < 2; i++) {
+      coping.startStrip()
+      const seed = i * 7.43 + side * 2.15
+      function section(s: number, joint = 0) {
+        const { offset } = frame(s)
+        const moss =
+          0.28 +
+          0.33 * Math.sin(s * 0.42 + seed) +
+          0.26 * Math.sin(s * 1.737) +
+          0.19 * Math.sin(s * 4.85 + seed)
+        const age = 0.92 + 0.12 * Math.sin(seed + Math.floor((s + 0.4) / 3) * 4.07)
+        for (const [k, [u, h]] of profile.entries()) {
+          const wear = 0.5 + 0.5 * Math.sin(seed + s * 3.7 + k * 1.78)
+          const dent = joint * (0.016 + 0.022 * wear) + 0.007 * wear
+          const t = u - (u > 0.02 ? 1 : -1) * dent * 0.49
+          const q = offset(side * (channelEdge + (i ? channelWidth - t : t)))
+          const algae = Math.max(0, moss + 0.13 * wear) * (h < -0.034 ? 1 : 0.62)
+          const tone = color(0xb9b5aa).lerp(color(0x677145), algae)
+          tone.multiplyScalar((h < -0.05 ? 0.42 : h < -0.025 ? 0.83 : 1.04) * age * (1 - joint * 0.79))
+          coping.add(q.x, q.y + h - dent, q.z, tone, seed + grain[k] / 1.16, s / 1.16)
         }
       }
-      if (s === end) break
+      for (let s = start; s <= end; s++) {
+        const seam = s > start && s < end && (s + i) % 3 === 0
+        if (seam) section(s - 0.038)
+        section(s, seam ? 1 : 0)
+        if (seam) section(s + 0.038)
+      }
+    }
+    coping.mesh(props.details, kerbStone)
+
+    const stream = new Grid(2)
+    for (let s = start; s < end; s++) {
       const center = s + 0.5
-      const crossing = crossings.find(c => c.side === side && Math.abs(center - c.station) < c.half + 0.5)
+      const crossing = crossings.find((c) => c.side === side && Math.abs(center - c.station) < c.half + 0.5)
       const mid = channelEdge + channelWidth / 2
       const row = frame(center)
       const angle = Math.atan2(-row.dir.z, row.dir.x)
@@ -108,36 +123,67 @@ export function drainage(props: Props) {
         w: number,
         h: number,
         d: number,
-        tint: number
+        tint: number,
+        finish: 'steelwork' | 'footing' | 'peg' | 'fitting' = 'steelwork'
       ) => {
         const q = row.offset(side * (mid + across)).addScaledVector(row.dir, along)
-        props.place('box', q.x, q.y + y, q.z, w, h, d, tint, rotation)
+        props.place(finish, q.x, q.y + y, q.z, w, h, d, tint, rotation)
       }
       // Reinforced grilles at the margins of the vehicle crossings,
       // solid covers where both wheels pass. Leave the slots open over
       // the moving water and expose the angle iron seated in the kerb.
-      const slab = crossing?.lane && Math.abs(center-crossing.station)<crossing.half-1
-      if (slab || s === start || s === end - 1 || (side === 1 && s >= -120 && s < -108)) {
-        part(0, 0, -0.047, 0.989, 0.12, 0.78, s % 3 ? 0x918b7d : 0x797767)
-        if(slab) {
-          for(const d of [-1,1])part(0,d*.253,.014,.134,.006,.034,0x353330)
+      const slab = crossing?.lane && Math.abs(center - crossing.station) < crossing.half - 1
+      const covered = slab || s === start || s === end - 1 || (side === 1 && s >= -120 && s < -108)
+      const grated = crossing || s % 19 === 0
+      // The void stays dark under the grilles, even in a bright reflection.
+      for (const t of s === end - 1 ? [s, center, end] : [s, center]) {
+        const { offset } = frame(t)
+        for (const u of [0, 1]) {
+          const p = offset(side * (channelEdge + (u ? channelWidth - 0.145 : 0.145)))
+          const shade = covered ? 0.08 : grated ? 0.32 : 0.93 + 0.07 * Math.cos(2.81 * t)
+          stream.add(p.x, p.y - 0.125, p.z, color(0xffffff, shade), u, t)
         }
-      } else if (crossing || s % 19 === 0) {
-        const iron = s % 3 ? 0x6a5246 : 0x4d4640
-        for (const a of [-.358,-.108,.108,.358]) part(0,a,-.004,1,.047,.027,iron)
-        for (const a of [-.481,.481]) part(a,0,.007,.036,.061,.774,0x665145)
-        for (let j = 0; j < 15; j++) part((j-7)*.062,0,.008,.022,.051,.723,
-          j%5===0?0x4f4138:j%3===0?0x927c6a:0x74685b)
+      }
+      if (covered) {
+        part(0, 0, -0.047, 0.977, 0.12, 0.78, s % 3 ? 0xb7b0a1 : 0xa39e8d, 'footing')
+        if (slab) {
+          // Recesses with a pair of steel lifting loops.
+          for (const d of [-1, 1]) {
+            part(0, d * 0.253, 0.014, 0.156, 0.006, 0.049, 0x272420, 'fitting')
+            part(0, d * 0.253, 0.019, 0.017, 0.014, 0.056, 0x797267)
+          }
+        }
+      } else if (grated) {
+        const iron = s % 3 ? 0x8c7c69 : 0x6a6560
+        for (const d of [-1, 1]) {
+          part(0, d * 0.347, -0.016, 0.972, 0.068, 0.033, iron)
+          part(0, d * 0.36, 0.011, 0.985, 0.023, 0.083, iron)
+          part(0, d * 0.121, -0.018, 0.97, 0.053, 0.022, 0x514b44)
+          part(d * 0.469, 0, 0.001, 0.036, 0.064, 0.697, 0x776052)
+          for (const a of [-1, 1]) part(a * 0.424, d * 0.36, 0.027, 0.039, 0.014, 0.039, 0xafa598, 'peg')
+        }
+        for (let j = 0; j < 15; j++)
+          part(
+            (j - 7) * 0.062,
+            0,
+            0.006,
+            0.024,
+            0.051,
+            0.663,
+            j % 5 === 0 ? 0x615347 : j % 3 === 0 ? 0xa89887 : 0x887c71
+          )
       } else {
         const edge = row.offset(side * (channelEdge + channelWidth + 0.28))
         if (s % 2)
           props.cover.add(edge.x, edge.z, s % 7 ? 'sedge' : 'daisy', 0.41 + 0.18 * Math.sin(s * 3.78))
-        if (s % 5 === 0) {
-          for (const sign of [-1, 1]) part(-0.48, sign * 0.44, -0.008, 0.029, 0.013, 0.21, 0x473e31)
+        // Small pockets of vegetation rooted in the soil just outside
+        // the crown, clear of the lane mouths.
+        if (s % 9 === 0 || s % 13 === 2) {
+          const verge = row.offset(side * (channelEdge + channelWidth + 0.124))
+          props.place('swordFern', verge.x, verge.y - 0.098, verge.z, 0.29, 0.28, 0.31, 0xc5c97c, s * 1.77)
         }
       }
     }
-    for (const edge of kerbs) edge.mesh(props.details, stone)
     stream.mesh(props.details, water)
   }
 }

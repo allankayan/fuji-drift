@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { stackStones } from '../src/stonework.ts'
+import { indexLevels } from '../src/visibility.ts'
 
 function bank(freestanding: boolean) {
   const parent = new T.Group()
@@ -37,9 +38,15 @@ test('curved banks are deterministic and stay in bounded shadow and reflection b
   }
 })
 
-test('garden stones have closed sides and no triangle crosses an atlas boundary', () => {
+test('both stone levels share the dressed surfaces and preserve watertight garden walls', () => {
   for (const mesh of bank(true)) {
-    const { index, attributes } = mesh.geometry
+    const { far } = indexLevels.get(mesh)!
+    assert.ok(far.index!.count < 0.36 * mesh.geometry.index!.count)
+    assert.equal(far.attributes.position, mesh.geometry.attributes.position)
+    assert.equal(far.attributes.normal, mesh.geometry.attributes.normal)
+    for (const geo of [mesh.geometry, far]) checkClosed(geo)
+  }
+  function checkClosed({ index, attributes }: T.BufferGeometry) {
     const tex = attributes.stoneCoord
     const edges = new Map<number, number>()
     for (let i = 0; i < index!.count; i += 3) {

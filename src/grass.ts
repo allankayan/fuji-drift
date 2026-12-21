@@ -240,15 +240,18 @@ function plantingGrid(map: GrassMap, spacing: number, coarse: boolean) {
   const cols = Math.ceil((x + step * (width - 1)) / stride) - left
   const rows = Math.ceil((z + step * (height - 1)) / stride) - top
   const mask = new Uint32Array(2 * cols * rows)
-  const levels = new Float32Array(mask.length)
-  for (let k = 0; k < levels.length; k += 2) {
-    levels[k] = Infinity
-    levels[k + 1] = -Infinity
-  }
+  // Planting is clipped above water. Round the visibility bounds outwards
+  // in 1/64-unit steps, allowing a coarser scale for unusually tall maps.
+  // The actual roots still sample the full-precision terrain triangles.
+  const unit = Math.max(1 / 64, (map.highest + 1) / 65535)
+  const levels = new Uint16Array(mask.length)
+  for (let k = 0; k < levels.length; k += 2) levels[k] = 65535
   const mark: PlantingArea = (x0, x1, z0, z1, y0, y1) => {
     // Roots are inset by at least .07 of a cell at both ends.
     const first = Math.floor(x0 / spacing + inset), last = Math.floor(x1 / spacing - inset)
     if (last < first) return
+    const low = Math.max(0, Math.floor((y0 - .01) / unit))
+    const high = Math.ceil((y1 + .01) / unit)
     const end = Math.floor(z1 / spacing - inset)
     for (let j = Math.floor(z0 / spacing + inset); j <= end; j++) {
       const row = ((j >> 3) - top) * cols - left
@@ -257,12 +260,12 @@ function plantingGrid(map: GrassMap, spacing: number, coarse: boolean) {
         const bits = (1 << stop) - (1 << begin)
         const k = 2 * (row + i)
         mask[k + ((j & 4) >> 2)] |= bits << ((j & 3) * 8)
-        levels[k] = Math.min(levels[k], y0 - .01)
-        levels[k + 1] = Math.max(levels[k + 1], y1 + .01)
+        levels[k] = Math.min(levels[k], low)
+        levels[k + 1] = Math.max(levels[k + 1], high)
       }
     }
   }
-  return { mask, levels, cols, rows, left, top, mark }
+  return { mask, levels, unit, cols, rows, left, top, mark }
 }
 
 export function grassBlocks(map: GrassMap, spacing: number, reach: number, padding: number,
@@ -273,7 +276,7 @@ export function grassBlocks(map: GrassMap, spacing: number, reach: number, paddi
   const roots = new Int16Array(offsets.length * blockSize ** 2)
   const box = new Box3()
   const coarse = map.step > landStep
-  const { mask, levels, cols, rows, left, top, mark } = plantingGrid(map, coarse ? stride : spacing, coarse)
+  const { mask, levels, unit, cols, rows, left, top, mark } = plantingGrid(map, coarse ? stride : spacing, coarse)
   if (layers) layers.push(mark)
   else bakePlanting(map, [mark])
   function collect(eye: Vector3, frustum: Frustum) {
@@ -289,7 +292,7 @@ export function grassBlocks(map: GrassMap, spacing: number, reach: number, paddi
         if (!(mask[index + (bit >> 5)] & (1 << (bit & 31)))) continue
       } else if (!(mask[index] | mask[index + 1])) continue
       const x = u * stride, z = v * stride
-      const low = levels[index], high = levels[index + 1]
+      const low = levels[index] * unit, high = levels[index + 1] * unit
       if (previous > 0) {
         const dx = Math.max(eye.x - x, x + stride - eye.x)
         const dz = Math.max(eye.z - z, z + stride - eye.z)

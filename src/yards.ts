@@ -1,3 +1,4 @@
+import { sheetRoof } from './sheetRoof.ts'
 import { market } from './market.ts'
 import { polytunnels } from './polytunnels.ts'
 import * as T from 'three'
@@ -41,6 +42,23 @@ function bush(props: Props, x: number, z: number, w: number, bloom: boolean) {
     props.contact(x,z,size*.6,size*.52,x-z,.77)
   }
   castShade(x, z, size * 0.72, 0.68)
+}
+
+// Taller trained azaleas on the stone wall by the kitchen garden.
+// The woody core holds the crown above the coping. Smaller clusters
+// lean over the uneven stones and leave gaps under the larger branches.
+function hangingAzaleas(props: Props, x: number, z: number, top: number, phase: number) {
+  const size=2.61+.42*Math.cos(4.32*phase)
+  const base=props.cover.terrain.elevation(x,z)
+  const height=base+top-.164+.08*Math.sin(phase)
+  props.contact(x,z,size*.49,size*.42,0,.61)
+  castShade(x,z,size*.71,.53)
+  props.place('azalea',x,height,z,size*1.36,1.738,size*.94,0xeee2da,phase)
+  for(const s of [-1,0,1]) {
+    const d=s===0?1.826:1.632+.234*Math.cos(s+phase)
+    const h=s===0?.34:-.14+.178*Math.sin(s*3.35+phase)
+    props.place('satsuki',x+s*.783,height+h,z+(s===0?.193:.741),d,d*.806,d*.821,0xfffcf8,phase+2.29*s)
+  }
 }
 
 // Local X follows the boundary. All stakes, shrubs and wall footings
@@ -101,8 +119,8 @@ function boundary(props: Props, kind: (typeof boundaries)[number][0], a: Point, 
     castShade(m.x, m.z, span * 0.86, 0.6)
     if (!stone && kind !== 'hedge') {
       for (const root of j ? [q] : [p, q]) {
-        props.place('box', root.x, root.y + height * 0.46, root.z, 0.15, height + 0.34, 0.15, 0x513f33, yaw)
-        if (!bamboo) props.place('box', root.x, root.y + height + 0.13, root.z, 0.2, 0.08, 0.2, iron, yaw)
+        props.place('framing', root.x, root.y + height * 0.46, root.z, 0.15, height + 0.34, 0.15, 0x513f33, yaw)
+        if (!bamboo) props.place('steelwork', root.x, root.y + height + 0.13, root.z, 0.2, 0.08, 0.2, iron, yaw)
       }
       if (bamboo) {
         for (const y of [0.34, 0.89]) props.beam(point(start, y), point(start + span, y), 0.091, cane, true)
@@ -115,7 +133,7 @@ function boundary(props: Props, kind: (typeof boundaries)[number][0], a: Point, 
       } else {
         props.place('timber', m.x, m.y + 0.83, m.z, p.distanceTo(q), 1.3, 0.096, 0xc0ad9c, rotation)
         for (const y of [0.25, 1.47])
-          props.place('box', m.x, m.y + y, m.z, p.distanceTo(q) + 0.02, 0.109, 0.181, cedar, rotation)
+          props.place('framing', m.x, m.y + y, m.z, p.distanceTo(q) + 0.02, 0.109, 0.181, cedar, rotation)
       }
     }
     if (terrace) {
@@ -157,8 +175,10 @@ function boundary(props: Props, kind: (typeof boundaries)[number][0], a: Point, 
       for (let i = 0; i < steps; i++) {
         const u = start + ((i + 0.5) * span) / steps
         const root = point(u, 0, hedge ? 0 : side * (stone ? 1.07 : 0.8))
-        if (!onFootway(root.x, root.z, 1.56))
-          bush(props, root.x, root.z, hedge ? 2.69 : stone ? 3.05 : 2.13, (index + j) % 4 === 1)
+        if (onFootway(root.x,root.z,1.56)) continue
+        if(stone && a[0]===424 && a[1]===740 && j!==1)
+          hangingAzaleas(props,root.x,root.z,height,j*1.93)
+        else bush(props,root.x,root.z,hedge?2.69:stone?3.05:2.13,(index+j)%4===1)
       }
     }
     if (j % 2 === 0) {
@@ -266,14 +286,26 @@ function kitchenGarden(
 
 // Set a post box beside the gate.
 function letterbox(props: Props, x: number, z: number, angle: number, red: boolean) {
-  const put = elevation(props, x, ground(x, z), z, angle)
+  const put = elevation(props, x, props.cover.terrain.elevation(x,z), z, angle)
   const paint = red ? 0xb43524 : 0x455b57
-  put(0, 0.61, 0, 0.16, 1.32, 0.15, cedar)
-  put(0, 1.28, 0, 0.63, 0.53, 0.35, paint)
-  put(0, 1.57, 0, 0.73, 0.067, 0.49, paint, 0.14)
-  put(0, 1.4, 0.18, 0.49, 0.061, 0.035, 0x241e1b)
-  put(0, 1.24, 0.18, 0.27, 0.114, 0.027, 0xe6dbbb)
-  put(0.23, 1.12, 0.19, 0.041, 0.064, 0.051, 0xbbb18d)
+  props.contact(x,z,.49,.5,angle)
+  put(0,.034,0,.33,.41,.327,0x92877a,0,'footing')
+  put(0,.64,0,.16,1.27,.15,cedar,0,'framing')
+  put(0,.977,0,.454,.102,.247,iron,0,'steelwork')
+  put(0,1.28,0,.63,.53,.35,paint,0,'casing')
+  put(0,1.57,0,.73,.067,.49,paint,.14,'casing')
+  put(0,1.249,.178,.564,.379,.021,0x32271f,0,'fitting')
+  put(0,1.239,.193,.551,.35,.023,paint,0,'casing')
+  put(0,1.417,.209,.49,.065,.016,0x241e1b,0,'fitting')
+  put(0,1.463,.236,.53,.028,.091,paint,.41,'casing')
+  put(0,1.241,.209,.309,.139,.029,0x846950,0,'steelwork')
+  put(0,1.241,.226,.27,.112,.012,0xe6dbbb,0,'fitting')
+  for(const s of [-1,1]) {
+    put(-.272,1.22+.1*s,.204,.039,.096,.039,0x8a6e53,0,'peg')
+    put(s*.112,1.241,.235,.013,.012,.013,0x614f42,Math.PI/2,'peg')
+  }
+  put(.203,1.14,.215,.056,.031,.056,0xb6a990,Math.PI/2,'peg')
+  put(.203,1.14,.232,.009,.022,.006,0x38251f,0,'fitting')
 }
 
 // The tarpaulin rests on the split logs, overhangs the posts and folds
@@ -471,25 +503,48 @@ function laundry(props: Props, x: number, z: number, yaw: number, index: number)
 // An unmanned produce stand with open crates, a coin box and a painted sign.
 function farmStand(props: Props, x: number, z: number, yaw: number) {
   const y = ground(x, z)
-  const put = elevation(props, x, y, z, yaw)
+  const put = elevation(props, x, y, z, yaw, undefined, 'framing')
   props.planting.reserve(x, z, 3.3)
   props.cover.terrain.clear(x, z, 2.42, 1.74, yaw)
-  for (const s of [-1, 1])
-    for (const v of [-0.62, 0.62]) put(1.84 * s, 1.34, v, 0.128, 3.28, 0.13, 0xddd4c6, 0, 'timber')
-  put(0, 2.99, 0, 4.52, 0.091, 2.41, 0xe0c7ae, 0.17, 'tin')
-  put(0, 2.74, 1.12, 4.61, 0.16, 0.12, cedar)
+  props.contact(x,z,3.01,1.51,yaw,.92)
+  // The posts meet separate plinths on the sloping verge. A common
+  // level shelf keeps the fruit baskets off the damp ground.
   for (const s of [-1, 1]) {
-    put(1.84 * s, 2.88, 0, 0.14, 0.16, 2.26, cedar, 0.17)
-    put(0.94 * s, 2.71, 0.69, 0.09, 0.34, 0.08, iron)
-    put(1.84 * s, 2.45, 0, 0.11, 0.12, 1.66, cedar, 0.74)
+    for (const v of [-.62,.62]) {
+      const u=1.84*s
+      const a=x+Math.cos(yaw)*u+Math.sin(yaw)*v
+      const b=z-Math.sin(yaw)*u+Math.cos(yaw)*v
+      const base=props.cover.terrain.elevation(a,b)-y
+      const top=.218
+      put(u,(top+base-.27)*.5,v,.31,top-base+.27,.31,0x928678,0,'footing')
+      put(u,1.564,v,.143,2.77-.34*v,.138,0x92725a)
+      put(u,.256,v,.166,.126,.159,iron,0,'steelwork')
+      props.contact(a,b,.41,.42,yaw)
+    }
+    put(1.84*s,2.45,0,.11,.12,1.66,cedar,.74)
+    put(.94*s,2.632,.69,.072,.384,.055,iron,0,'steelwork')
+    put(1.59*s,2.54,.574,.089,.784,.078,0x937156,0,'framing',-s*.73)
+    put(0,.076,s*.473,3.759,.092,.153,0x543a2b)
+    put(0,.834,s*.604,3.815,.123,.143,0x654733)
+    for (const h of [.829,2.782]) put(1.84*s,h,.698,.05,.031,.05,iron,Math.PI/2,'peg')
   }
-  put(0, 1.49, -0.65, 3.76, 1.49, 0.099, 0xc0ac93, 0, 'timber')
-  put(0, 0.89, 0, 4.02, 0.19, 1.62, 0xc2b2a1, 0, 'timber')
+  sheetRoof(put,0,-1.2,3.257,4.52,2.4,.17,x)
+  for(let k=-8;k<=8;k++) {
+    put(.206*k,1.608,-.65,.199,1.272,.057,k%3?0x765741:0x826652)
+    put(.206*k,2.161,-.618,.021,.015,.021,iron,Math.PI/2,'peg')
+  }
+  put(0,2.161,-.718,3.74,.092,.107,cedar)
+  for(let j=0;j<7;j++) put(0,.94,(j-3)*.233,4.02,.089,.226,j%2?0x977559:0x876349)
   for (let j = 0; j < 3; j++) {
     const u = (j - 1) * 1.06 - 0.13
     for (const s of [-1, 1]) {
-      put(u, 1.11, s * 0.54, 1, 0.27, 0.05, 0xfedcb6, 0, 'timber')
-      put(u + s * 0.48, 1.11, 0, 0.05, 0.27, 1.07, 0xf3ddc2, 0, 'timber')
+      for (const h of [1.052,1.186]) {
+        put(u, h, s * .54, 1, .116, .045, 0xb18a5f)
+        put(u+s*.48, h, 0, .041, .116, 1.046, 0xbb966c)
+        put(u+s*.421,h,.568,.026,.014,.026,iron,Math.PI/2,'peg')
+      }
+      for(const t of [-1,1]) put(u+s*.421,1.119,t*.474,.085,.282,.088,0xb99872)
+      put(u+s*.292,1.275,.6,.028,.042,.076,0x57534d,.072,'steelwork')
     }
     put(u, 1.04, 0, 0.93, 0.12, 1, 0x543a26)
     if (j === 1) {
@@ -523,13 +578,19 @@ function farmStand(props: Props, x: number, z: number, yaw: number) {
   put(1.58, 1.315, 0.24, 0.34, 0.659, 0.33, 0xac4029, 0, 'casing')
   put(1.58, 1.628, 0.24, 0.374, 0.065, 0.37, 0x803022, 0, 'casing')
   for (const s of [-1, 1]) put(1.58 + s * 0.135, 1.57, 0.412, 0.021, 0.022, 0.03, iron)
-  put(1.58, 1.49, 0.41, 0.22, 0.035, 0.024, iron)
-  put(0, 2.37, 0.69, 2.74, 0.66, 0.14, cedar)
+  put(1.58,1.49,.41,.22,.035,.024,0x261d18,0,'fitting')
+  put(1.58,1.531,.444,.253,.023,.103,0x8c3323,.31,'steelwork')
+  put(1.58,1.084,.417,.047,.021,.026,iron,Math.PI/2,'peg')
+  put(1.58,1.093,.439,.081,.083,.045,0x937342,0,'steelwork')
+  put(1.58,1.087,.463,.017,.007,.017,0x251d1a,Math.PI/2,'peg')
+  put(0, 2.213, 0.69, 2.74, 0.66, 0.14, cedar)
+  for(const s of [-1,1]) for(const t of [-1,1])
+    put(s*1.237,2.213+t*.235,.775,.043,.039,.043,0x97816c,Math.PI/2,'peg')
   enamel(
     props.details,
     '朝採り野菜',
     x + Math.sin(yaw) * 0.77,
-    y + 2.37,
+    y + 2.213,
     z + Math.cos(yaw) * 0.77,
     yaw,
     2.61,

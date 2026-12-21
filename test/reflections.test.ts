@@ -241,3 +241,19 @@ test('leaving a probe region releases its face buffers and revisiting rebuilds t
     assert.equal(mesh.geometry, source.geometry)
   }
 })
+
+test('pavement shortcut excludes bridge decks and both sides of a mixed seam', () => {
+  const scene = new T.Scene()
+  const geometry = new T.PlaneGeometry(10, 512, 2, 512)
+  const wear = new T.BufferAttribute(new Float32Array(geometry.attributes.position.count * 4), 4)
+  for (let i = 0; i < wear.count; i++) wear.setXYZW(i, 0, 0, 1, -35)
+  wear.setZ(128 * 3 + 1, .95)
+  wear.setW(512 * 3 + 2, -2)
+  geometry.setAttribute('wear', wear)
+  const mixed = new T.MeshLambertMaterial(), pavement = new T.MeshLambertMaterial()
+  const source = new T.Mesh(geometry, mixed)
+  scene.add(source)
+  renderRoad(scene, source, 3, pavement)
+  const sections = scene.children.filter(m => m.layers.isEnabled(0)) as T.Mesh[]
+  assert.deepEqual(sections.map(m => m.material === pavement), [false, false, true, false])
+})

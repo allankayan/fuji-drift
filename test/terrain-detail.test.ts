@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { distantIndices } from '../src/terrain-detail.ts'
+import { Mesh, PlaneGeometry, PerspectiveCamera } from 'three'
+import { distantIndices, terrainDetail } from '../src/terrain-detail.ts'
+import { indexLevels } from '../src/visibility.ts'
 
 test('distant ground retains tile seams, cliff tops and winding without internal cracks', () => {
   const size = 97
@@ -39,4 +41,23 @@ test('distant ground retains tile seams, cliff tops and winding without internal
     assert.ok(edges.has(key(i * size, (i + 1) * size)))
     assert.ok(edges.has(key((i + 2) * size - 1, (i + 1) * size - 1)))
   }
+})
+
+test('regular tiles share the fine index while distant indices follow the local grade', () => {
+  function tile(stride:number, ridge:boolean) {
+    const mesh = new Mesh(new PlaneGeometry(22,22,stride-1,stride-1).rotateX(-Math.PI/2))
+    if (ridge) mesh.geometry.attributes.position.setY((stride**2-1)/2,3)
+    terrainDetail(mesh,stride)
+    const levels = indexLevels.get(mesh)!
+    assert.equal(levels.near,mesh.geometry)
+    assert.equal(levels.near.attributes.position,levels.far.attributes.position)
+    assert.equal(levels.range(new PerspectiveCamera()),420)
+    return levels
+  }
+  const a=tile(15,false),b=tile(15,true),c=tile(17,false)
+  assert.equal(a.near.index,b.near.index)
+  assert.notEqual(a.near.index,c.near.index)
+  assert.notEqual(a.far.index,b.far.index)
+  assert.ok(a.far.index!.count<b.far.index!.count)
+  assert.ok(b.far.index!.count<b.near.index!.count)
 })

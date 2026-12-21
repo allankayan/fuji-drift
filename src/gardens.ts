@@ -216,6 +216,28 @@ export function onFootway(x: number, z: number, radius = 1.69) {
 }
 
 type Placement = [x: number, z: number, yaw: number]
+
+// The sign posts and low pots sit behind the outer kerb, clear of the lane mouths.
+export const cornerMaples: [x: number, z: number, height: number, phase: number][] = [
+  [420.46, 759.03, 10.37, .64],
+  [447.23, 761.48, 8.67, 1.24]
+]
+export const gardenCan: Placement = [435.8,760.34,3.65]
+export const directions: Placement[] = [
+  [510.12, 771.22, 2.76],
+  [393.28, 755.67, 2.71]
+]
+
+// prettier-ignore
+export const vergePots: [x: number, z: number, diameter: number, variety: number][] = [
+    [438.15,760.91,.612,0],[437.51,760.49,.453,1],[436.96,761.07,.37,2],
+    [437.84,761.74,.684,3],[436.86,760.35,.485,2],
+    [431.16,760.6,.372,2],[430.59,760.38,.589,1],[429.91,760.21,.69,3],
+    [441.08,743.8,.51,1],[440.26,743.72,.624,0],[439.65,743.68,.372,3],
+    [420.76,741.33,.68,2],[420.03,741.08,.389,1],
+    [502.68,751.04,.571,0],[501.98,750.84,.654,3],
+    [511.85,770.85,.624,2],[511.18,770.69,.416,1]
+  ]
 // The last stretch of the middle lane opens onto the working beach.
 // Hull lengths include the raked bow. Racks face into the open yard.
 export const skiffs: [...Placement, length: number, blue: boolean][] = [

@@ -1,0 +1,65 @@
+# Village frontage
+
+The [before and after sheet](../../concept/village/comparison.webp) pairs the original scene on the left with the new render on the right. From top to bottom the views are the [start line](../../concept/village/start.webp), [first bend](../../concept/village/bend.webp), [produce stand](../../concept/village/farm-stand.webp) and [grocery](../../concept/village/grocery.webp). The columns use the same camera positions. Vegetation, cloth and temporal samples vary slightly between frames.
+
+[Close views](../../concept/village/details.webp) show the entrance and tile roof, shelter and grocery display, gas bottles and condenser, drainage and access cover, watering can and bicycle. Each row reads left to right. These captures come from the game renderer.
+
+## Visual references
+
+- [Village grid](../../concept/photoreal/20-village-grid.png) informed the blue sky, frontage silhouettes, patterned shadows on the road and layered vegetation. The game retains the existing sun direction, route and chase camera.
+- [Roadside houses](../../concept/photoreal/09-village-road.webp), [junctions](../../concept/photoreal/12-village-junctions.webp) and [details](../../concept/photoreal/15-village-details.webp) guided the roof sections, garden openings, plumbing, grates and fittings. Orange traffic mirrors are omitted.
+- [Grocery](../../concept/targets/01-village-shop.png) and [orchard and shop](../../concept/photoreal/13-orchard-and-shop.webp) informed the stocked window, flowers, produce and bicycle. Product labels and the fine print on signs are illustrative.
+
+## Materials
+
+The five original texture sheets below were made with the built-in ImageGen tool and encoded as WebP. The linear surface maps use estimated material properties derived from colour, local contrast and material-specific filters. No Quixel assets or measured scans are included.
+
+| Source in this directory | Pixels | Use |
+| --- | --- | --- |
+| [hamlet.webp](hamlet.webp) | 1254 × 1254 | Four samples of timber, concrete, steel and fired clay |
+| [nurikabe.webp](nurikabe.webp) | 2172 × 724 | Lime plaster, mineral deposits and weathering |
+| [shotengai.webp](shotengai.webp) | 2172 × 724 | Display stock mapped to modelled packages and bottles |
+| [ajisai.webp](ajisai.webp) | 1254 × 1254 | Individual leaves and florets on curved geometry |
+| [tsuta.webp](tsuta.webp) | 1254 × 1254 | Folded ivy leaves on branching stems |
+
+Run `node scripts/village-surfaces.mjs` from the repository root with ImageMagick 7 to regenerate [hamlet](hamlet-surface.webp), [nurikabe](nurikabe-surface.webp), [cladding](cladding-surface.webp), [kawara](kawara-surface.webp) and [hardware](hardware-surface.webp) surface maps. The last three use existing artwork. RG stores the tangent-space normal components, B stores roughness and A stores relief or exposed metal. The shader reconstructs the normal's third component. Each atlas cell is filtered separately.
+
+## Repeating the checks
+
+Use the existing game on port 5173. With Chrome, Playwright and ImageMagick 7 available, run `node scripts/village-views.mjs /tmp/village-views` from the repository root to capture the fixed 1920 × 1080 reference views. The script sets full resolution and moves the existing cameras only inside its review tab. The capture directory is outside the runtime assets.
+
+Run `node scripts/village-views.mjs --benchmark` for repeated uncapped 1280 × 720 full-scale chase sweeps. On the local machine, a paired three-pass check across five stretches averaged 12.92 ms before and 13.49 ms after. Mean main-view triangles fell from 2.26 million to 2.01 million. The updated scene averaged 11.15 ms in a separate 70% render-scale check. These are local frame intervals, including all passes, and vary with hardware and system load. The game retains its adaptive resolution. Near-only geometry, shared vertex buffers, small visibility cells and coarser stonework in the existing car probe limit overhead.
+
+## Source prompts
+
+The following are the original generation inputs. Requested dimensions in a prompt may differ from the actual delivered sizes listed above.
+
+### hamlet.webp
+
+```text
+Use case: photorealistic-natural. Production art for physically based rendering. A square 2048 × 2048 high resolution seamless PBR BASE COLOR MATERIAL ATLAS of four distinct authentic Japanese village architectural materials, perfectly perpendicular closeup texture scans in flat neutral diffuse light, crisp pixel-sharp fine pores, grains, dust and micro cracks. Fill each quadrant 100% edge to edge, perfectly straight horizontal and vertical cuts EXACTLY at halfway. NO borders, gutters, corners, framing, shadows, gradients, highlights, labels or objects. Four completely flat parallel faces. Top LEFT: face of a single massive old hand planed Japanese cedar beam of dark smoky chestnut brown with lighter warm exposed grain, VERTICAL straight fine parallel grain, silver-grey streaks, fine splintering and one or two old tiny knots, narrow checks. NO plank seams. Top RIGHT: old pale warm gray poured concrete curb material with weathered cement, intense tiny rough exposed dark basalt chips and light aggregate, cloudy patina and scattered pores, trace small lichen, no formwork marks or joints. Bottom LEFT: a single flat weathered sheet of very faded dull charcoal gray painted galvanized steel with fine peeling edges and patchy rusty orange-brown fine speckled corrosion spots, rain washed grime, mid value grey, no corrugations. Bottom RIGHT: single glazed old traditional Japanese ceramic roof tile surface of dark blue charcoal slate grey, cloudy patina, pinholes, a few very small yellow lichen specks and faint streaks, a subtle worn gritty sheen but totally flat, NO tile seams or overlaps. All 4 samples evenly exposed shadowless albedo photography, orthographic, physical width 75cm EACH. No visible perspective, no color cast, no vignetting.
+```
+
+### nurikabe.webp
+
+```text
+Use case: photorealistic-natural. A very high resolution wide photogrammetry base color map, widescreen panorama 3:1. Orthographic rectified cross-polarized shadowless documentary texture scan of authentic aged Japanese shikkui white lime plaster farmhouse wall in Yamanashi. Exact flat wall surface edge to edge, 6 metres across by 2 metres high. Seamlessly repeatable LEFT to RIGHT, sides identical. All one material, no seams, no partitions. Chalky warm ivory white plaster with extremely fine gritty sand texture, patches of faint discoloration and trowel marks over the middle. At a few places at the very TOP EDGE darker rain and rusty ocher drips running down in irregular fine vertical streaks, some as far as a fifth of the way down. Occasional very thin jagged hairline settlement cracks with worn specks at the edges. At the BOTTOM edge a narrow broken dirty warm grey area of splashback staining with tiny dull green lichen specks, some patches of flaking whitewash exposing warmer tan sandy earthen plaster grains. Center of image is still mostly clean whitewash. Beautiful exquisite fidelity, extremely sharp details throughout, very realistic and natural with 60 years of age but still cared for. Only the plaster surface. No corners, no border, no beams, no nails, no directional shadows or gradients, NO roof, NO floor, no surroundings. No text.
+```
+
+### shotengai.webp
+
+```text
+Use case: photorealistic-natural. Extra-wide 3:1 aspect ratio, very high resolution. A realistic PBR diffuse color texture atlas for a detailed 3D Japanese rural grocery shop interior display. Photographic and orthorectified, straight-on perpendicular camera facing worn dark wooden shop shelves. The image is filled EDGE TO EDGE by exactly THREE horizontal rows of merchandise on dark cedar shelves, each shelf the same height and extends the full width of the image. Top row the upper third, middle row middle third, bottom row lower third. Cropped precisely at top left right bottom edges. Hundreds of beautiful intricate small details. Each shelf spans about 3 metres. Actual Japanese general store in Yamanashi circa 1998, well-used, charming and authentic. Top shelf: varied aged rectangular cardboard tea tins with faded indigo and ivory Japanese paper labels, bags of rice crackers, little stacked tea boxes and a few small cream ceramic jars. Middle shelf: rows of glass soda bottles, green glass tea, amber and brown sake bottles with faded cream and vermilion and indigo Japanese labels, metal caps and small glints of light on curved surfaces, tightly packed with occasional gaps. Bottom shelf: stacked bright faded mandarin tins and canned food, preserves in jars, neatly organized vertical groups and rice cracker packets with different colors, varied heights. Worn cedar horizontal boards separating the tiers, tiny pinned handwritten yen price tags along some edges. Mostly dark interior visible behind the goods. DIFFUSE LIGHT from an overcast open shopfront, restrained earth and jewel tones, products legible in the shadows, rich detail, no strong directional highlights. Zero perspective, no reflective window in front, no shop facade, no doors, NO vertical posts, no foreground, no table, no large signs, no people, no graphics, no brand names, no frame.
+```
+
+### ajisai.webp
+
+```text
+Create a square transparent photographic sprite sheet of FOUR ISOLATED botanical macro scans to texture a 3D Japanese rural street in a driving simulation. This is a technical 2 by 2 texture atlas. Exactly four separate cutout plant samples, arranged precisely in the centers of the four equal square quadrants, invisible grid, no overlap. Use the same natural overcast softbox lighting for all four. Tack sharp, photorealistic focus-stacked 8K scan quality, fine internal color variations, roughness, slight age, believable botanical authenticity. Transparent background, NO text, NO labels, NO borders, NO shadows, no pots, no whole plants. Top-left: A single complete rounded mophead hydrangea macrophylla bloom, viewed head on, consisting of dozens of tightly packed dusty periwinkle BLUE and pale violet four-petal florets with pearl centers, slightly irregular circular cluster. No leaves or stem behind it. Top-right: one single whole round mophead hydrangea flower head as above, this one with dusty pink to pale lilac, some creamy green blossoms on one side at the start of blooming. Bottom-left: exactly ONE large green serrated hydrangea leaf viewed from above, detached, entire leaf perfectly flat with the broad oval shape filling the cell, acuminate tip at top and bottom vein ending at bottom with no stem. Visible ridged midrib, fine branching veins, natural dark green shades. Bottom-right: ONE single isolated enlarged pale cornflower lavender hydrangea floret (just one floret, not a head), four translucent veined rounded petals with a tiny blue and pale ivory beaded center. Keep the four items entirely visible, each filling 87% of the width or height of its own quadrant, with some clean empty alpha padding around all edges. No decorations. Orthographic reference quality.
+```
+
+### tsuta.webp
+
+```text
+Production asset for a photorealistic 3D Japanese rural driving game. A perfectly square transparent botanical texture atlas of precisely four INDIVIDUAL isolated Japanese creeper leaves (Parthenocissus tricuspidata, Japanese ivy). EXACT technical arrangement: one detached entire leaf centered in each quadrant of a two by two grid, equal quadrant sizes. No visible grid or dividers, no other imagery. Each leaf in its own quadrant, no crossing the middle. Alpha outside each silhouette. All four seen from their upper side perfectly front-on in a flat lay orthographic macro scan, each one rotated with pointed tip facing straight up and a very short petiole base pointing down. Focus stacked tack-sharp fine veins, faint insect nibble marks and pinholes, slight irregularity, thin papery texture, soft diffused flat cross-polarized light, absolutely no cast shadows, like a world-class photogrammetry asset. Early summer in Yamanashi. Top-left: exactly ONE mature lush middle-green three-lobed leaf with fine teeth and dark edges. Top-right: exactly ONE younger, yellow-green slightly translucent smoother leaf with shallower lobes, clearly visible branching veins. Bottom-left: exactly ONE darker adult forest green broad tri-lobed serrated leaf with a subtly dusty patina and a few small rusty sun spots. Bottom-right: exactly ONE green leaf with a little delicate bronze-olive pigmentation along the edge, a few spots, strong veins and small serrations. Colors should look natural and subtly varied, no fluorescent greens. Four actual distinct leaves. Keep the outline completely inside each equal square, almost touching the quadrant edges without clipping, centered in both axes. Leaf fills about 90% of the width and height of its own quadrant. Very short stem stub, no long stem. Clean transparent negative space. NO letters or markings, vignetting, stems crossing over, branches, groups of leaves, illustrations, labels or borders.
+```

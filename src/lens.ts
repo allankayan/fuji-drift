@@ -5,7 +5,7 @@ import { bed } from './materials.ts'
 import { valley } from './light.ts'
 import { carMask, combine, pattern } from './temporal.ts'
 import { coverage } from './visibility.ts'
-import { sunVectorGLSL, goldenHour, projectSun, canopyScatter } from './daylight.ts'
+import { sunVectorGLSL, goldenHour, villageLight, projectSun, canopyScatter } from './daylight.ts'
 import { lensDust, lensPersistence, meter, reflections, diffraction } from './optics.ts'
 
 // Resolve the sun visibility at quarter width and height. Project the whole
@@ -64,7 +64,7 @@ const finish = `
   uniform sampler2D frame, depth, scatterMap, halo, readings;
   uniform mat4 previousClip, clipToCar;
   uniform vec2 planes, texel;
-  uniform float forest, motion, blossomLight, grove;
+  uniform float forest, motion, blossomLight, grove, village, contactWeight;
   uniform mat4 clipToWorld;
   uniform sampler2D gaps;
   uniform bool smoothEdges;
@@ -128,22 +128,22 @@ const finish = `
         }
       }
     }
-    if(d<95.) {
+    if(d<95. && contactWeight<1.) {
       vec2 r = texel * clamp(105./d,2.,12.);
       float ao = cavity(d,vec2(r.x,0.))+cavity(d,vec2(0.,r.y))+
                  cavity(d,.58*r)+cavity(d,vec2(-.58,.58)*r);
-      c *= 1.-min(.42,.12*ao)*(1.-smoothstep(55.,95.,d));
+      c *= 1.-min(.42,.12*(1.-contactWeight)*ao)*(1.-smoothstep(55.,95.,d));
     }
     // Gentle local contrast separates individual leaves and stones. Keep
     // high-contrast sky silhouettes free of sharpening halos.
     vec4 localMean = texture2D(scatterMap,uv0);
     vec3 detail = c-localMean.rgb;
-    c += clamp(detail*.18,-.15*c,.038+.085*c);
+    c += clamp(detail*(.18-.05*village),-.15*c,.038+.085*c);
     vec4 glow = texture2D(halo,uv0);
     vec3 lens = texelFetch(readings,ivec2(0),0).rgb;
     c += glow.rgb;
     c += max(localMean.rgb-.51,0.)*vec3(.115,.092,.076);
-    float air = .055+.78*forest+.08*grove+.09*blossomLight;
+    float air = .055-.028*village+.78*forest+.08*grove+.09*blossomLight;
     vec2 axis = (uv0-lightUV.xy)*vec2(texel.y/texel.x,1.);
     // Blend nearby shafts into a soft pool of light. Keep some local
     // contrast and apply full-resolution depth falloff after diffusion.
@@ -173,7 +173,10 @@ const finish = `
       c *= mix(vec3(1.),vec3(1.18,.939,.758),blossomLight);
       c += vec3(.009,.0048,.0022)*scatter*smoothstep(3.,48.,d);
     }
-    c += sunGlare(axis,lens.r);
+    // Limit veiling glare in the built-up stretch so the shaded
+    // timber remains visible while driving straight into the sun.
+    c += sunGlare(axis,lens.r)*(1.-.63*village);
+    c *= mix(vec3(1.),vec3(.985,1.015,1.027),village);
     float luma = dot(c,vec3(.2126,.7152,.0722));
     float green = smoothstep(.0,.1,c.g-max(c.b,c.r*.84));
     c = mix(c,vec3(luma),.035+.21*green);
@@ -264,6 +267,9 @@ export function lens(renderer: T.WebGLRenderer, sun: T.DirectionalLight, spray: 
     still: { value: false },
     forest: { value: 0 },
     grove: { value: 0 },
+    village: villageLight,
+    contactWeight: { value: 0 },
+    rotation: { value: 0 },
     gaps: { value: bed },
     clipToWorld: { value: new T.Matrix4() },
     motion: { value: 0 },
@@ -335,6 +341,9 @@ export function lens(renderer: T.WebGLRenderer, sun: T.DirectionalLight, spray: 
     uniforms.forest.value = valley(camera.position)
     const { x, z } = camera.position
     uniforms.grove.value = scene.fog ? 1 - T.MathUtils.smoothstep(Math.hypot(x - shrine.x,z - shrine.z), 62, 103) : 0
+    uniforms.contactWeight.value = temporal ? uniforms.village.value : 0
+    uniforms.rotation.value = coverage.value.y
+    uniforms.viewScale.value.set(1 / projection[0], 1 / projection[5])
     uniforms.clipToWorld.value.copy(inverse)
     uniforms.previousClip.value.multiplyMatrices(previous,inverse)
     uniforms.clipToCar.value.copy(car.matrixWorld).invert().multiply(inverse)
@@ -354,7 +363,6 @@ export function lens(renderer: T.WebGLRenderer, sun: T.DirectionalLight, spray: 
       sample++
     }
     uniforms.blossomLight.value = goldenHour.value
-    uniforms.viewScale.value.set(1 / projection[0], 1 / projection[5])
     projectSun(camera, uniforms.viewSun.value, uniforms.lightUV.value)
     if (sun.shadow.map) {
       uniforms.shadows.value = sun.shadow.map.depthTexture

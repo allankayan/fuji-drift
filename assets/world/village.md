@@ -1,5 +1,7 @@
 # Village architecture
 
+See the [current village frontage](village-frontage.md) for the latest in-game comparisons, materials, model details and capture instructions. The older studies below document the original layout.
+
 The [village start](../../concept/photoreal/07-village-and-farms.webp) and [shop](../../concept/targets/01-village-shop.png) set the street frontage. The [aerial](../../concept/north-shore-aerial.png) shows low tile roofs interspersed with rusty metal roofs near the lake. The two new studies fill in the hidden sides, roof profiles and entrances. Each row below pairs a concept sheet with the same four types in the game. Read each sheet across, then down.
 
 | Reference | In game | Buildings |

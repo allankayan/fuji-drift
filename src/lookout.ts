@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { Props, V, windTime } from './geometry.ts'
+import { Props, V, color, windTime } from './geometry.ts'
 import { Joinery, joineryMaterial } from './joinery.ts'
+import { mapleLobes } from './treeCrowns.ts'
 import { castShade } from './light.ts'
 import { lookout, nearby, turnoutEdge } from './map.ts'
 
@@ -160,32 +161,48 @@ function silverGrass(props: Props) {
     rgb: number[] = [],
     indices: number[] = []
   const foot = new T.Color(0x475820),
-    tip = new T.Color(0xb0b83c)
-  const straw = new T.Color(0xd3be7a)
+    tip = new T.Color(0xc3cf40)
+  // Each flower stem bends over at the tip. Several fine side branches
+  // open out from its last quarter, silver on top and straw below.
+  const straw = new T.Color(0xccaa69)
+  const silk = new T.Color(0xffedc4)
   const c = new T.Color()
   function blade(angle: number, height: number, plume: boolean) {
-    const dx = Math.cos(angle),
-      dz = Math.sin(angle)
-    for (let j = 0; j <= 6; j++) {
-      const t = j / 6,
-        arch = plume ? 0.28 : 0.53
-      const r = 0.13 + height * (0.05 + arch * t * t)
-      const y = height * (plume ? t : t * (1.97 - 1.34 * t * t))
-      const w = plume ? (j === 5 ? 0.011 : 0.002) : 0.014 * (1 - t * t)
-      c.copy(foot)
-        .lerp(tip, t)
-        .multiplyScalar(0.48 + 0.52 * t)
-      if (plume && j >= 4) c.copy(straw).multiplyScalar(j === 4 ? 0.36 : 0.87)
-      const k = pos.length / 3
-      for (const side of [-w, w]) {
-        pos.push(dx * r + dz * side, y, dz * r - dx * side)
-        rgb.push(c.r, c.g, c.b)
-      }
+    const dx = Math.cos(angle), dz = Math.sin(angle)
+    function point(r: number, y: number, side: number, shade: T.Color) {
+      pos.push(dx * r + dz * side, y, dz * r - dx * side)
+      rgb.push(shade.r, shade.g, shade.b)
+      return pos.length / 3 - 1
+    }
+    const radius = (t: number) => 0.07 + 0.33 * t * t + Math.max(0, t - 0.75)
+    const rise = (t: number) => height * (t - 2 * Math.max(0, t - 0.75) ** 2)
+    for (let j = 0; j <= 8; j++) {
+      const t = j / 8
+      const r = plume ? radius(t) : 0.07 + height * 0.62 * t * t
+      const y = plume ? rise(t) : height * t * (1.97 - 1.34 * t * t)
+      const w = plume ? 0.004 : 0.016 * (1 - t * t)
+      c.copy(foot).lerp(tip, t).multiplyScalar(0.35 + 0.76 * t)
+      if (plume && j >= 6) c.copy(straw)
+      const k = point(r, y, -w, c)
+      point(r, y, w, c.multiplyScalar(0.63))
       if (j) indices.push(k - 2, k - 1, k, k, k - 1, k + 1)
     }
+    if (!plume) return
+    for (let i = 0; i < 9; i++) {
+      const t = 0.75 + i / 40
+      const r = radius(t), y = rise(t)
+      const reach = 0.27 - 0.012 * i
+      const lift = 0.068 + 0.026 * Math.cos(i * 2.4) - 0.006 * i
+      const side = 0.039 * Math.sin(i * 2.4)
+      const base = point(r, y, 0, straw)
+      const mid = point(r + reach * 0.48, y + lift, side, silk)
+      const low = point(r + reach * 0.48, y + lift - 0.009, side + 0.006, straw)
+      const end = point(r + reach, y + 1.6 * lift - 0.034, side * 1.6, silk)
+      indices.push(base, mid, low, low, mid, end)
+    }
   }
-  for (let i = 0; i < 22; i++) blade(i * 2.39, 0.58 + 0.37 * Math.sin(i * 4.3) ** 2, false)
-  for (let i = 0; i < 3; i++) blade(i * 2.39, 0.83 + 0.38 * Math.cos(i * 2.1) ** 2, true)
+  for (let i = 0; i < 24; i++) blade(i * 2.39, 0.63 + 0.41 * Math.sin(i * 4.3) ** 2, false)
+  for (let i = 0; i < 3; i++) blade(i * 0.92 - 0.91, 1.08 + 0.36 * Math.cos(i * 2.1) ** 2, true)
   const g = new T.BufferGeometry()
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
   g.setAttribute('color', new T.Float32BufferAttribute(rgb, 3))
@@ -200,25 +217,101 @@ function silverGrass(props: Props) {
         `#include <begin_vertex>
         vec3 base=instanceMatrix[3].xyz;
         float gust=sin(dot(base.xz,vec2(.34,.22))-1.85*windTime);
-        transformed.x+=.094*gust*position.y*position.y;
-        transformed.y*=1.-smoothstep(42.,65.,distance(cameraPosition,base));
+        vec2 breeze=vec2(.86,.5)*(.095*gust+.024*sin(3.2*windTime+position.z*7.));
+        mat2 axes=mat2(instanceMatrix[0].xz,instanceMatrix[2].xz);
+        transformed.xz+=(breeze*axes)*position.y*position.y;
+        transformed*=1.-smoothstep(42.,65.,distance(cameraPosition,base));
       `
       )
   }
-  const plants = new T.InstancedMesh(g, m, 96)
+  // Keep the river mouth and piers visible between the two tall stands.
+  // Vary height independently of width to keep the longest stems fine.
+  const stands = [
+    [448.2, 166.1, 1.2, 1.32, 12],
+    [453.9, 165.64, 0.86, 1.37, 9],
+    [455.7, 165.4, 1.52, 0.65, 8],
+    [458.6, 165.5, 0.82, 0.94, 8],
+    [460.1, 165.78, 1.08, 1.61, 13],
+    [462.1, 166.8, 0.67, 1.18, 7],
+    [468.4, 166.6, 1.16, 1.34, 11]
+  ]
+  const count = stands.reduce((n, stand) => n + stand[4], 0)
+  const plants = new T.InstancedMesh(g, m, count)
   const stem = new T.Object3D()
-  for (let i = 0; i < plants.count; i++) {
-    const x = 450 + 11.6 * (i / 96),
-      z = 165.2 + 0.76 * Math.sin(i * 13.72)
-    const size = (0.5 + 0.51 * Math.sin(i * 8.46) ** 2) * T.MathUtils.smoothstep(z, 163.86, 165.48)
-    stem.position.set(x, props.cover.terrain.elevation(x, z) - 0.057, z)
-    stem.scale.setScalar(size)
-    stem.rotation.y = i * 2.45
-    stem.updateMatrix()
-    plants.setMatrixAt(i, stem.matrix)
-    plants.setColorAt(i, c.setScalar(0.51 + 0.74 * Math.cos(x * 3.4) ** 2))
+  let i = 0
+  for (const [cx, cz, spread, height, amount] of stands) {
+    for (let j = 0; j < amount; j++, i++) {
+      const radius = Math.sqrt(j / amount)
+      const x = cx + spread * radius * Math.cos(i * 2.4)
+      const z = cz + 0.55 * radius * Math.sin(i * 2.4)
+      const h = height * (1 - 0.34 * radius * radius + 0.11 * Math.sin(13.71 * i))
+      const w = 0.95 + 0.21 * Math.cos(3.83 * i)
+      stem.position.set(x, props.cover.terrain.elevation(x, z) - 0.046, z)
+      stem.scale.set(w, h, w)
+      stem.rotation.y = (cx > 457 ? 2.84 : -0.22) + 0.85 * Math.sin(2.42 * i)
+      stem.updateMatrix()
+      plants.setMatrixAt(i, stem.matrix)
+      plants.setColorAt(i, c.setScalar(0.67 + 0.69 * Math.cos(x * 3.4) ** 2))
+    }
   }
   props.details.add(plants)
+}
+
+// Open tiers of new leaves against the darker trees down the slope.
+function youngMaples(props: Props) {
+  for (const [x, z, h, phase] of [
+    [462.7, 167.3, 5.3, 2.92],
+    [453.2, 166.7, 4.38, 0.4],
+    [449.4, 166.2, 2.9, 1.65],
+    [469.3, 164.5, 3.8, 2.1]
+  ]) {
+    const y = props.cover.terrain.elevation(x, z)
+    const lean = 0.14 * Math.cos(phase)
+    const axis = new T.Quaternion().setFromAxisAngle(new V(0, 0, 1), lean)
+    props.place('saplingStem', x, y, z, h * 0.62, h, h * 0.62, 0xc3b194, axis)
+    for (let i = 0; i < 17; i++) {
+      const t = i / 16
+      const angle = phase + 2.4 * i
+      const reach = h * (0.43 - 0.19 * t + 0.043 * Math.sin(i * 3.9))
+      const turn = new T.Quaternion().setFromEuler(new T.Euler(
+        1.07 * Math.sin(4.31 * i), -angle, 0.34 * t - 0.04, 'YXZ'
+      ))
+      const tint = color(0xffdf7c, 1.6 + 4.1 * t)
+      const offset = new V(0, h * (0.32 + 0.49 * t), 0).applyQuaternion(axis)
+      props.place(i % 4 ? 'sunLeaves' : 'shadeLeaves', x + offset.x, y + offset.y, z,
+        reach, reach * 0.48, reach, tint, turn)
+    }
+  }
+}
+
+// Use the same leaf outline as the maple tips. The curled edges sit
+// just above the gravel, mostly where the wind traps leaves by the rail.
+function fallenLeaves(props: Props, rand: () => number) {
+  const pos = [0, 0, 0], indices: number[] = []
+  for (const [i, [x, z]] of mapleLobes.entries()) {
+    pos.push(x / 240, 0.000004 * (x * x + z * z), z / 240)
+    indices.push(0, 1 + (i + 1) % mapleLobes.length, i + 1)
+  }
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
+  g.setIndex(indices)
+  g.computeVertexNormals()
+  const leaves = new T.InstancedMesh(g, new T.MeshLambertMaterial({ side: T.DoubleSide }), 145)
+  const leaf = new T.Object3D()
+  const shades = [0x9d8232, 0x929636, 0xc3b646, 0x917239, 0xb5bc5c]
+  for (let i = 0; i < leaves.count; i++) {
+    const x = 450 + 17 * rand()
+    const rim = x > 462.2 ? 161.73 : 164.12
+    const z = rim - 4.8 * rand() ** 3
+    leaf.position.set(x, props.cover.terrain.elevation(x, z) + 0.012, z)
+    leaf.scale.setScalar(0.06 + 0.1 * rand())
+    leaf.rotation.y = rand() * 2 * Math.PI
+    leaf.updateMatrix()
+    leaves.setMatrixAt(i, leaf.matrix)
+    leaves.setColorAt(i, color(shades[i % shades.length]))
+  }
+  leaves.receiveShadow = true
+  props.details.add(leaves)
 }
 
 function rim(props: Props) {
@@ -231,15 +324,17 @@ function rim(props: Props) {
     const x = 444 + 18 * rand()
     const z = 163.94 + 3.6 * rand() + 0.22 * Math.sin(x * 3.1)
     const h = (0.57 + 0.61 * rand()) * T.MathUtils.smoothstep(z, 163.6, 166)
-    if (i % 9 === 0) props.cover.add(x, z, 'plume', 1.14 * h)
-    else if (i % 9 === 1) props.cover.add(x, z, 'daisy', 0.61 * h)
+    if (i % 9 === 0) props.cover.add(x, z, 'plume', 0.87 * h)
+    else if (i % 9 === 1) props.cover.add(x, z, 'leaves', 0.61 * h)
     else props.cover.add(x, z, i % 3 ? 'grass' : 'sedge', h)
   }
   for (let i = 0; i < 128; i++) {
     const x = 452 + 9 * rand()
     if (Math.cos(x * 3.35) > 0.42) continue
-    const z = 164.18 + 0.51 * rand()
-    props.cover.add(x, z, i % 8 ? 'sedge' : 'daisy', 0.28 + 0.32 * rand())
+    const z = 163.77 + 0.76 * rand()
+    const height = 0.19 + 0.31 * rand()
+    if (i % 5 === 0) props.cover.add(x, z, x < 456.6 || x > 459 ? 'daisy' : 'buttercup', height + 0.12)
+    else props.cover.add(x, z, i % 3 ? 'sedge' : 'leaves', height)
   }
   for (let i = 0; i < 25; i++) {
     const x = 450 + rand() * 11,
@@ -293,11 +388,60 @@ function rim(props: Props) {
       if (verge && j % 2) props.cover.add(x,z,j === 1 ? 'sedge' : 'grass',.17 + .31*rand())
     }
   }
+  understory(props, rand)
+  fallenLeaves(props, rand)
+}
+
+function understory(props: Props, rand: () => number) {
+  const elevation = (x: number, z: number) => props.cover.terrain.elevation(x, z)
+  // Ferns spread out of the shade at the maples and pavilion corners.
+  for (const [cx, cz, height] of [
+    [448.4, 164.5, 1.06], [451.8, 164.25, 1.18], [453.67, 164.27, 0.95],
+    [456.8, 164.1, 0.45], [460.98, 164.16, 1.04], [461.85, 163.96, 1.18],
+    [462.26, 161.85, 0.42], [467.24, 162.14, 1.22], [467.64, 164.3, 1.47]
+  ]) {
+    props.contact(cx, cz, height, height * 0.68, 0, 0.72)
+    for (let i = 0; i < 5; i++) {
+      const x = cx + height * (rand() - 0.5), z = cz - 0.41 * i / 5
+      const size = height * (1 - 0.16 * i) * (0.84 + 0.3 * rand())
+      props.place('swordFern', x, elevation(x, z) - 0.025, z, size, size, size, color(0xfffc97, 2.05), x * 4)
+    }
+  }
+  // Low mounds of glossy leaves beneath the flowers and at the edge of the gravel.
+  for (const [cx, cz] of [
+    [449.4, 163.97], [451.4, 163.95], [453.2, 163.98], [454.79, 163.96],
+    [455.4, 163.8], [456.36, 163.86], [457.72, 164.12], [460.42, 163.8],
+    [461.73, 163.5], [462.95, 161.64], [466.91, 161.75]
+  ]) {
+    for (let i = 0; i < 4; i++) {
+      const x = cx + 0.92 * (rand() - 0.5), z = cz - rand() * 0.3
+      const h = 0.32 - 0.06 * i
+      props.place('satsukiBuds', x, elevation(x, z) - 0.02, z, 1.91 * h, 0.83 * h, h, color(0xd6ff96, 1.37), i)
+    }
+  }
+  // Flower colonies sit just in front of the bottom rail. Keep the gaps
+  // between them low and ragged where boots wear the grass away.
+  for (const [cx, cz, h, yellow] of [
+    [449.7, 164.1, 0.56, true], [450.86, 164.1, 0.59, false],
+    [453.13, 164.17, 0.69, true], [455.42, 164.13, 0.53, false],
+    [456.31, 164.17, 0.76, false], [458.07, 164.11, 0.57, true],
+    [459.7, 164.16, 0.65, false], [460.44, 164.21, 0.5, true],
+    [467.42, 161.67, 0.64, false]
+  ] as const) {
+    props.contact(cx, cz, 0.67, 0.42, 0, 0.48)
+    for (let i = 0; i < (yellow ? 4 : 2); i++) {
+      const x = cx + (rand() - 0.5) * 0.73, z = cz + (rand() - 0.5) * 0.34
+      const size = h * (0.6 + rand() * 0.62)
+      props.place(yellow ? 'buttercup' : 'fleabane', x, elevation(x, z) + size * 0.44, z,
+        size, size, size, yellow ? color(0xffdf73, 2.6) : color(0xfffadd, 1.55), i * 2.4)
+    }
+  }
 }
 
 export function buildLookout(props: Props) {
   rim(props)
   silverGrass(props)
+  youngMaples(props)
   const b = new Joinery()
   const [x, z] = lookout.pavilion
   pavilion(b)

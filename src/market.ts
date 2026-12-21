@@ -1,7 +1,9 @@
 import * as T from 'three'
 import { Grid, Props, color, pick } from './geometry.ts'
 import { ground, shop, shopPoint } from './map.ts'
-import { canvasCloth } from './materials.ts'
+import { stockModel } from './provisions.ts'
+import { cullByBox } from './visibility.ts'
+import { canvasCloth, provisions, shopWindow, store } from './materials.ts'
 import { elevation, roof, type Wall } from './buildings.ts'
 import { castShade } from './light.ts'
 import { grocery } from './lots.ts'
@@ -99,6 +101,37 @@ function marketSigns() {
   return labels
 }
 
+// Stackable produce baskets under the counter. The hollow handholds
+// and open lattice are visible between the two rails of the shelf.
+// All ribs go into the existing paint batch for this stand.
+function fieldBasket(put: Wall, u: number, colour: number) {
+  function mould(x:number,y:number,z:number,w:number,h:number,d:number) {
+    put(u+x,y,.146+z,w,h,d,colour,0,'casing')
+  }
+  mould(0,.176,0,.891,.046,.846)
+  for(const s of [-1,1]) {
+    const front=s*.426, end=s*.454
+    // Folded lip and two bands above and below the ventilation slots.
+    for(const [h,r] of [[.205,.034],[.367,.018],[.527,.036],[.697,.036],[.749,.029]]) {
+      mould(0,h,front,.964,r,.066)
+      mould(end,h,0,.048,r,.812)
+    }
+    for(let i=-6; i<=6; i++) {
+      mould(i*.068,.365,front,.033,.32,.034)
+      mould(end,.365,i*.064,.032,.32,.032)
+    }
+    for (const t of [-1,1]) {
+      mould(t*.454,.471,front,.051,.568,.053)
+      mould(t*.307,.61,front,.27,.15,.033)
+      mould(end,.61,t*.288,.035,.15,.241)
+      mould(t*.175,.611,front,.032,.15,.055)
+      mould(end,.611,t*.164,.044,.15,.034)
+      // The tapered foot is a little narrower than the stacking lip.
+      mould(t*.426,.149,s*.407,.069,.056,.073)
+    }
+  }
+}
+
 export function market(props: Props, stands: [number, number, number][]) {
   const signs = new Grid(2)
   for (const [x, z, yaw] of stands) {
@@ -116,7 +149,7 @@ export function market(props: Props, stands: [number, number, number][]) {
     }
     const post = -2.37
     put(post, 1.66, 0.64, 0.065, 3.53, 0.065, 0xe7d1a7, 0, 'pole')
-    put(post, 0.13, 0.64, 0.42, 0.33, 0.42, 0x908676)
+    put(post, 0.09, 0.64, 0.42, 0.49, 0.42, 0x908676, 0, 'footing')
     signs.startStrip()
     // Cant the hanging flag toward approaching traffic.
     const pole = (u: number, t: number) =>
@@ -156,11 +189,7 @@ export function market(props: Props, stands: [number, number, number][]) {
             j * 340 + 5 + row * 330,
             1.05
           )
-      const crate = [0xd09833, 0x375d87, 0x93724c][j]
-      put(u, 0.4, 0.18, 0.91, 0.64, 0.88, crate,0,'casing')
-      for (const h of [0.14, 0.61, 0.726]) put(u, h, 0.18, 0.96, 0.052, 0.92, crate,0,'casing')
-      put(u, 0.52, 0.627, 0.38, 0.085, 0.022, 0x231f1e)
-      for (let k = -3; k <= 3; k++) put(u + 0.126 * k, 0.31, 0.64, 0.03, 0.31, 0.054, crate,0,'casing')
+      fieldBasket(put, u, [0xcb9136, 0x346085, 0x9e7547][j])
     }
   }
   signs.mesh(props.details, marketSigns()).castShadow = true
@@ -169,46 +198,32 @@ export function market(props: Props, stands: [number, number, number][]) {
 // Ground the feet of the pots and wheels within the broad awning shadow.
 // One shared strip follows the same terrain triangles as the door step.
 export function forecourt(props: Props) {
-  for (const i of [-6.6, -5.7, -4.85, -3.8, -2.94, 0.7, 4.7, 6.8]) {
+  for (const i of [-6.6, -5.7, -4.85, -3.91, -2.94, -1.87, 4.7, 6.8]) {
     const [x, z] = shopPoint(i, 7.4 + 0.37 * Math.sin(i))
     const base = props.cover.terrain.elevation(x, z)
     const radius = 0.33 + 0.09 * Math.cos(i * 4.51)
-    const clay = i < -4 && i > -6 ? 0x385288 : i === -3.8 ? 0xb7af99 : 0xbb7352
-    props.place('planter', x, base + radius, z, radius * 2, radius * 2, radius * 2, clay)
-    props.place('pole', x, base + 1.77 * radius, z, radius * 1.77, 0.068, radius * 1.77, 0x392c1f)
+    const clay = i < -4 && i > -6 ? 0x385288 : i === -3.91 ? 0xb7af99 : 0xbb7352
+    props.place('flowerpot', x, base + radius, z, radius * 2, radius * 2, radius * 2, clay)
     props.contact(x, z, 1.94 * radius, 1.94 * radius)
-    props.place(
-      i === 4.7 ? 'sunflower' : i < -3 ? 'hydrangea' : 'wildflowers',
-      x,
-      base + radius * 3.41,
-      z,
-      radius * 4.3,
-      radius * 4.78,
-      radius * 4.3,
-      0xffffff,
-      i
-    )
+    if(i===4.7) {
+      // Grow the same open-faced model as in the sunflower field.
+      for(let j=0;j<3;j++) {
+        const [u,v]=shopPoint(i+(j-1)*.142,7.4+.37*Math.sin(i)-(j%2)*.16)
+        const height=radius*[6.7,8.4,5.97][j]
+        props.place('sunflowerTall',u,base+radius*1.77+height*.535,v,height*.8,height,height*.8,
+          0xfffce5,shop.yaw+(j-1)*.78)
+      }
+    } else {
+      const height=radius*(i===-2.94?3.29:4.15+.67*Math.sin(i*3.18))
+      const width=radius*(3.74+.59*Math.sin(i*4.82))
+      props.place('ajisai',x,base+radius*1.76+height*.359,z,width,height,width,
+        i===-1.87||i===-3.91 ? 0xffd5e0 : 0xffffff,i*5.61)
+    }
   }
   // Galvanised watering can at the foot of the crate stack.
   const [canX, canZ] = shopPoint(6.44, 8.18)
   const canY = props.cover.terrain.elevation(canX, canZ)
-  for (const [h, r, depth] of [
-    [0.32, 0.53, 0.64],
-    [0.05, 0.561, 0.04],
-    [0.57, 0.56, 0.042],
-    [0.63, 0.47, 0.045]
-  ])
-    props.place('pole', canX, canY + h, canZ, r, depth, r, 0xbabebd)
-  const metal = (u: number, h: number) => {
-    const [x, z] = shopPoint(6.44 + u, 8.18)
-    return new T.Vector3(x, canY + h, z)
-  }
-  props.beam(metal(-0.2, 0.13), metal(-0.73, 0.63), 0.072, 0xaab4b6, true)
-  props.beam(metal(-0.69, 0.6), metal(-0.77, 0.67), 0.15, 0xc0c1ba, true)
-  const hoop = (a: number) => metal(0.23 * Math.cos(a), 0.64 + 0.24 * Math.sin(a))
-  for (let i = 0; i < 10; i++)
-    props.beam(hoop((i * Math.PI) / 10), hoop(((i + 1) * Math.PI) / 10), 0.026, 0xbab7a8, true)
-
+  props.place('wateringCan',canX,canY,canZ,1,1,1,0xf5f2e7,shop.yaw+.078)
   props.contact(canX, canZ, 0.52, 0.52)
   props.contact(...shopPoint(5.8, 6.7), 1.49, 1.3)
   for (const s of [-1, 1])
@@ -240,13 +255,37 @@ function lamp(wall: Wall, x: number, y: number, z: number) {
   wall(x, y - 0.406, z + 0.766, 0.154, 0.205, 0.157, 0xffedc4, 0, 'produce')
 }
 
+function displayCase(props: Props, front: Wall, y: number) {
+  function fixed(mesh: T.Mesh) {
+    mesh.position.set(shop.x,y,shop.z)
+    mesh.rotation.y=shop.yaw
+    mesh.updateMatrix()
+    cullByBox(mesh,new T.Box3().setFromObject(mesh))
+    props.details.add(mesh)
+  }
+  const goods=new T.Mesh(stockModel(),provisions)
+  goods.receiveShadow=true
+  fixed(goods)
+  const glass=new T.PlaneGeometry(4.46,2.4).translate(-3.27,2.105,5.55)
+  fixed(new T.Mesh(glass,shopWindow))
+  // Retain the old posters above the display and a dark shop behind it.
+  const rear = new T.PlaneGeometry(4.48,2.42).translate(-3.27,2.1,4.676)
+  const uv=rear.attributes.uv
+  for(let i=0;i<uv.count;i++) uv.setXY(i,.015+.46*uv.getX(i),.225+.753*uv.getY(i))
+  fixed(new T.Mesh(rear,new T.MeshLambertMaterial({map:store.map,color:0x9c8b7b})))
+  for(const h of [.872,1.474,2.131,2.705]) {
+    front(-3.27,h,5.043,4.53,.1,.753,0x92745c,0,'framing')
+    front(-3.27,h+.028,5.427,4.52,.029,.053,0xb38e6c,0,'batten')
+  }
+}
+
 // Gable-front grocery at the lower bridge. The loading porch faces the
 // passing car, perpendicular to the shopfront and its rolled canvas.
 export function shopBuilding(props: Props) {
   const [, x, z, w, d, yaw] = grocery
   const y = ground(x, z)
   const [storefront, right, back, lane] = Array.from({ length: 4 }, (_, i) =>
-    elevation(props, x, y, z, yaw + (i * Math.PI) / 2, shop)
+    elevation(props, x, y, z, yaw + (i * Math.PI) / 2, shop, 'framing')
   )
   const wood = 0x734937,
     dark = 0x443938
@@ -254,7 +293,15 @@ export function shopBuilding(props: Props) {
   props.planting.reserve(x, z, Math.hypot(w, d) / 2 + 2)
   castShade(x, z, Math.hypot(w, d) * 0.9, 0.87)
   storefront(0, -0.416, 0, w + 0.54, 1.51, d + 0.54, 0x817d73)
-  storefront(0, 2.29, 0, w, 4.23, d, pick([0xc3b9b6, 0xe6d7ce, 0xfffff8, 0xdebfac]), 0, 'board')
+  // Set the core back from the window and return the cladding at
+  // either jamb. The reveal stays solid from the side of the shop.
+  const stain = pick([0xc3b9b6, 0xe6d7ce, 0xfffff8, 0xdebfac])
+  storefront(0, 2.29, -.421, w, 4.23, d-.842, stain, 0, 'board')
+  storefront(-6.25, 2.29, 5.079, 1.5, 4.23, .842, stain, 0, 'board')
+  storefront(2.98, 2.29, 5.079, 8.04, 4.23, .842, stain, 0, 'board')
+  storefront(-3.27, 3.86, 5.079, 4.46, 1.09, .842, stain, 0, 'board')
+  storefront(-3.27, .54, 5.079, 4.46, .74, .842, stain, 0, 'board')
+  displayCase(props,storefront,y)
   for (const s of [-1, 1]) {
     for (const t of [-1, 1]) storefront(s * 6.953, 2.27, t * 5.451, 0.31, 4.33, 0.291, 0x876349, 0, 'board')
     back(3.41 * s, 1.926, 5.538, 6.45, 3.083, 1, 0xe5d6c6, 0, s === 1 ? 'shutters' : 'entry')
@@ -281,7 +328,7 @@ export function shopBuilding(props: Props) {
   storefront(-1, 1.82, 5.55, 9.12, 2.96, 1, 0xffffff, 0, 'store')
   storefront(-1, 3.37, 5.74, 9.46, 0.21, 0.38, wood)
   storefront(-3.28, 0.88, 5.7, 4.59, 0.102, 0.3, wood)
-  storefront(-1, 0.245, 6.11, 9.5, 0.23, 1.09, 0x948f81)
+  storefront(-1, 0.245, 6.11, 9.5, 0.23, 1.09, 0x948f81,0,'footing')
   for (const u of [-5.59, -1, 3.59]) storefront(u, 1.82, 5.66, 0.19, 3.07, 0.27, dark)
   for (const u of [-4.43, -3.28, -2.14, 1.28]) storefront(u, 1.99, 5.61, 0.062, 2.53, 0.1, wood)
   // A small stock window and a planter occupy the last bay beside the canopy.
@@ -309,7 +356,7 @@ export function shopBuilding(props: Props) {
     storefront(-1 + s * 2.26, 3.458, 5.866, 4.45, 0.063, 0.078, 0xc1956c, 0, 'joinery')
     storefront(s * 2.55, 5.24, 6.043, 0.093, 0.074, 0.093, 0x887968, Math.PI / 2, 'peg')
   }
-  for (const h of [1.583, 2.286]) storefront(-3.286, h, 5.597, 4.481, 0.05, 0.058, 0xae8966, 0, 'joinery')
+  for (const h of [1.474, 2.131]) storefront(-3.286, h, 5.597, 4.481, 0.05, 0.058, 0xae8966, 0, 'joinery')
   for (let i = 0; i < 3; i++) crate(storefront, 5.806 + 0.034 * i, 0.601 * i, 6.665, i === 1 ? 0xe9c392 : 0xc9a37e)
   for (let j = 0; j < 4; j++)
     for (let k = 0; k < 3; k++) {

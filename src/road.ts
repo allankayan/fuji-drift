@@ -7,7 +7,7 @@ import { relief } from './ride.ts'
 import { crossing } from './crossing.ts'
 import { channelEdge, channelInset } from './channels.ts'
 import * as T from 'three'
-import { roadMaterial, trackMaterial, cartTrack } from './materials.ts'
+import { roadMaterial, pavedRoad, trackMaterial, cartTrack } from './materials.ts'
 import { Grid, Props, V, color, pick, random } from './geometry.ts'
 import {
   type Point,
@@ -228,6 +228,6 @@ export function roads(scene: T.Scene, props: Props) {
     for (const end of [-half,half]) expansionJoint(props,s+end)
   }
   roadsides(scene, props)
-  renderRoad(scene, roadMesh, road.columns)
+  renderRoad(scene, roadMesh, road.columns, pavedRoad)
   return roadMesh
 }

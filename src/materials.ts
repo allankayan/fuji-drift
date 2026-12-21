@@ -1,7 +1,11 @@
+import { earthenware } from './earthenware.ts'
+import { hardwareFinish } from './castIron.ts'
+import { paintedBottle } from './appliances.ts'
 import { bankColor, bankLighting, gravelGLSL } from './riverSurface.ts'
 import { groundAmbient } from './ambientOcclusion.ts'
 import { roadLighting } from './roadShadow.ts'
 import { farmSurface, toolRack, workFloor } from './farmSurfaces.ts'
+import { enamelSign, houseWall, villageSurface } from './villageSurfaces.ts'
 import { facade, siding, surroundings } from './architecture.ts'
 import { tireField, tireWindow } from './tracks.ts'
 import { gravelRelief, vergeGLSL } from './gravel.ts'
@@ -374,9 +378,58 @@ const grass = paint('kaya')
 const pasture = paint('grass', 1, 4)
 const stone = paint('basalt')
 stone.wrapS = stone.wrapT = T.RepeatWrapping
-const cedar = paint('cladding')
+const joinery = paint('hamlet',1,8)
+const patina = surfaceTile('hamlet')
+export const porcelain = (map: T.Texture, round: boolean) => enamelSign(map, patina, round)
+export const zinc = villageSurface(joinery,patina,'steel','mesh')
+// The grocery bicycle stays out of the reflection cube. Its rims and
+// brushed basket use the same local sky as the shop glass and the car.
+export const bikePaint = new T.MeshStandardMaterial({vertexColors:true})
+bikePaint.onBeforeCompile=shader=>{
+  shader.uniforms.surface={value:patina}
+  shader.uniforms.railSky=surroundings
+  const fields='varying vec3 coating; varying vec2 cycleUV, wheelUV;\n'
+  shader.vertexShader=fields+'attribute vec3 coat;\n'+shader.vertexShader.replace('#include <uv_vertex>',`
+    #include <uv_vertex>
+    coating=coat;
+    cycleUV=vec2(position.x+.43*position.z,position.y+.22*position.z);
+    wheelUV=uv;
+  `)
+  shader.fragmentShader=fields+'uniform samplerCube railSky; uniform sampler2D surface;\n'+shader.fragmentShader
+    .replace('#include <roughnessmap_fragment>',`
+      vec2 tex=.25+.117*cycleUV;
+      vec4 zinc=texture2D(surface,tex);
+      float worn=(1.-smoothstep(.17,.61,zinc.a))*coating.x;
+      float roughnessFactor=clamp(coating.y+.33*worn+.07*(zinc.b-.44),.17,.975);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.195,.082,.041),worn*.54);
+      diffuseColor.rgb*=1.08-.26*worn;
+    `)
+    .replace('#include <metalnessmap_fragment>', 'float metalnessFactor=coating.x*(1.-worn);')
+    .replace('#include <normal_fragment_maps>',`
+      // The angled rubber tread should disappear before it aliases.
+      float lug=wheelUV.x*83.+abs(wheelUV.y-.5)*5.7;
+      float tread=sin(lug*6.283185)*coating.z*(1.-smoothstep(.17,.48,fwidth(lug)));
+      diffuseColor.rgb*=1.+.27*tread;
+      vec3 tangent=normalize(abs(normal.x)<.8?cross(normal,vec3(1.,0.,0.)):cross(normal,vec3(0.,1.,0.)));
+      vec2 bump=zinc.xy-.5;
+      normal=normalize(normal+tangent*(bump.x*.11+tread*.143)+cross(normal,tangent)*(bump.y*.11));
+    `)
+    .replace('#include <lights_fragment_end>',reflectedSteel)
+}
+export const gasTank = paintedBottle(joinery,patina)
+export const carpentry = villageSurface(joinery,patina,'cedar')
+export const reed = villageSurface(joinery,patina,'cedar','mesh')
+reed.side = T.DoubleSide
+export const footing = villageSurface(joinery,patina,'concrete')
+export const kerbStone = villageSurface(joinery,patina,'concrete','mesh')
+kerbStone.side = T.DoubleSide
+export const steelwork = villageSurface(joinery,patina,'steel')
+export const drainPipe = villageSurface(joinery,patina,'steel','pipe')
+export const firedClay = villageSurface(joinery,patina,'ceramic','mesh')
+firedClay.vertexColors = false
+
 function exterior(map: T.Texture, name: string) {
-  const normal = normalTile(name)
+  const normal = name === 'kawara' ? surfaceTile(name) : normalTile(name)
   normal.wrapS = normal.wrapT = T.MirroredRepeatWrapping
   if (name === 'kawara') {
     // Mirroring the pitch would alternate uphill and downhill overlaps.
@@ -389,7 +442,7 @@ export const farmBoards = farmSurface(paint('sugiita',1,8), surfaceTile('sugiita
 export const farmSteel = farmSurface(paint('totan',1,8), surfaceTile('totan'), true)
 export const farmFloor = workFloor(concrete,abutment.normalMap!)
 export const toolWall = toolRack(paint('naya',1,8))
-export const timber = exterior(cedar, 'cladding')
+export const timber = houseWall(paint('cladding',1,8), surfaceTile('cladding'))
 export const slats = siding(paint('itakura'), surfaceTile('itakura'))
 export const riceLeaf = paint('ine')
 export const riceSurface = surfaceTile('ine')
@@ -427,7 +480,9 @@ retainingWall.onBeforeCompile = shader => {
     specularStrength *= (1.-.85*rock.b)*rock.a;
   `)
 }
-export const plaster = exterior(paint('shikkui'), 'shikkui')
+const mineral = paint('nurikabe',1,8), lime = surfaceTile('nurikabe')
+export const plaster = houseWall(mineral,lime,true)
+export const pots = earthenware(mineral,lime,joinery)
 export const sashes = facade(paint('sashes', 1, 8), 'sashes')
 export const workshop = facade(paint('workshop', 1, 8), 'workshop')
 export const noren = facade(paint('noren', 1, 8), 'noren')
@@ -436,6 +491,44 @@ export const tin = exterior(paint('tin'), 'tin')
 export const glass = facade(paint('engawa', 1, 8), 'house')
 export const entry = facade(paint('machiya', 1, 8), 'entry')
 export const store = facade(paint('shouten', 1, 8), 'shop')
+export const provisions = new T.MeshStandardMaterial({
+  map: paint('shotengai',1,8), vertexColors:true, roughness:.39
+})
+provisions.onBeforeCompile=shader=>{
+  shader.uniforms.street=surroundings
+  shader.fragmentShader='uniform samplerCube street;\n'+shader.fragmentShader
+    .replace('#include <lights_fragment_end>', `
+      vec3 ray = reflect(-geometryViewDir,normal)*mat3(viewMatrix);
+      radiance = textureLod(street,ray,2.).rgb;
+      #include <lights_fragment_end>
+      reflectedLight.indirectDiffuse *= 1.83;
+    `)
+}
+export const shopWindow = new T.MeshBasicMaterial({
+  transparent: true, depthWrite:false
+})
+shopWindow.onBeforeCompile=shader=>{
+  shader.uniforms.street=surroundings
+  shader.vertexShader = 'varying vec3 eye, paneNormal; varying vec2 pane;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+    #include <project_vertex>
+    eye = -mvPosition.xyz*mat3(viewMatrix);
+    paneNormal = mat3(modelMatrix)*normal;
+    pane = uv;
+  `)
+  shader.fragmentShader = 'uniform samplerCube street; varying vec3 eye, paneNormal; varying vec2 pane;\n' + shader.fragmentShader
+    .replace('#include <opaque_fragment>', `
+      vec2 p = pane;
+      vec3 n = normalize(paneNormal);
+      n.xz += vec2(n.z,-n.x)*(.014*sin(3.2*floor(p.x*4.))+.003*sin(p.y*18.));
+      vec3 ray = reflect(-normalize(eye),normalize(n));
+      float fresnel = 1.-saturate(dot(n,normalize(eye)));
+      float border = 1.-smoothstep(.0,.09,min(min(p.x,1.-p.x),min(p.y,1.-p.y)));
+      vec3 reflection = textureLod(street,ray,1.2+border).rgb;
+      outgoingLight = reflection*vec3(.69,.78,.8)+vec3(.015,.018,.02);
+      diffuseColor.a = .14+.54*pow(fresnel,3.)+.09*border;
+      #include <opaque_fragment>
+    `)
+}
 export const bark = new T.MeshLambertMaterial({ map: paint('sugiBark') })
 bark.map!.wrapS = bark.map!.wrapT = T.RepeatWrapping
 bark.onBeforeCompile = shader => {
@@ -538,12 +631,7 @@ export const bridgeFinish = new T.MeshPhongMaterial({
   map: kohan, normalMap: normalTile('kohan'), normalScale: new T.Vector2(.53,.53),
   specular: 0x32322f, shininess: 12, vertexColors: true, side: T.DoubleSide
 })
-export const hardware = new T.MeshPhongMaterial({
-  map: paint('hardware', 1, 8),
-  normalMap: normalTile('hardware'),
-  normalScale: new T.Vector2(.7,.7),
-  specular: 0x383531, shininess: 21
-})
+export const hardware = hardwareFinish(paint('hardware',1,8),surfaceTile('hardware'),surroundings)
 export const millAtlas = paint('sawmill', 1, 8)
 export const millNormal = normalTile('sawmill')
 export const boards = new T.MeshLambertMaterial({ map: millAtlas })
@@ -700,6 +788,8 @@ soil.onBeforeCompile=shader=>{
   `)
 }
 export const boulder = new T.MeshLambertMaterial({ map: stone, flatShading: true })
+export const tsuta = paint('tsuta', 1, 4)
+export const ajisai = paint('ajisai', 1, 4)
 export const flowers = paint('understory', 1, 1)
 export const sunflowerViews = paint('helianthus-views', 1, 1)
 export const sunflowerSurface = paint('helianthus-surface', 1, 1)
@@ -931,7 +1021,8 @@ function terrainMaterial(road: boolean, river = false) {
     shader.vertexShader = 'varying vec3 slopeUV;\n' + shader.vertexShader.replace(
       '#include <uv_vertex>', `
         #include <uv_vertex>
-        slopeUV = position / 7.;`)
+        slopeUV = position / 7.;
+        ${road ? '' : 'vMapUv = slopeUV.xz;'}`)
     shader.fragmentShader = shadeGLSL + vergeGLSL +
       'varying vec3 slopeUV; uniform sampler2D patchMap;\n' + shader.fragmentShader
     if (!road) {
@@ -1110,7 +1201,7 @@ function terrainMaterial(road: boolean, river = false) {
       shader.uniforms.skylight = skylight
       const margin = 'varying vec2 margin;\n'
       shader.vertexShader = margin + shader.vertexShader.replace('slopeUV = position / 7.;',
-        'slopeUV = position / 7.; margin = uv; vMapUv = slopeUV.xz;')
+        'slopeUV = position / 7.; margin = uv;')
       shader.fragmentShader = margin + gravelGLSL + 'uniform vec4 skylight;\n' + shader.fragmentShader
         .replace('#include <alphamap_fragment>',bankColor + '#include <alphamap_fragment>')
         .replace('#include <emissivemap_fragment>',bankLighting + '#include <emissivemap_fragment>')
@@ -1222,6 +1313,15 @@ roadMaterial.onBeforeCompile = shader => {
         '#include <map_fragment>',
         `
       #include <normal_fragment_begin>
+      // Let the compiler eliminate gravel tracing, puddles, deck
+      // joints and their samplers on wholly asphalt draw ranges.
+      #ifdef PAVED_ONLY
+        const float asphaltMix = 1.;
+        const float bridgeDistance = -10.;
+      #else
+        float asphaltMix = vWear.z;
+        float bridgeDistance = vWear.w;
+      #endif
       float x = vMapUv.x;
       float s = vMapUv.y;
       float edge = abs(x);
@@ -1233,11 +1333,11 @@ roadMaterial.onBeforeCompile = shader => {
       float hollow = texture2D(bed,world/17.).r;
       // The village fills most of the view with dry asphalt. Skip the
       // gravel, silt and puddle samples except on mixed surface sections.
-      bool sealed = vWear.z > .999;
+      bool sealed = asphaltMix > .999;
       float scuff = texture2D(bed,vec2(x*.34,s*.087)).r;
       float patchiness = (hollow-.5)*.49;
       float forest = (1.-smoothstep(392.,515.,world.x))*(1.-smoothstep(455.,560.,world.y));
-      float gravelArea = 1.-smoothstep(.15,.83,vWear.z);
+      float gravelArea = 1.-smoothstep(.15,.83,asphaltMix);
       float damp = wetness*gravelArea;
       float canopy = shelter(world);
       float drift = track + .17*(scuff-.5);
@@ -1278,11 +1378,11 @@ roadMaterial.onBeforeCompile = shader => {
       vec2 rutDx = footprint*dFdx(rutUV), rutDy = footprint*dFdy(rutUV);
       vec2 clayDx = footprint*dFdx(clayUV), clayDy = footprint*dFdy(clayUV);
       float dry = gravelArea*(1.-smoothstep(.24,.57,damp))*(1.-smoothstep(.08,.72,mud))
-                * (1.-smoothstep(-10.,-5.,vWear.w))*(1.-smoothstep(10.,23.,length(vViewPosition)));
+                * (1.-smoothstep(-10.,-5.,bridgeDistance))*(1.-smoothstep(10.,23.,length(vViewPosition)));
       float shadeGravel = 0.;
       float scatter = smoothstep(.37,.71,.67*scuff+.33*sediment+.63*patchiness);
       float pile = clamp(.16+.67*scatter+.54*ridge+.39*bank-.51*traffic,.08,1.08);
-      if (!sealed && vWear.w<3. && nearRoad>0.) {
+      if (!sealed && bridgeDistance<3. && nearRoad>0.) {
         // Only mixed ground needs both layers. Keep the derivatives
         // independent of the height lookup to avoid flicker at speed.
         float blend = smoothstep(.08,.92,mud);
@@ -1306,7 +1406,7 @@ roadMaterial.onBeforeCompile = shader => {
           shadeGravel = smoothstep(.008,.028,depth)*gravelShadow(scarUV,dryCuts.a,toSun,depth,mip);
         }
         vec4 softCuts = blend>0. ? textureGrad(looseSurfaces,vec3(scarUV,3.),scarDx,scarDy) : cuts;
-        cuts += (mix(dryCuts,softCuts,blend)-.5)*nearRoad*(1.-smoothstep(-2.,3.,vWear.w));
+        cuts += (mix(dryCuts,softCuts,blend)-.5)*nearRoad*(1.-smoothstep(-2.,3.,bridgeDistance));
         vec2 shift = ray.xy/max(.35*length(ray),ray.z) * ((cuts.a-.5)*(.004+.008*mud))*(1.-dry);
         rutUV += shift;
         clayUV += shift;
@@ -1320,7 +1420,7 @@ roadMaterial.onBeforeCompile = shader => {
       dirt = mix(dirt, .76*dirt+.24*vec3(.205,.172,.143)*(1.-.33*traffic),dry);
       // Fine dust on protected ground, warmer exposed aggregate in the cuts.
       dirt *= mix(vec3(1.26,1.085,.85),vec3(.75,.85,.96),scuff);
-      bool hasClay = mud>0. || vWear.w>-9.;
+      bool hasClay = mud>0. || bridgeDistance>-9.;
       vec3 soil = hasClay ? textureGrad(clay,clayUV,clayDx,clayDy).rgb : vec3(0.);
       float clods = smoothstep(.015,.118,soil.g);
       vec3 loam = soil*vec3(1.43,1.56,1.72)*(.74+1.32*grit);
@@ -1354,7 +1454,7 @@ roadMaterial.onBeforeCompile = shader => {
       // concrete underneath the gravel starts sharply at the steel strip.
       // Fines carried over it thin out over several metres, faster in the
       // swept wheel paths and much more slowly in the lee of each curb.
-      float depthOnDeck = vWear.w;
+      float depthOnDeck = bridgeDistance;
       float concrete = 0.;
       float dampFilm = 0.;
       vec4 slabProfile = vec4(.5);
@@ -1423,7 +1523,7 @@ roadMaterial.onBeforeCompile = shader => {
         slabProfile.b = clamp(slabProfile.b-.33*dampFilm-.12*rubbed+.14*pores,.32,.94);
       }
       vec3 paved = dirt;
-      if (vWear.z > .01) {
+      if (asphaltMix > .01) {
         // Let the same worn aggregate chip the paint and show through the tar.
         vec2 paving = mat2(.85, .53, -.53, .85) * world;
         vec3 tar = texture2D(patches, (paving + .29 * sin(paving.yx * 1.25)) / vec2(10.2, 6.8)).rgb;
@@ -1437,6 +1537,12 @@ roadMaterial.onBeforeCompile = shader => {
         paved = mix(tar, fine, .43+.26*repair)*vec3(.865,.918,.975);
         paved *= 1. + .89*patchiness - polished*.18 + .21*smoothstep(3.9,5.6,edge);
         paved *= 1.-.17*canopy;
+        // Dark, relatively new tar repairs pick up more glancing light.
+        // Fine aggregate stays visible through the more weathered binder.
+        float recoat = 1.-smoothstep(.078,.149,tar.g+.09*(fine.g-.12)+.077*patchiness);
+        float fissure = 1.-smoothstep(.041,.096,tar.g);
+        paved *= mix(vec3(1.07,1.105,1.12),vec3(.64,.678,.726),recoat)*(1.-(.25+.16*scuff)*fissure);
+        paved *= .9 + .2*smoothstep(.04,.177,fine.g);
         paved *= .8 + .2*smoothstep(.04,.128,tar.r);
         // A second scale of broken paint makes the worn edge legible
         // even when a pixel covers dozens of stones. More traffic on
@@ -1452,11 +1558,17 @@ roadMaterial.onBeforeCompile = shader => {
         float intact=smoothstep(.123,.378,abrasion+.148*(wear-.48)-.058*center);
         paved = mix(paved, enamel, paint*intact*(.55+.24*scuff)*(1.-.86*peel));
         float erosion = edge + 1.31 * patchiness + .19 * sin(.93 * paving.x + x);
-        paved = mix(paved, chips, .84 * smoothstep(5.16, 6.19, erosion));
+        // A fan of crushed rock and dirt washed up against the kerb.
+        // Reuse the aggregate and the wear mask at the chipped white line.
+        float gritEdge = erosion + .41*(wear-.5) + .43*(stones.g-.18);
+        float berm = smoothstep(4.88,5.84,gritEdge);
+        paved = mix(paved, chips*.79 + stones*.17, .9*berm);
+        float stain = smoothstep(5.21,5.77,edge + .3*patchiness + .085*(wear-.5));
+        paved *= 1.-stain*(.24+.32*scuff);
       }
       float joint = .85 * patchiness + .34 * (stones.r - .50);
       diffuseColor.rgb *= mix(dirt, deck, concrete);
-      diffuseColor.rgb = mix(diffuseColor.rgb, paved, smoothstep(.32, .68, vWear.z + joint));
+      diffuseColor.rgb = mix(diffuseColor.rgb, paved, smoothstep(.32, .68, asphaltMix + joint));
     `
       )
       .replace(
@@ -1487,7 +1599,7 @@ roadMaterial.onBeforeCompile = shader => {
         float drift = texture2D(bed,world*.086).r;
         float fleck = texture2D(bed,world*.39).r;
         float start = clamp(4.47+2.6*(drift-.5)+1.4*(fleck-.5)-1.5*(stones.g-.24),3.45,5.08);
-        fringe = smoothstep(start,5.68,edge)*loose*(1.-smoothstep(-10.,-5.,vWear.w));
+        fringe = smoothstep(start,5.68,edge)*loose*(1.-smoothstep(-10.,-5.,bridgeDistance));
         vec3 roadside = vergeSoil(stones,litter,canopy,drift,fleck);
         diffuseColor.rgb = mix(diffuseColor.rgb,roadside,fringe);
       }
@@ -1502,7 +1614,7 @@ roadMaterial.onBeforeCompile = shader => {
                               saturate(shovel));
       diffuseColor.rgb *= 1.+lip*(.66+1.7*grit+.41*clods)-.66*print.a*(1.-loose);
       diffuseColor.rgb += lip*(.34+clods)*mix(vec3(.082,.069,.056),vec3(.062,.029,.012),mud);
-      vec4 profile = vWear.z>0. ? texture2D(asphaltSurface,world/3.1) : vec4(.5);
+      vec4 profile = asphaltMix>0. ? texture2D(asphaltSurface,world/3.1) : vec4(.5);
       if(concrete>0.)profile=slabProfile;
       // Asphalt is surveyed in world XZ. The earth follows the road's
       // changing tangent, including the mirrored boundaries of each tile.
@@ -1526,7 +1638,7 @@ roadMaterial.onBeforeCompile = shader => {
         bump.x += wall*(.11*ridge-.16*(1.-smoothstep(.03,.16,abs(shoulderCut-.19))));
         bump.x += dry*wall*(.35*ridge-.44*(1.-smoothstep(.03,.17,abs(shoulderCut-.18))));
         bump.x += (.044+.057*mud)*sin(46.*drift+4.*sediment+grit)*traffic;
-        float solid=max(vWear.z,concrete);
+        float solid=max(asphaltMix,concrete);
         micro = mix(tbn*vec3(bump*(1.-.978*pools),0.),micro,solid);
         rough = mix(mix(gritMap.b,silt.b,mud),rough,solid);
         height = mix(mix(gritMap.a,silt.a,mud),height,solid);
@@ -1592,3 +1704,7 @@ roadMaterial.onBeforeCompile = shader => {
       )
   groundLighting(shader)
 }
+
+export const pavedRoad = roadMaterial.clone()
+pavedRoad.defines = { PAVED_ONLY: 1 }
+pavedRoad.onBeforeCompile = roadMaterial.onBeforeCompile

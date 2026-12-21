@@ -7,6 +7,24 @@ import * as T from 'three'
 // sphere around a long rail or a stand of trees can fill a whole probe
 // face even when every vertex lies below it.
 const staticBoxes = new WeakMap<T.Mesh, T.Box3>()
+
+// Two index buffers can reference the same set of static vertices. Both
+// the full and distant meshes retain the original normals and weathering.
+export const indexLevels = new WeakMap<T.Mesh, {
+  near: T.BufferGeometry
+  far: T.BufferGeometry
+  range: (camera: T.PerspectiveCamera) => number
+}>()
+
+export function distantIndex(mesh: T.Mesh, index: number[], range: (camera: T.PerspectiveCamera) => number) {
+  const near = mesh.geometry
+  const far = new T.BufferGeometry()
+  far.attributes = { ...near.attributes }
+  far.setIndex(index)
+  far.boundingBox = near.boundingBox
+  indexLevels.set(mesh, {near, far, range})
+}
+
 export function cullByBox(mesh: T.Mesh, bounds: T.Box3) {
   staticBoxes.set(mesh, bounds)
   mesh.intersectsFrustum = frustum => frustum.intersectsBox(bounds)
@@ -259,19 +277,32 @@ export function transition(source: T.Material, reach: number, distant = false) {
 export function installTerrainOcclusion(scene: T.Scene, camera: T.PerspectiveCamera, map: GrassMap) {
   const terrain = terrainOcclusion(map)
   let active = false
+  let mainPass = false
   scene.traverse(node => {
     if (!(node instanceof T.Mesh)) return
     const box = staticBoxes.get(node)
     if (!box || !node.layers.isEnabled(0)) return
     const hidden = terrain.test(box)
-    node.intersectsFrustum = frustum => frustum.intersectsBox(box) && !(active && hidden())
+    const levels = indexLevels.get(node)
+    node.intersectsFrustum = frustum => {
+      if (!frustum.intersectsBox(box) || (active && hidden())) return false
+      // Three resolves geometry just after this test. A 256px probe
+      // face can use the coarse stone bevels even near the car. The
+      // lighting bake runs before installation. Keep the map full size.
+      if (levels) {
+        const distant = !mainPass || box.distanceToPoint(camera.position) > levels.range(camera)
+        node.geometry = scene.fog && distant ? levels.far : levels.near
+      }
+      return true
+    }
   })
   scene.onBeforeRender = (_, __, view) => {
     if (view !== camera || !scene.fog) return
+    mainPass = true
     const m = camera.projectionMatrix.elements
     // Include the asymmetric chase framing and subpixel jitter.
     const radius = camera.near * Math.hypot(1, (1 + Math.abs(m[8])) / m[0], (1 + Math.abs(m[9])) / m[5])
     active = terrain.begin(camera.position, radius)
   }
-  scene.onAfterRender = () => { active = false }
+  scene.onAfterRender = () => { active = mainPass = false }
 }

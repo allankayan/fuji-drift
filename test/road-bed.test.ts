@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { BufferGeometry, Float32BufferAttribute, Vector2, Vector3 } from 'three'
 import { axleSlip, spawn } from '../src/driving.ts'
 import { erosion, erosionAt } from '../src/erosion.ts'
-import { stonePatches } from '../src/gravel.ts'
+import { kerbChips, stonePatches } from '../src/gravel.ts'
+import { channelEdge } from '../src/channels.ts'
 import { bridges, frame, length, pavementEnd, pavementStart } from '../src/map.ts'
 import { wheelbase, wheelLoad } from '../src/ride.ts'
 import { rutHeight, sampleSoil, trafficLine } from '../src/ruts.ts'
@@ -186,4 +187,39 @@ test('lens hits arrive after flight, agree across frame rates, expire and clear 
   simulate(60, 1)
   spray.reset()
   assert.ok(spray.drops.every(d => d.life === 0))
+})
+
+test('kerb grit hugs both sealed edges and follows the road camber across the lap line', () => {
+  function strip(side:number, station:number, paved=1) {
+    const road=new BufferGeometry()
+    const pos:number[]=[], uv:number[]=[], wear:number[]=[]
+    for(const z of [0,9]) for(const u of [4,6]) {
+      const x=u*side
+      pos.push(x,.12*x-.05*z+3,z)
+      uv.push(x,station+z)
+      wear.push(0,0,paved,0)
+    }
+    road.setAttribute('position',new Float32BufferAttribute(pos,3))
+    road.setAttribute('uv',new Float32BufferAttribute(uv,2))
+    road.setAttribute('wear',new Float32BufferAttribute(wear,4))
+    road.setIndex([0,2,1,1,2,3])
+    return kerbChips(road)
+  }
+  for(const s of [-1,1]) for(const start of [length-17,19]) {
+    const patches=strip(s,start)
+    assert.ok(patches.length>0)
+    assert.deepEqual(patches,strip(s,start))
+    for (const {bounds,chips} of patches) {
+      for(let i=0;i<chips.length;i+=8) {
+        const [x,y,z,size,dx,dz,u,t]=chips.slice(i,i+8)
+        assert.ok(bounds.containsPoint(new Vector3(x,y,z)))
+        assert.ok(x*s>4.8 && Math.abs(x)+size/2<channelEdge-.1)
+        assert.ok(Math.abs(y-(.12*x-.05*z+3))<1e-5)
+        assert.ok(Math.abs(dx-.12)<1e-5 && Math.abs(dz+.05)<1e-5)
+        assert.ok(Math.abs(u-x)<1e-5 && Math.abs(t-z-start)<.001)
+      }
+    }
+  }
+  assert.deepEqual(strip(1,370),[])
+  assert.deepEqual(strip(-1,15,0),[])
 })

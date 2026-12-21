@@ -1,19 +1,19 @@
 # Precomputation budget
 
-The target is **1,100,000,000 bytes** of retained precomputed data (it's flexible). The current estimate is **1,088 MB** including a 64 MB reserve, with all four replays loaded and all six reflection faces allocated in the most demanding region. MB here means 1,000,000 bytes.
+The target is **1,100,000,000 bytes** of retained precomputed data (it's flexible). The current estimate is **1,097 MB** including a 64 MB reserve, with all four replays loaded and all six reflection faces allocated in the most demanding region. MB here means 1,000,000 bytes.
 
 Run `node scripts/precompute.mjs` with the game running at `http://127.0.0.1:5173/`. This optional development check uses Chrome and the Playwright Node package. It runs in a fresh tab, finds the 64-unit region with the most eligible instances across the whole map, fills all six face caches there, exercises all four replay presets twice, collects garbage, checks replay reuse and fails above the budget. It adds no instrumentation to the shipped game.
 
 | Retained data | Estimated MB | Accounting |
 | --- | ---: | --- |
-| JavaScript, embedder heap and backing storage | 386 | Includes CPU geometry, terrain grids, route and visibility tables, recordings and unrelated live JS |
-| Geometry on the GPU | 159 | One copy per unique scene buffer, including instance attributes |
+| JavaScript, embedder heap and backing storage | 388 | Includes CPU geometry, terrain grids, route and visibility tables, recordings and unrelated live JS |
+| Geometry on the GPU | 164 | One copy per unique scene buffer, including instance attributes |
 | Reflection instance buffers on the GPU | 4 | Each eligible batch in the current region holds up to six sets of transforms and colours. The renderer releases these buffers when a batch leaves the region. The CPU copies are in the heap total |
 | Landscape depth | 101 | Two 16-bit depth textures at full capability |
 | Road sunlight | 26 | 28 R8 layers with mip chains |
 | Generated data textures and material arrays | 87 | GPU copies of terrain, canopy, yard, depth lookup and wake maps, plus road relief, bridge and river gravel arrays |
 | Ground ambient occlusion | 9 | Base level of the 3840 × 2400 R8 mask |
-| Generated mipmaps | 251 | Includes uploaded artwork and ground ambient occlusion. R8 mips use one byte per texel and colour mips use four |
+| Generated mipmaps | 253 | Includes uploaded artwork and ground ambient occlusion. R8 mips use one byte per texel and colour mips use four |
 | Reserve | 64 | Alternate detail buffers, alignment and small unobserved allocations |
 
 The figures are rounded. The 1.1 GB target includes the individual [wall stones](src/stonework.ts) and their [material](assets/world/andesite.md). The budget check estimates retained resources on the current browser and device. It excludes original image assets, transient bake targets, framebuffers for live effects, browser overhead and driver-private allocations. Total process memory can be higher. The check reports regressions without limiting browser memory at runtime. Rerun it after adding scenery or changing texture dimensions.
@@ -24,7 +24,7 @@ The figures are rounded. The 1.1 GB target includes the individual [wall stones]
 | --- | --- | --- |
 | [Road surface](src/ruts.ts) | Sample the worn line and cut depth at each road station. Rebuild all four 1254 × 1254 road relief layers together with `node scripts/surface.mjs pumice slurry churned clay` and ImageMagick. | The suspension samples the same rut profile used for the mesh. Four wheel contacts drive the [tire marks](src/tracks.ts), spray and sound. A 1024 × 1024 RGBA8 target covers 22 m around the car and uses 4 MiB of live framebuffer memory. |
 | [Dry gravel](src/gravel.ts) | Scatter the largest stones on the road triangles. Each stone and its contact shadow share 32 bytes of instance data. | Trace the gravel height map for up to five steps near the camera. Two samples towards the sun shade loose piles. [Stones](src/roadStones.ts) fade with distance and tire pressure. |
-| [Grass](src/grass.ts) | Clip terrain triangles against ground, greenery, path and building limits, then store possible cells and height bounds. The main terrain uses one bit per cell and distant hills use one bit per 8 × 8 block. Together the tables use 20.41 MB of the CPU total. | Exact jittered root, soil sample, slope, wind, vehicle interaction and distance fades |
+| [Grass](src/grass.ts) | Clip terrain triangles against ground, greenery, path and building limits, then store possible cells and height bounds. The main terrain uses one bit per cell and distant hills use one bit per 8 × 8 block. The 16-bit height bounds round outward to keep all visible grass in range. Together the tables use 15.31 MB of the CPU total. | Exact jittered root, soil sample, slope, wind, vehicle interaction and distance fades |
 | [Reflections](src/visibility.ts) | Index static batches by 64-unit regions and precompute world bounds for individual props. Each cube face reuses a compact list until the probe moves more than six units. The harbour mirror keeps a separate list. | Camera, reflected image, group visibility, foliage motion and boats |
 | [Route](src/map.ts) | Double-precision spline coefficients, starting arc indices and shortlists of possibly closest segments per 6-unit tile | Exact spline evaluation, closest point, vehicle dynamics and tire contacts |
 | [Lap playback](src/main.ts) | Keep each built-in driver's tick history on first selection. All four cost about 57–59 MB together, included in the CPU total. | First simulation, seeking, interpolation and the player's driving |

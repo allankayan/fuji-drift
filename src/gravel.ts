@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { erosionAt } from './erosion.ts'
-import { smooth } from './map.ts'
+import { channelEdge, channels, crossings } from './channels.ts'
+import { length, smooth } from './map.ts'
 
 // Project the same pieces of shale and cedar litter through the circuit,
 // side paths and ground. Keep the peaks of light stones exposed as fine
@@ -125,5 +126,57 @@ export function stonePatches(road: T.BufferGeometry, bed: T.DataTexture) {
       chips.push(point.x, point.y, point.z, size, -normal.x / normal.y, -normal.z / normal.y, x, s)
     }
   }
-  return patches.filter(p => p.chips.length)
+  return patches.filter(p => p.chips.length).concat(kerbChips(road))
+}
+
+// Gravel washed out of the side lanes collects in broken strings along
+// the asphalt. Sample the finished triangles, including the road crown
+// and the shallow drop below the kerb. Keep the two road seeds separate.
+export function kerbChips(road: T.BufferGeometry) {
+  const { position, uv, wear } = road.attributes
+  const indices = road.index!
+  const patches = new Map<number, { bounds: T.Box3; chips: number[] }>()
+  const a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3()
+  const normal = new T.Vector3(), point = new T.Vector3()
+  let seed = 127
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+  for (let i = 0; i < indices.count; i += 3) {
+    const j = indices.getX(i)
+    if (!wear.getZ(j)) continue
+    const k = indices.getX(i + 1), l = indices.getX(i + 2)
+    const x0 = uv.getX(j), x1 = uv.getX(k), x2 = uv.getX(l)
+    if (Math.max(Math.abs(x0), Math.abs(x1), Math.abs(x2)) < 5) continue
+    const side = Math.sign(x0)
+    const run = channels[side === 1 ? 0 : 1]
+    const station = uv.getY(j)
+    const t = station > length / 2 ? station - length : station
+    if (t < run.start || t > run.end) continue
+    const entrance = crossings.some(p => side === p.side && Math.abs(t - p.station) <= 1 + p.half)
+    a.fromBufferAttribute(position, j)
+    b.fromBufferAttribute(position, k).sub(a)
+    c.fromBufferAttribute(position, l).sub(a)
+    normal.crossVectors(b, c)
+    const count = Math.floor(Math.abs(normal.y) * 23 + random())
+    for (let m = 0; m < count; m++) {
+      let u = random(), v = random()
+      if (u + v > 1) { u = 1 - u; v = 1 - v }
+      const x = x0 * (1 - u - v) + x1 * u + x2 * v
+      const s = station * (1 - u - v) + uv.getY(k) * u + uv.getY(l) * v
+      const gap = channelEdge - .11 - Math.abs(x)
+      const size = .016 + .054 * random() ** 3
+      if (gap < size / 2) continue
+      const drift = .52 + .31 * Math.cos(1.45 * s + side) + .28 * Math.sin(s * 5 + x * 3)
+      if (random() >= drift * (1 - smooth(gap, .06, entrance ? .85 : .49))) continue
+      point.copy(a).addScaledVector(b, u).addScaledVector(c, v)
+      const key = Math.floor(t / 23)
+      if (!patches.has(key)) patches.set(key, { bounds: new T.Box3(), chips: [] })
+      const { bounds, chips } = patches.get(key)!
+      bounds.expandByPoint(point)
+      chips.push(point.x, point.y, point.z, size, -normal.x / normal.y, -normal.z / normal.y, x, s)
+    }
+  }
+  return [...patches.values()]
 }

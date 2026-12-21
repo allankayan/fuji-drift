@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import { GrassMap } from '../src/grass.ts'
 import { terrainMinimum, terrainOcclusion } from '../src/terrainOcclusion.ts'
-import { cullByBox, installTerrainOcclusion } from '../src/visibility.ts'
+import { cullByBox, distantIndex, indexLevels, installTerrainOcclusion, reflectionView } from '../src/visibility.ts'
 import { ambientCaster, ambientReceiver, bakeAmbient, groundAmbient, horizonSamples } from '../src/ambientOcclusion.ts'
 
 function heightField(height: (x: number, z: number) => number) {
@@ -130,4 +130,34 @@ test('ambient taps are symmetric and a plane of constant grade has no self-occlu
     const offset = new T.Vector3(x, x*.25 + y*.5, -y)
     assert.ok(Math.abs(offset.dot(normal)) < 1e-12)
   }
+})
+
+test('the car probe uses the low wall index without changing the map or close road detail', () => {
+  const mesh = new T.Mesh(new T.PlaneGeometry(2, 1, 2, 1))
+  const scene = new T.Scene()
+  scene.add(mesh)
+  scene.fog = new T.FogExp2()
+  mesh.layers.enable(1)
+  cullByBox(mesh, new T.Box3().setFromObject(mesh))
+  distantIndex(mesh, [0,3,2,2,3,5], () => 10)
+  const {near,far} = indexLevels.get(mesh)!
+  const camera = new T.PerspectiveCamera(54, 1, .1, 100)
+  installTerrainOcclusion(scene, camera, heightField(() => 0))
+  const frustum = new T.Frustum().setFromProjectionMatrix(new T.Matrix4().makeScale(.1,.1,.1))
+  const renderer = {} as T.WebGLRenderer
+  function select(view: T.Scene, eye: T.Camera) {
+    view.onBeforeRender(renderer,view,eye,null)
+    assert.ok(mesh.intersectsFrustum(frustum))
+    view.onAfterRender(renderer,view,eye)
+    return mesh.geometry
+  }
+  const probe = reflectionView(scene, 1, 115)
+  camera.position.set(0, 3, 5)
+  assert.equal(select(scene,camera),near)
+  assert.equal(select(probe(camera.position),new T.PerspectiveCamera()),far)
+  assert.equal(select(scene,camera),near)
+  camera.position.y = 25
+  assert.equal(select(scene,camera),far)
+  scene.fog = null
+  assert.equal(select(scene,camera),near)
 })
