@@ -35,7 +35,7 @@ import { moorings } from './boats.ts'
 import { harbourMirror } from './lake.ts'
 import { reflectionLayer } from './jetty.ts'
 import { bakeSunlight } from './landscapeShadow.ts'
-import { daylight, sunDirection } from './daylight.ts'
+import { daylight, sunDirection, villageLight } from './daylight.ts'
 
 const canvas = document.querySelector('canvas')!
 const loading = document.querySelector<HTMLElement>('#loading')!
@@ -45,6 +45,8 @@ renderer.shadowMap.type = T.PCFShadowMap
 renderer.shadowMap.autoUpdate = false
 const scene = new T.Scene()
 const sun = new T.DirectionalLight(0xffdeae, 3.55)
+const warmSun = sun.color.clone()
+const clearSun = new T.Color(1, .801, .568)
 sun.castShadow = true
 sun.shadow.radius = .94
 sun.shadow.bias = -0.00015
@@ -102,26 +104,15 @@ controls.zoomToCursor = true
 const fog = new T.FogExp2(0xbde2fa, 0.00091)
 const title = document.querySelector('h1')!,
   subtitle = document.querySelector('#subtitle')!
-const hint = document.querySelector('#hint')!,
-  north = document.querySelector('#north svg') as SVGElement
-const mapButton = document.querySelector('#map')!,
-  play = document.querySelector<HTMLButtonElement>('#play')!
-const slider = document.querySelector('input')!,
-  select = document.querySelector('select')!
-const distance = document.querySelector('#distance')!,
-  material = document.querySelector('#surface')!
-const symbol = document.querySelector('#symbol')!
+const north = document.querySelector('#north svg') as SVGElement
 const marker = document.createElement('button')
 marker.id = 'marker'
-marker.title = 'Preview route from here'
+marker.title = 'Choose this start'
 marker.setAttribute('aria-label', marker.title)
 document.body.append(marker)
 const speed = document.querySelector('#speed strong')!
-const rateButton = document.querySelector<HTMLButtonElement>('#rate')!
-const indicators = document.querySelectorAll('#inputs kbd')
 let replay: ReturnType<typeof recordLap> | undefined
 let replayTime = 0
-let rate = 1
 const status = document.querySelector('#status')!
 const nitroLabel = document.querySelector('#nitro span')!
 const nitroMeter = document.querySelector('meter')!
@@ -147,16 +138,6 @@ function fit() {
   baseFov = camera.fov
   camera.near = mode === 'map' ? Math.max(0.5, controls.getDistance() * 0.015) : 0.24
   camera.updateProjectionMatrix()
-  if (mode === 'route') {
-    hint.textContent =
-      innerWidth < 600
-        ? 'Drag to orbit · Double-tap to reset'
-        : 'W to drive · Space to play or pause · Drag to orbit · C to recenter · H to hide'
-  } else if (mode === 'replay') {
-    hint.textContent = innerWidth < 600
-      ? 'Drag to orbit · Tap the road to hide controls'
-      : 'Space to pause or play · ← → to seek · R to restart · H to hide'
-  }
 }
 const quality = renderScale()
 let scale = 1
@@ -170,37 +151,11 @@ function resize() {
   renderer.setPixelRatio(pixelRatio())
   renderer.setSize(innerWidth, innerHeight, false)
   fit()
-  if (replay) updateBar()
-}
-function updateBar() {
-  if (mode !== 'drive') {
-    const fraction = replay ? replayTime / replay.seconds : s / length
-    slider.value = String(fraction)
-    slider.style.setProperty('--pct', fraction * 100 + '%')
-  }
-  if (replay) {
-    const timeLabel = clock(replayTime) + ' / ' + clock(replay.seconds)
-    distance.textContent = innerWidth < 410 ? clock(replayTime) : timeLabel
-    material.textContent = ((s * meters) / 1000).toFixed(2) + ' km'
-    slider.setAttribute('aria-valuetext', timeLabel)
-    return
-  }
-  distance.textContent =
-    ((s * meters) / 1000).toFixed(2) + ' / ' + ((length * meters) / 1000).toFixed(2) + ' km'
-  material.textContent = surface(s)
-}
-function playback(active: boolean) {
-  playing = active
-  play.title = (active ? 'Pause' : 'Play') + (replay ? ' lap' : ' route') + ' (Space)'
-  play.setAttribute('aria-label', play.title)
-  symbol.setAttribute('d', active ? 'M6 5H10V19H6Z M14 5H18V19H14Z' : 'M7 4 20 12 7 20Z')
 }
 function change(next: typeof mode) {
   if (next !== mode) dust.clear()
   if (next !== 'replay') replay = undefined
   if (next === 'replay' || mode === 'replay') document.body.classList.remove('clean')
-  slider.setAttribute('aria-label', replay ? 'Lap replay time' : 'Position on route')
-  slider.removeAttribute('aria-valuetext')
   if (next !== mode && (mode === 'drive' || next === 'drive')) {
     document.body.classList.toggle('clean', next === 'drive')
   }
@@ -210,20 +165,15 @@ function change(next: typeof mode) {
   document.body.classList.toggle('driving', mode === 'drive')
   document.body.classList.toggle('replay', mode === 'replay')
   document.body.classList.toggle('chase', vehicle.car.visible)
-  if (vehicle.car.visible) document.querySelector('header')!.append(hint)
-  else document.querySelector('footer')!.prepend(hint)
   controls.enabled = mode === 'map'
-  mapButton.setAttribute('aria-pressed', String(controls.enabled))
   marker.hidden = !controls.enabled
   pitch = 0
   heading = 0
-  playback(false)
-  select.selectedIndex = 0
+  playing = false
   fit()
 }
 function overview() {
   change('map')
-  updateBar()
   // Align the long side of the loop with the screen in portrait.
   const portrait = camera.aspect < 0.82
   const zoom = portrait ? Math.max(3070, 1900 / camera.aspect) : Math.max(1880, 2890 / camera.aspect)
@@ -235,9 +185,6 @@ function overview() {
   fit()
   title.textContent = 'North Shore'
   subtitle.textContent = 'Mount Fuji  ·  ' + ((length * meters) / 1000).toFixed(2) + ' km loop'
-  hint.textContent = portrait
-    ? 'Drag to orbit · Pinch to zoom · Tap the road to explore'
-    : 'W to drive · Click the road to choose a start · L to watch a lap'
 }
 function preview(position: number, animate = false) {
   if (mode !== 'route') {
@@ -247,8 +194,7 @@ function preview(position: number, animate = false) {
   }
   if (s !== position) dust.clear()
   s = position === length ? length : wrap(position)
-  playback(animate)
-  updateBar()
+  playing = animate
 }
 function clock(seconds: number) {
   const tenths = Math.floor(seconds * 10)
@@ -265,28 +211,22 @@ function showReplay(seconds: number) {
   if (!replay) return
   replayTime = T.MathUtils.clamp(seconds, 0, replay.seconds)
   const finished = replayTime === replay.seconds
-  if (finished) playback(false)
-  const frame = replay.sample(replayTime)
-  car = frame.car
+  if (finished) playing = false
+  car = replay.sample(replayTime).car
   s = finished ? length : car.s
-  const { steer, throttle, brake } = frame.input
-  const pressed = [steer < 0, !!throttle, !!brake, steer > 0]
-  indicators.forEach((key, i) => key.classList.toggle('pressed', pressed[i]))
-  speed.textContent = String(Math.round(Math.hypot(car.forward, car.sideways) * 3.6))
   subtitle.textContent = finished
     ? 'Lap complete  ·  ' + clock(replay.seconds) + '  ·  ' + replay.average.toFixed(1) + ' km/h average'
     : 'Lap replay  ·  ' + (driftLabel() || surface(s))
-  updateBar()
 }
 function seekReplay(seconds: number) {
   dust.clear()
-  playback(false)
+  playing = false
   showReplay(seconds)
 }
 // One recording per built-in driver profile. Keep the 120 Hz snapshots
 // on first use so switching back to a lap never reruns its simulation.
 const recordings = new Map<typeof replays[number], ReturnType<typeof recordLap>>()
-function watchLap(profile = replays[0], start = 0) {
+function watchLap(profile: typeof replays[number], start = 0) {
   replay = recordings.get(profile)
   if (!replay) {
     replay = recordLap(profile)
@@ -294,15 +234,13 @@ function watchLap(profile = replays[0], start = 0) {
   }
   change('replay')
   title.textContent = profile.name
-  rate = 1
-  rateButton.textContent = '1×'
   seekReplay(start)
-  playback(replayTime < replay.seconds)
+  playing = replayTime < replay.seconds
 }
 function togglePlayback() {
   if (!replay) return preview(s, !playing)
   if (replayTime === replay.seconds) seekReplay(0)
-  playback(!playing)
+  playing = !playing
 }
 function startDriving(recover = false) {
   if (mode !== 'drive') startStation = s
@@ -316,7 +254,6 @@ function startDriving(recover = false) {
   Object.assign(previous, car)
   dust.clear()
   elapsed = 0
-  hint.textContent = 'WASD · Shift nitro · Z + W 70% · Space handbrake · Shift + R retry · H hide'
   canvas.focus({ preventScroll: true })
   simulate(0)
 }
@@ -345,7 +282,6 @@ function simulate(dt: number) {
   }
   s = car.s
   if (document.body.classList.contains('clean')) return
-  updateBar()
   speed.textContent = String(Math.round(Math.hypot(car.forward, car.sideways) * 3.6))
   const drift = driftLabel()
   const cooldown = car.cooldownTicks * step
@@ -364,10 +300,6 @@ function viewpoint(index: number) {
   change('view')
   title.textContent = name
   subtitle.textContent = 'North Shore  /  ' + String(index + 1).padStart(2, '0')
-  hint.textContent =
-    innerWidth < 600
-      ? 'Drag to look around · Tap the camera for more views'
-      : 'Drag to look around · 1–9, 0 to switch views · M for map'
   const road = nearby(x, z)
   // Beyond the spatial index, Drive starts at the corresponding turnoff.
   const turnoff = index === 9 ? villagePiers[0].path[0] : village?.turnoff
@@ -377,25 +309,7 @@ function viewpoint(index: number) {
   camera.position.set(x, y + eye / meters, z)
   heading = (azimuth * Math.PI) / 180
   pitch = village?.pitch ?? (index === 3 ? lookout.pitch : index === 1 ? 0.084 : -0.035)
-  updateBar()
 }
-const lapGroup = document.createElement('optgroup')
-lapGroup.label = 'Watch a lap'
-for (const profile of replays) lapGroup.append(new Option(profile.name, profile.id))
-select.add(lapGroup)
-const villageGroup = document.createElement('optgroup')
-villageGroup.label = 'Village'
-views.forEach(([name, , , , village], i) => {
-  const group = village ? villageGroup : select
-  group.append(new Option(i + 1 + ' · ' + name, String(i)))
-})
-select.add(villageGroup)
-const chaseGroup = document.createElement('optgroup')
-chaseGroup.label = 'R34 · Chase views'
-for (const view of chaseViews) chaseGroup.append(new Option(view.name, view.id))
-select.add(chaseGroup)
-select.add(new Option('R34 · Drift practice', 'drift'))
-select.add(new Option('R34 · Linked drifts', 'link'))
 function practice(linked = false) {
   s = linked ? linkStart : practiceStart
   startStation = s
@@ -404,38 +318,16 @@ function practice(linked = false) {
 function showChase(station: number) {
   preview(station)
   heading = pitch = 0
-  select.selectedIndex = 0
 }
-select.onchange = () => {
-  const profile = replays.find(p => p.id === select.value)
-  const shot = chaseViews.find(v => v.id === select.value)
-  if (profile) {
-    audio.unlock()
-    watchLap(profile)
-  }
-  else if (shot) showChase(shot.s)
-  else if (select.value === 'drift') practice()
-  else if (select.value === 'link') practice(true)
-  else viewpoint(Number(select.value))
-  select.blur()
+function chooseStart(position: number, pointerType: string) {
+  if (pointerType === 'touch') {
+    s = position
+    startDriving()
+    document.body.classList.remove('clean')
+  } else preview(position)
 }
-mapButton.addEventListener('click', overview)
 document.querySelector('#north')!.addEventListener('click', overview)
-marker.onclick = () => preview(s)
-play.addEventListener('click', () => {
-  if (replay) audio.unlock()
-  togglePlayback()
-})
-slider.oninput = () => {
-  if (replay) seekReplay(Number(slider.value) * replay.seconds)
-  else preview(Number(slider.value) * length)
-}
-rateButton.onclick = () => {
-  rate = rate === 1 ? 0.5 : rate === 0.5 ? 0.25 : 1
-  rateButton.textContent = rate + '×'
-}
-document.querySelector('#drive')!.addEventListener('click', () => startDriving())
-document.querySelector('#reset')!.addEventListener('click', () => startDriving(true))
+marker.onclick = e => chooseStart(s, e.pointerType)
 for (const button of document.querySelectorAll<HTMLButtonElement>('#pedals button')) {
   const key = button.dataset.key!
   button.onpointerdown = (e) => {
@@ -449,14 +341,13 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('#pedals butto
 window.onblur = () => keys.clear()
 window.onkeyup = (e) => keys.delete(e.code)
 window.onkeydown = (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.target === select) return
+  if (e.metaKey || e.ctrlKey || e.altKey) return
   if (e.code === 'KeyN' && !e.repeat && (mode === 'drive' || replay)) audio.toggle()
-  if (!e.repeat && (e.code === 'KeyL' || (replay && e.code === 'Space') ||
+  if (!e.repeat && ((replay && e.code === 'Space') ||
     (mode === 'drive' && driveKeys.has(e.code)) || e.code === 'KeyW' || e.code === 'ArrowUp')) audio.unlock()
-  if (e.code === 'KeyL' && !e.repeat) watchLap()
   if (replay && e.code === 'KeyR' && !e.repeat) {
     seekReplay(0)
-    playback(true)
+    playing = true
   }
   if (mode !== 'drive' && !e.repeat && (e.code === 'KeyW' || e.code === 'ArrowUp')) startDriving()
   if (mode === 'drive') {
@@ -496,6 +387,7 @@ window.onkeydown = (e) => {
   if (e.code === 'KeyH' && !e.repeat) document.body.classList.toggle('clean')
   if (/^[0-9]$/.test(e.key)) viewpoint((Number(e.key) + 9) % 10)
 }
+const touch = matchMedia('(any-pointer: coarse)')
 const pointer = new T.Vector2()
 canvas.addEventListener('pointerdown', (e) => {
   pointer.set(e.clientX, e.clientY)
@@ -521,7 +413,7 @@ canvas.addEventListener('pointerup', (e) => {
     camera
   )
   const hit = raycaster.intersectObject(roadMesh)[0]
-  if (hit) preview(nearby(hit.point.x, hit.point.z).s)
+  if (hit) chooseStart(nearby(hit.point.x, hit.point.z).s, e.pointerType)
 })
 
 function positionCamera() {
@@ -549,7 +441,8 @@ function positionCamera() {
       const driving = replay ? car : mode === 'drive' ? renderCar(previous, car, elapsed / step) : undefined
       const pose = driving ? drivingPose(driving) : chasePose(s)
       vehicle.update(s, pose, driving)
-      const inset = document.body.classList.contains('clean') ? 0 : innerHeight <= 540 ? 80 : 112
+      const pedalsVisible = mode === 'drive' && !document.body.classList.contains('clean') && touch.matches
+      const inset = pedalsVisible ? (innerHeight <= 540 ? 80 : 112) : 0
       const bottom = Math.min(0.84, 1 - inset / innerHeight, 0.52 + camera.aspect * 0.22)
       chaseCamera(camera, pose, heading, pitch, bottom, baseFov)
     } else {
@@ -565,19 +458,20 @@ function positionCamera() {
   const ridge = 1 - T.MathUtils.smoothstep(lookoutDistance(camera.position), 12, 72)
   fog.density = 0.00123 + 0.0039 * shade - 0.00057 * ridge
   fog.color.setRGB(.18-.125*shade,.26-.186*shade,.38-.292*shade)
-  sun.intensity = 5.65 + 0.83 * shade
-  skyLight.intensity = 1.64 - 0.38 * shade + 0.24 * ridge
-  scene.fog = mode === 'map' ? null : fog
   daylight(camera.position,mode!=='map')
+  sun.color.copy(warmSun).lerp(clearSun, villageLight.value)
+  sun.intensity = 5.65 + 0.83 * shade + .41 * villageLight.value
+  skyLight.intensity = 1.64 - 0.38 * shade + 0.24 * ridge - .13 * villageLight.value
+  scene.fog = mode === 'map' ? null : fog
 }
 
 function launch() {
-  const [id, seconds] = location.hash.slice(1).split('/')
+  const [id, value] = location.hash.slice(1).split('/')
   const profile = replays.find(p => p.id === id)
   const shot = chaseViews.find(v => v.id === id)
-  const view = views.findIndex(v => v[4]?.id === id)
-  if (profile) watchLap(profile, Number(seconds) || 0)
-  else if (view >= 0) viewpoint(view)
+  const view = id === 'view' ? Number(value) - 1 : views.findIndex(v => v[4]?.id === id)
+  if (profile) watchLap(profile, Number(value) || 0)
+  else if (views[view]) viewpoint(view)
   else if (id === 'shrine-approach') viewpoint(1)
   else if (id === 'fuji-lookout') viewpoint(3)
   else if (id === 'timber-yard') viewpoint(5)
@@ -625,15 +519,12 @@ renderer.setAnimationLoop((now) => {
   const dt = T.MathUtils.clamp(interval, 0, 0.1)
   last = now
   if (mode === 'drive') simulate(dt)
-  else if (replay && playing) showReplay(replayTime + dt * rate)
-  else if (playing) {
-    s = wrap(s + (dt * 22) / meters)
-    updateBar()
-  }
+  else if (replay && playing) showReplay(replayTime + dt)
+  else if (playing) s = wrap(s + (dt * 22) / meters)
   positionCamera()
   const active = mode === 'drive' || (replay && playing)
   const forest = valley(camera.position)
-  if ((mode === 'drive' || replay) && !document.body.classList.contains('clean')) {
+  if (mode === 'drive' && !document.body.classList.contains('clean')) {
     const label = (car.gear ? 'G' + car.gear : 'R') + '  ·  ' + 50*Math.round(car.rpm/50) + ' RPM'
     if (gear.textContent !== label) gear.textContent = label
   }
@@ -645,10 +536,10 @@ renderer.setAnimationLoop((now) => {
     if (pixelRatio() !== renderer.getPixelRatio()) renderer.setPixelRatio(pixelRatio())
   }
   drawShadow(renderer)
-  if (replay) dust.update(playing ? dt * rate : 0, vehicle.car, car)
+  if (replay) dust.update(playing ? dt : 0, vehicle.car, car)
   else if (mode === 'drive') dust.update(dt, vehicle.car, car)
   else if (mode === 'route') dust.update(playing ? dt : 0, vehicle.car)
-  audio.update(active ? car : undefined, forest, replay ? rate : 1, dust.patches)
+  audio.update(active ? car : undefined, forest, 1, dust.patches)
   windTime.value = time.value = now / 1000
   motes(time.value, mode === 'map' ? 0 : forest, canvas.height)
   floatBoats(time.value,camera.position)

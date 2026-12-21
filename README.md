@@ -8,7 +8,7 @@ Use Node 22.18+ and run `npm ci`, then `npm run dev`. Run `npm test` for the rou
 
 Driving and replays use the third-person chase camera only. The game opens behind the R34 at the village with the interface hidden. The lap runs clockwise. Head west through the village, climb the cedar switchbacks, then descend through the farms and cross the lower bridge on the way back. Hold **W** or **↑** to accelerate. Press **H** or tap the road on a touchscreen to show the controls.
 
-Press **M** or open `#map` to choose another start. Click the road or seek in the preview, then choose **Drive** or hold **W** or **↑**. The interface hides when you enter manual driving.
+Press **M** or open `#map` to choose another start. Click the road or the yellow marker to preview a start. Hold **W** or **↑** to drive from the map or preview. On a touchscreen, tap the road or marker on the map to start driving with the pedals visible.
 
 | Control | Action |
 | --- | --- |
@@ -48,9 +48,9 @@ The R34 starts clean. The road changes from firm lakeside gravel to damp clay un
 
 Steady throttle keeps the rear planted through most gravel turns. To make the rear step out in a fast bend, turn in first, then lift sharply for a moment. Feed the throttle back in as the car rotates. Steer against the slide to catch it and unwind as the tires regain grip. In tighter turns, use a short handbrake tap.
 
-Choose **Views → R34 · Drift practice** from the map, or open `#drift`. Approach the uphill right at 65–70 km/h, steer right and tap **Space** for about a quarter second. Release the handbrake. Use short left inputs to catch the slide. More throttle pushes the rear out. Ease back to 70% or lift to bring the car in line. Holding the handbrake keeps the rear wheels locked and can carry the slide past 90° into a spin.
+Open `#drift` for drift practice. Approach the uphill right at 65–70 km/h, steer right and tap **Space** for about a quarter second. Release the handbrake. Use short left inputs to catch the slide. More throttle pushes the rear out. Ease back to 70% or lift to bring the car in line. Holding the handbrake keeps the rear wheels locked and can carry the slide past 90° into a spin.
 
-To link drifts, choose **Views → R34 · Linked drifts** or open `#link`. Hold **W** for about two seconds. At about 70 km/h, hold **D** and tap **Space** once. After about 1.2 seconds of turning right, switch from **D** to **A**. Stay on the throttle as the car swings through straight into the left. Release **A** as the second slide develops and use a short **D** input to catch it. **H** shows the direction and angle. **Shift + R** restarts the approach.
+Open `#link` to practice linked drifts. Hold **W** for about two seconds. At about 70 km/h, hold **D** and tap **Space** once. After about 1.2 seconds of turning right, switch from **D** to **A**. Stay on the throttle as the car swings through straight into the left. Release **A** as the second slide develops and use a short **D** input to catch it. **H** shows the direction and angle. **Shift + R** restarts the approach.
 
 Try linking the bends on the cedar climb around 0.93 km, by the rice terraces around 2.54 km and along Cherry Lane around 3.06 km. Tap the handbrake once on entry and reverse steering about a second later.
 
@@ -64,28 +64,28 @@ All start from rest with no resets. A clean lap has no boundary contacts. Repeat
 
 ## Watch a simulated lap
 
-Press **L** for the experienced driver, or use **Views → Watch a lap** to choose a driver. The chase camera follows the first seeded run from the handling tests. The arrows show steering direction in yellow, throttle in green and braking in red. The subtitle shows drift direction and angle from 9° onward.
+Open `#experienced`, `#regular`, `#beginner` or `#lift-only` directly to replay the first seeded run from the handling tests. The subtitle shows drift direction and angle from 9° onward.
 
 - **Space** pauses or resumes. **R** restarts the lap. Playback stops at the finish.
-- Drag the timeline or use **← / →** to seek five seconds. Hold **Shift** to step by a tenth of a second.
-- Click **1×** to cycle through half speed, quarter speed and normal speed. Drag to orbit, **C** to recenter and **H** to hide the controls.
-- Open `#experienced`, `#regular`, `#beginner` or `#lift-only` directly. Append a start time in seconds, such as `#experienced/49` for the shrine, `#experienced/113.7` for the Cherry Lane pier or `#experienced/124` for the shop and village piers.
+- Use **← / →** to seek five seconds. Hold **Shift** to step by a tenth of a second.
+- Drag to orbit. Press **C** to recenter or **H** to hide the interface.
+- Append a start time in seconds, such as `#experienced/49` for the shrine, `#experienced/113.7` for the Cherry Lane pier or `#experienced/124` for the shop and village piers.
 
 ## Map and automatic preview
 
 - Drag to orbit the map, scroll or pinch to zoom, and select the road to place the R34 there.
-- Open **Views → R34 · Chase views** to jump to a bend. The original links still work for the shrine (`#shrine`), Cherry Lane pier (`#east-piers`) and village piers (`#west-pier`). Press **H** for the unobstructed view, **Space** to play the preview or **W** to drive from that point.
+- Jump to the shrine (`#shrine`), Cherry Lane pier (`#east-piers`) and village piers (`#west-pier`). Press **H** for the unobstructed view, **Space** to play the preview or **W** to drive from that point.
 - Press **C** from the map or open `#chase` for the downhill bend above the rice terraces.
 - In chase view, drag to orbit the car and press **C** or double-click to recenter.
-- Use Space to play or pause, the slider to seek, or the arrow keys to step along the road. Hold Shift for larger steps.
-- Choose **Views** for all 22 camera positions. **1–9** and **0** jump to the first ten. Drag to look around.
-- Open **Views → Village** for [nine village views](assets/world/orchard-lane.md). Direct links include `#farm-stand`, `#orchard-lane`, `#orchard`, `#lake-lane`, `#landing`, `#river-steps`, `#inn-path`, `#rooftops` and `#village-overlook`. Starting a drive returns you to the corresponding entrance on the circuit.
-- Choose **R34 · Chase views → Village approach** or open `#shop` for the shop on the right at 3.25 km, just before the lower bridge. Press **1** for a closer look at the striped awning and bicycle.
-- For the [counterclockwise location studies](concept/north-shore-spots.html#counterclockwise), choose **11 · Lower bridge eastbound**, **12 · Sunflower climb** or **13 · Cedar descent**. Compare them with views **9**, **7** and **3** from the other side.
-- Choose **2 · Shrine approach** or open `#shrine-approach` to look up the steps from the upper cedar hairpin. [Compare the two views with the new concepts](concept/shrine.md). In the chase preview the torii comes into view around 1.22 km, then passes on the left as the road turns right.
-- Choose **4 · Fuji lookout** or open `#fuji-lookout` for the lake view at 1.50 km. [Compare the lookout with the concept](concept/fuji-lookout.md) or drag left to see the pavilion.
-- Choose **6 · Timber yard** or open `#timber-yard` for the log stacks and open sheds at 1.89 km. [Compare the yard with the concept and chase views](concept/timber-yard.md).
-- Choose **0 · Fishing pier** for a view from the village landing. Look left around 2.97 km for the single pier below Cherry Lane and again around 3.28 km for the pair at the ends of the village lanes.
+- Use **Space** to play or pause and **← / →** to step along the road. Hold Shift for larger steps.
+- Open `#view/1` through `#view/22` for the scenic camera positions. **1–9** and **0** jump to the first ten. Drag to look around.
+- The [nine village views](assets/world/orchard-lane.md) have direct links at `#farm-stand`, `#orchard-lane`, `#orchard`, `#lake-lane`, `#landing`, `#river-steps`, `#inn-path`, `#rooftops` and `#village-overlook`. Starting a drive returns you to the corresponding entrance on the circuit.
+- Open `#shop` for the shop on the right at 3.25 km, just before the lower bridge. Press **1** for a closer look at the striped awning and bicycle.
+- For the [counterclockwise location studies](concept/north-shore-spots.html#counterclockwise), open `#view/11` (Lower bridge eastbound), `#view/12` (Sunflower climb) or `#view/13` (Cedar descent). Compare them with views **9**, **7** and **3** from the other side.
+- Press **2** or open `#shrine-approach` to look up the steps from the upper cedar hairpin. [Compare the two views with the new concepts](concept/shrine.md). In the chase preview the torii comes into view around 1.22 km, then passes on the left as the road turns right.
+- Press **4** or open `#fuji-lookout` for the lake view at 1.50 km. [Compare the lookout with the concept](concept/fuji-lookout.md) or drag left to see the pavilion.
+- Press **6** or open `#timber-yard` for the log stacks and open sheds at 1.89 km. [Compare the yard with the concept and chase views](concept/timber-yard.md).
+- Press **0** for a view from the village landing. Look left around 2.97 km for the single pier below Cherry Lane and again around 3.28 km for the pair at the ends of the village lanes.
 - Press **M** or **Escape** for the overview. **H** toggles the interface.
 
 ## Chase camera
