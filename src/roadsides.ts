@@ -1,8 +1,9 @@
+import { railings } from './guardrails.ts'
 import { ambientCaster } from './ambientOcclusion.ts'
 import { splitRibbon } from './visibility.ts'
 import * as T from 'three'
 import { Grid, Props, V, color } from './geometry.ts'
-import { artworkReady, guardrail, retainingWall, terrain } from './materials.ts'
+import { artworkReady, retainingWall, terrain } from './materials.ts'
 import { frame, ground, nearby, rails, smooth } from './map.ts'
 
 // Give the cut stones real profiles in cross-light. Bake once after loading,
@@ -35,73 +36,11 @@ function carve(mesh: T.Mesh, side: number, rows: number) {
   g.computeVertexNormals()
 }
 
-function railings(scene: T.Scene, props: Props) {
-  // Distance inwards from the post, height and ambient occlusion on a
-  // rolled W beam. Rounded noses leave a thin highlight along each ridge.
-  const folds = [
-    [0.105, 0.542, 0.53],
-    [0.08, 0.54, 0.69],
-    [0.077, 0.556, 0.71],
-    [0.111, 0.56, 0.78],
-    [0.181, 0.601, 0.98],
-    [0.191, 0.615, 1],
-    [0.191, 0.648, 0.99],
-    [0.184, 0.658, 0.82],
-    [0.116, 0.721, 0.63],
-    [0.11, 0.734, 0.61],
-    [0.11, 0.766, 0.74],
-    [0.116, 0.78, 0.85],
-    [0.184, 0.843, 0.96],
-    [0.191, 0.853, 1],
-    [0.191, 0.886, 1],
-    [0.181, 0.899, 1],
-    [0.111, 0.94, 0.9],
-    [0.077, 0.944, 0.8],
-    [0.08, 0.96, 0.78],
-    [0.105, 0.958, 0.64]
-  ]
+export function roadsides(scene: T.Scene, props: Props) {
+  railings(scene, props)
   for (const { start, run, side, offset } of rails) {
-    const sheet = new Grid(folds.length)
-    const row = frame(start).p.y < 60 ? 1 : offset > 8 ? 0 : side > 0 ? 2 : 3
     for (let i = 0; i <= run; i++) {
       const section = frame(start + i)
-      const p = section.offset(side * offset)
-      const yaw = Math.atan2(-section.dir.z, section.dir.x)
-      if (i % 4 === 0 || i === run) {
-        props.place('box', p.x, p.y + 0.09, p.z, 0.145, 1.7, 0.15, 0x92938d, yaw)
-        props.place('fitting', p.x, p.y + 0.94, p.z, 0.158, 0.031, 0.16, 0x6a6b63, yaw)
-        const axis = new T.Quaternion().setFromUnitVectors(new V(0, 1, 0), section.right)
-        for (const dx of [-0.076, 0.076]) {
-          const bolt = section.offset(side * (offset - 0.119)).addScaledVector(section.dir, dx)
-          for (const y of [0.683, 0.817]) {
-            props.place('peg', bolt.x, p.y + y, bolt.z, 0.054, 0.107, 0.054, 0x765741, axis)
-            const head = bolt.clone().addScaledVector(section.right, -side * 0.055)
-            props.place('peg', head.x, p.y + y, head.z, 0.033, 0.016, 0.033, 0xb6b0a1, axis)
-          }
-        }
-        if (i % 12 === 0) {
-          const across = new T.Quaternion().setFromUnitVectors(new V(0, 1, 0), section.dir)
-          props.place('pole', p.x, p.y + 1, p.z, 0.059, 0.4, 0.059, 0x94897b)
-          for (const [size, depth, tint] of [
-            [0.205, 0.07, 0x423e37],
-            [0.186, 0.079, 0xe7dcb0],
-            [0.159, 0.087, 0xff9834]
-          ])
-            props.place('pole', p.x, p.y + 1.17, p.z, size, depth, size, tint, across)
-        }
-      }
-      const undulation = 0.012 * Math.sin(i * 0.68) + 0.019 * Math.sin(i * 0.18)
-      for (const [inset, y, shade] of folds) {
-        const q = section.offset(side * (offset - inset))
-        sheet.add(
-          q.x,
-          q.y + y + undulation,
-          q.z,
-          color(0xfffdf5, shade),
-          i / 6,
-          (row + 0.025 + (0.95 * (y - 0.54)) / 0.42) / 4
-        )
-      }
       // Sparse patches of weeds, seeded by distance so changing the plants
       // does not change the layout of any other part of the course.
       if (Math.sin(i * 0.51 + start) + 0.6 * Math.cos(3.43 * i) < -0.71) continue
@@ -116,15 +55,7 @@ function railings(scene: T.Scene, props: Props) {
         props.place(plant, base.x, y + 0.39 * h, base.z, h * 1.17, h, h, 0xf2f9d1, a)
       }
     }
-    const rail = sheet.mesh(scene, guardrail)
-    rail.castShadow = true
-    rail.layers.enable(1)
-    splitRibbon(rail, sheet.columns, 64)
   }
-}
-
-export function roadsides(scene: T.Scene, props: Props) {
-  railings(scene, props)
   // The cut face leans back from the shoulder. Return its grassy cap
   // into the existing hillside without disturbing the road grade.
   for (const [x, z, side, run, height] of [

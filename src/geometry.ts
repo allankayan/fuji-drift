@@ -1099,7 +1099,7 @@ export class Props {
   readonly cover = new GroundCover()
   readonly planting = new Planting()
   readonly details = new T.Group()
-  private local = new NearbyBatches()
+  readonly local = new NearbyBatches()
   private trees = new TreeDetail()
   private fields: ReturnType<typeof flowerLevels>[] = []
   private groves: { mesh: T.InstancedMesh; wood?: keyof typeof simplerWood }[] = []

@@ -513,3 +513,18 @@ export const rails = [
   [1148, 296, 96, 1],
   [1316, 422, 95, -1, 8.2]
 ].map(([x, z, run, side, offset = 7]) => ({ start: nearby(x, z).s, run, side, offset }))
+
+// Look across the bend, smoothing out short kinks in the spline. A change
+// of roughly 30 degrees over 28 m qualifies only on the outside shoulder.
+export function chevronPosts({ start, run, side }: (typeof rails)[number], bays: number) {
+  const signs = new Set<number>()
+  let consecutive = 0
+  for (let i = 0; i <= bays; i += 3) {
+    const s = start + (i * run) / bays
+    const turn = frame(s - 16).right.dot(frame(s + 16).dir)
+    consecutive = -side * turn >= 0.49 ? consecutive + 1 : 0
+    // Keep an isolated marker or pair as round delineators.
+    if (consecutive >= 3) signs.add(i - 6).add(i - 3).add(i)
+  }
+  return signs
+}

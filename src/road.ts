@@ -1,5 +1,6 @@
 import { renderRoad } from './reflections.ts'
-import { expansionJoint, viaduct } from './viaduct.ts'
+import { bridge } from './bridge.ts'
+import { deckDebris, expansionJoint, viaduct } from './viaduct.ts'
 import { roadsides } from './roadsides.ts'
 import { relief } from './ride.ts'
 import { crossing } from './crossing.ts'
@@ -9,7 +10,6 @@ import { roadMaterial, trackMaterial, cartTrack } from './materials.ts'
 import { Grid, Props, V, color, pick, random } from './geometry.ts'
 import {
   type Point,
-  bridgeClearance,
   bridges,
   frame,
   ground,
@@ -94,6 +94,7 @@ export function roads(scene: T.Scene, props: Props) {
   const road = new Grid(2 * last + 1)
   const wear: number[] = []
   const water: number[] = []
+  const [upperBridge] = bridges
   const n = Math.ceil(length)
   for (let i = 0; i <= n; i++) {
     const s = (i * length) / n,
@@ -106,7 +107,16 @@ export function roads(scene: T.Scene, props: Props) {
     // The cedar descent has darker earth. Open farms get paler, dustier stretches.
     const forest = smooth(p.y, 26, 68) * (1 - smooth(p.x, 1010, 1200))
     const dust = 0.5 + 0.28 * Math.sin(s * 0.043) + 0.22 * Math.cos(s * 0.114)
-    const grade = dirt ? color(0xe2e1e5).lerp(color(0xbdb9b6), forest * (1 - 0.4 * dust)) : color(0xffffff)
+    // Signed distance to the nearer steel strip, positive on the deck.
+    // Keep the approach tint continuous across the joint, even between
+    // road samples. Driving and tire contacts still use the exact span.
+    const deckDepth = upperBridge.half - Math.abs(s - upperBridge.s)
+    if (deckDepth > -6) deckDebris(props, s, line, deckDepth)
+    const grade = color(0xffffff)
+    if (type !== 'Asphalt') {
+      const soil = color(0xe2e1e5).lerp(color(0xbdb9b6), forest * (1 - 0.4 * dust))
+      grade.lerp(soil, 1 - smooth(deckDepth, -1.5, 6))
+    }
     grade.lerp(color(0xfffaf9), millRoad(p.x, p.z))
     const intensity = 0.22 + 0.57 * Math.abs(bend) + 0.21 * (1 - dust)
     for (let k = -last; k <= last; k++) {
@@ -125,7 +135,7 @@ export function roads(scene: T.Scene, props: Props) {
       const shade = grade.clone().multiplyScalar(0.95 + 0.1 * random())
       road.add(q.x, q.y + y, q.z, shade, x, s)
       water.push(moisture(q.x, q.z))
-      wear.push(line, intensity, type === 'Asphalt' ? 1 : 0, type === 'Concrete' ? 1 : 0)
+      wear.push(line, intensity, type === 'Asphalt' ? 1 : 0, deckDepth)
     }
     // Clumps pushed to the lips of the wet grooves break the silhouette
     // of the bed at ground level. Keep their distribution world-stable.
@@ -166,57 +176,10 @@ export function roads(scene: T.Scene, props: Props) {
   roadMesh.geometry.setAttribute('water', new T.Float32BufferAttribute(water, 1))
   roadMesh.geometry.setAttribute('wear', new T.Float32BufferAttribute(wear, 4))
   for (const { s, half } of bridges) {
-    const deck = new Grid(4)
-    const curbWidth = 0.68
-    const railing = bridgeClearance + curbWidth / 2
-    const upper = s === bridges[0].s
-    const steel = 0xd5cfb8
-    if (upper) viaduct(props,railing)
-    else crossing(props, railing)
-    for (let i = -half; i <= half; i++) {
-      const { offset, dir } = frame(s + i)
-      const yaw = Math.atan2(-dir.z, dir.x)
-      for (const side of [-1, 1]) {
-        const p = offset(railing * side)
-        if (!upper && (i + half) % 4 === 0) {
-          props.place('box', p.x, p.y + 0.74, p.z, 0.148, 1.12, 0.18, steel, yaw)
-          props.place('box', p.x, p.y + 0.294, p.z, 0.34, 0.09, 0.38, 0x645e52, yaw)
-          props.place('box', p.x, p.y + 1.233, p.z, 0.215, 0.124, 0.244, 0x56574d, yaw)
-          for (const d of [-1, 1])
-            props.place(
-              'pole',
-              p.x + 0.121 * d * dir.x,
-              p.y + 0.35,
-              p.z + 0.121 * d * dir.z,
-              0.056,
-              0.067,
-              0.056,
-              0x6a462d
-            )
-        }
-        if (!upper && i < half) {
-          const next = frame(s + i + 1).offset(side * railing)
-          props.place(
-            'box',
-            (p.x + next.x) * 0.5,
-            p.y + 0.054,
-            (p.z + next.z) * 0.5,
-            p.distanceTo(next) + 0.019,
-            0.389,
-            curbWidth,
-            i % 9 ? 0x908e82 : 0x77736a,
-            yaw
-          )
-        }
-        for (const y of side === 1 ? [-0.03, -1.7] : [-1.7, -0.03])
-          deck.add(p.x, p.y + y, p.z, color(y < -0.1 ? 0x565652 : 0x9b9686))
-      }
-      if (Math.abs(i) === half - 3) {
-        const { p } = frame(s + i)
-        props.place('box', p.x, p.y - 7.5, p.z, 5, 13.8, 13, 0x99978c, yaw)
-      }
-    }
-    deck.mesh(scene)
+    const upper = s === upperBridge.s
+    bridge(props, upper)
+    if (upper) viaduct(props)
+    else crossing(props)
     for (const end of [-half,half]) expansionJoint(props,s+end)
   }
   roadsides(scene, props)

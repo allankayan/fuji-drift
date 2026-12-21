@@ -61,10 +61,13 @@ relief.wrapS = relief.wrapT = T.MirroredRepeatWrapping
 export const bed = erosion()
 export const reeds = paint('susuki', 1, 2)
 const asphalt = paint('binder', 1, 12)
-// The road also needs two shadow maps and a reflection probe. Put the
-// surveyed hard surfaces on one sampler, including separate mip chains.
-const pavementLayers = [surfaceTile('binder'),surfaceTile('kyoryo')]
-const hardSurfaces = new T.DataArrayTexture(null,896,896,pavementLayers.length)
+const asphaltSurface = surfaceTile('binder')
+asphaltSurface.wrapS = asphaltSurface.wrapT = T.RepeatWrapping
+// Keep the road within the WebGL sampler budget. The two 2K layers
+// share the same UVs and storage format. Decode only the colour layer.
+const pavementLayers = [paint('bridge-deck'), surfaceTile('bridge-deck')]
+pavementLayers[0].colorSpace = T.NoColorSpace
+const hardSurfaces = new T.DataArrayTexture(null,2048,2048,pavementLayers.length)
 // Allocate the immutable storage without a CPU buffer. Both layers
 // are filled explicitly by copyTextureToTexture below.
 hardSurfaces.source.dataReady=false
@@ -75,9 +78,8 @@ hardSurfaces.generateMipmaps=true
 hardSurfaces.anisotropy=8
 hardSurfaces.name='Paving profiles'
 const shoulder = paint('makiba', 1, 8)
+export const jointGravel = new T.MeshLambertMaterial({ map: shoulder, vertexColors: true, side: T.DoubleSide })
 export const concrete = paint('concrete', 1, 8)
-const slab = paint('kyoryo',1,12)
-slab.wrapS=slab.wrapT=T.RepeatWrapping
 const patches = paint('patches', 1, 8)
 const humus = paint('ochiba', 1, 8)
 const duff = paint('duff', 1, 4)
@@ -125,29 +127,165 @@ pipework.onBeforeCompile=shader=>{
     diffuseColor.rgb*=1.24;
   `)
 }
-export const guardrail = new T.MeshPhongMaterial({
-  map: paint('guardrail', 1, 8),
-  normalMap: pitting,
-  specular: 0x666360,
-  shininess: 28,
-  side: T.DoubleSide,
-  vertexColors: true
+// Feed the local, mipmapped reflection probe into Three's physical BRDF.
+// Only a diffuse copy of the sheet goes into the probe itself.
+const steel = paint('roadsteel', 1, 12)
+export const railReflection = new T.MeshLambertMaterial({
+  map: steel, vertexColors: true, side: T.DoubleSide
 })
+export const guardrail = new T.MeshStandardMaterial({
+  map: steel, normalMap: surfaceTile('roadsteel'), vertexColors: true, side: T.DoubleSide
+})
+const reflectedSteel = `
+  vec3 ray = reflect(-geometryViewDir, normal) * mat3(viewMatrix);
+  radiance = textureLod(railSky, ray, 6.5 * material.roughness).rgb;
+  #include <lights_fragment_end>
+`
 guardrail.onBeforeCompile = shader => {
-  shader.uniforms.chips = { value: chips }
-  shader.fragmentShader = 'uniform sampler2D chips;\n' + shader.fragmentShader.replace(
-    '#include <map_fragment>', `
-      vec2 sheet = vMapUv * vec2(3.43, 2.67);
-      vec3 enamel = texture2D(chips, sheet).rgb;
-      float worn = 1. - smoothstep(.16, .64, enamel.b);
-      vec3 old = texture2D(map, vMapUv).rgb;
-      diffuseColor.rgb *= mix(old, enamel, .28+.64*worn);
-    `
-  ).replace('#include <normal_fragment_maps>', `
-      vec4 chip = texture2D(normalMap, sheet);
-      normal = normalize(tbn * vec3(chip.rg * 2. - 1., 1.15));
-      specularStrength *= (1.-.84*chip.b)*(1.-.72*worn);
+  shader.uniforms.railSky = surroundings
+  shader.uniforms.grime = { value: chips }
+  const joint = 'varying vec2 vJoint;\n'
+  shader.vertexShader = joint + 'attribute vec2 joint;\n' +
+    shader.vertexShader.replace('#include <uv_vertex>', `
+      #include <uv_vertex>
+      #ifdef USE_INSTANCING
+        vMapUv += fract(instanceMatrix[3].xz * .317);
+        vNormalMapUv = vMapUv;
+        vJoint = vec2(1.);
+      #else
+        vJoint = joint;
+      #endif
     `)
+  shader.fragmentShader = joint + 'uniform samplerCube railSky; uniform sampler2D grime;\n' +
+    shader.fragmentShader.replace('#include <map_fragment>', `
+      #include <map_fragment>
+      vec4 finish = texture2D(normalMap, vNormalMapUv);
+      // A second scale of fine spotting breaks up reflected repeats.
+      vec3 grit = texture2D(grime, vMapUv * vec2(1.71,.56)).rgb;
+      float dirt = .17 + .71 * (1.-smoothstep(.06,.49,grit.b));
+      diffuseColor.rgb *= mix(vec3(1.),grit * 1.27,dirt);
+      float oxide = smoothstep(.08,.25,diffuseColor.r-diffuseColor.b);
+      diffuseColor.rgb *= mix(vec3(1.),vec3(1.05,.74,.58),oxide);
+      // Contact shadow under each washer, with fine iron runoff that
+      // follows gravity down the folds even where the sheet slopes.
+      if (vJoint.x < .14) {
+        float x = vJoint.x - .074;
+        float y = vJoint.y - .132 * clamp(floor(vJoint.y/.132+.72),-1.,1.);
+        float ring = length(vec2(x,y));
+        float stain = 1.-smoothstep(.025,.038+.015*grit.b,ring);
+        float drip = 1.-smoothstep(.001,.009,abs(x+.004*(grit.g-.5)));
+        drip *= smoothstep(-.095,-.024,y)*(1.-smoothstep(-.03,-.01,y));
+        diffuseColor.rgb *= mix(vec3(1.),vec3(.46,.13,.044),
+          saturate((stain+.73*drip)*(.94-.57*grit.b)));
+        diffuseColor.rgb *= .48 + .52*smoothstep(.024,.037,ring);
+      }
+    `).replace('#include <roughnessmap_fragment>', `
+      float roughnessFactor = min(.94, finish.b + .21 * dirt);
+    `).replace('#include <metalnessmap_fragment>', `
+      float metalnessFactor = saturate((finish.a * 255. - 8.) / 240.) * (1. - dirt);
+    `).replace('#include <normal_fragment_maps>', `
+      vec2 slope = (finish.rg * 255. - 128.) / 126.;
+      slope *= 1. - 2. * mod(floor(vNormalMapUv),2.);
+      normal = normalize(tbn * vec3(slope, sqrt(saturate(1.-dot(slope,slope)))));
+    `).replace('#include <lights_fragment_end>', reflectedSteel)
+}
+
+// Turned fasteners, rubber gaskets and the microprismatic amber lens.
+export const railFittings = new T.MeshStandardMaterial({
+  map: steel, vertexColors: true, roughness: .48, metalness: .54
+})
+railFittings.onBeforeCompile = shader => {
+  shader.uniforms.railSky = surroundings
+  shader.fragmentShader = 'uniform samplerCube railSky;\n' +
+    shader.fragmentShader.replace('#include <map_fragment>', `
+      vec3 patina = texture2D(map,vMapUv*vec2(.34,1.)+vec2(.31,.22)).rgb;
+      diffuseColor.rgb *= .17 + 1.03 * patina;
+    `).replace('#include <metalnessmap_fragment>', `
+      #include <metalnessmap_fragment>
+      if (vColor.r > .9 && vColor.b < .02) {
+        // Stagger the prism rows, filtering down to amber at distance.
+        vec2 p = (vMapUv - .5) * 29.;
+        float detail = 1. - smoothstep(.35,1.1,length(fwidth(p)));
+        p.x += .5 * mod(floor(p.y),2.);
+        vec2 cell = fract(p) - .5;
+        float glint = smoothstep(.22,.46,abs(cell.x) + .5 * cell.y);
+        float prism = mix(.76, .50 + .83*glint, detail);
+        float facing = abs(dot(normalize(vViewPosition),normalize(vNormal)));
+        float radius = length(vMapUv-.5);
+        float rim = smoothstep(.4,.49,radius);
+        float boss = 1.-smoothstep(.033,.048,radius);
+        diffuseColor.rgb = vColor.rgb * prism * (1.-.4*rim-.72*boss) * (.73+.37*patina.r);
+        totalEmissiveRadiance += diffuseColor.rgb * (.12 + .52*pow(facing,10.));
+        roughnessFactor = .19;
+        metalnessFactor = 0.;
+      } else {
+        metalnessFactor *= smoothstep(.03,.16,vColor.b) * smoothstep(.08,.51,patina.b);
+        roughnessFactor += .28 * (1. - patina.b);
+      }
+    `).replace('#include <lights_fragment_end>', reflectedSteel)
+}
+// The bridge meshes carry metric UVs. Keep both samples registered at
+// grazing angles, including when a rail wraps across the texture seam.
+function bridgeSurface(name: string) {
+  const map = paint(name, 1, 12)
+  const normalMap = surfaceTile(name)
+  for (const tile of [map, normalMap]) tile.wrapS = tile.wrapT = T.RepeatWrapping
+  return new T.MeshStandardMaterial({ map, normalMap, vertexColors: true, side: T.DoubleSide })
+}
+const unpackBridgeNormal = `
+  vec2 slope = (finish.rg * 255. - 128.) / 126.;
+  normal = normalize(tbn * vec3(slope, sqrt(saturate(1.-dot(slope,slope)))));
+`
+
+export const bridgeStone = bridgeSurface('bridge-cast')
+bridgeStone.onBeforeCompile = shader => {
+  shader.uniforms.moss = { value: duff }
+  shader.uniforms.damp = { value: bed }
+  shader.fragmentShader = 'uniform sampler2D moss, damp;\n' +
+    shader.fragmentShader.replace('#include <map_fragment>', `
+      #include <map_fragment>
+      vec4 finish = texture2D(normalMap, vNormalMapUv);
+      // The blue component of the vertex tint is lowest at damp toes,
+      // joints and drip edges. Let moss creep into the shaded pores.
+      vec3 mat = texture2D(moss, vMapUv*2.83).rgb;
+      float wet = texture2D(damp, vMapUv*1.41).r;
+      float growth = smoothstep(.76,1.16,wet + .53*(1.-vColor.b)
+        + .45*(1.-finish.a) + .98*(mat.g-mat.r));
+      diffuseColor.rgb *= (finish.a * 255. - 8.) / 240.;
+      diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.61,.86,.22)*(.018+.93*mat.g),growth*.89);
+    `).replace('#include <roughnessmap_fragment>', `
+      float roughnessFactor = clamp(finish.b-.24*wet+.26*growth,.36,1.);
+    `).replace('#include <normal_fragment_maps>', unpackBridgeNormal)
+}
+
+export const bridgeRail = bridgeSurface('bridge-enamel')
+export const bridgeReflection = new T.MeshLambertMaterial({ map: bridgeRail.map, vertexColors: true })
+bridgeRail.onBeforeCompile = shader => {
+  shader.uniforms.railSky = surroundings
+  shader.uniforms.flakes = { value: chips }
+  shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `
+    #include <uv_vertex>
+    vec2 phase = fract(mat2(.357,.119,-.147,.217)*instanceMatrix[3].xz);
+    vMapUv = vMapUv*(.92+.19*phase.y)+phase;
+    vNormalMapUv = vMapUv;
+  `)
+  shader.fragmentShader = 'uniform samplerCube railSky; uniform sampler2D flakes;\n' +
+    shader.fragmentShader.replace('#include <map_fragment>', `
+      #include <map_fragment>
+      vec4 finish = texture2D(normalMap, vNormalMapUv);
+      vec3 patina = texture2D(flakes, mat2(.87,.147,-.147,.87)*vMapUv).rgb;
+      float wear = 1.-smoothstep(.06,.57,patina.b);
+      float oxide = smoothstep(.075,.31,patina.r-patina.b);
+      diffuseColor.rgb *= mix(vec3(1.),patina*vec3(1.35,1.23,1.12),.095+.7*wear);
+    `).replace('#include <roughnessmap_fragment>', `
+      float roughnessFactor = clamp(finish.b+.28*oxide-.13*(1.-vColor.r),.23,.94);
+    `).replace('#include <metalnessmap_fragment>', `
+      // Darker, bare galvanized collars and the village tubes are more
+      // reflective than the white paint and its oxidised fasteners.
+      float zinc = 1.-smoothstep(.38,.93,vColor.r);
+      float metalnessFactor = max(.69*zinc,(finish.a*255.-8.)/240.)*(1.-oxide);
+    `).replace('#include <normal_fragment_maps>', unpackBridgeNormal)
+      .replace('#include <lights_fragment_end>', reflectedSteel)
 }
 const grass = paint('kaya')
 const pasture = paint('grass', 1, 4)
@@ -854,7 +992,7 @@ roadMaterial.onBeforeCompile = shader => {
   shader.uniforms.skylight = skylight
   shader.uniforms.rearLight = rearLight
   shader.uniforms.hardSurfaces = { value: hardSurfaces }
-  const tiles = { shoulder, slab, asphalt, patches, humus, bed, clay, clayNormal }
+  const tiles = { shoulder, asphaltSurface, asphalt, patches, humus, bed, clay, clayNormal }
   for (const [name, value] of Object.entries(tiles)) shader.uniforms[name] = { value }
   shader.uniforms.canopyShade = { value: canopyShade }
   const varyings = 'varying vec4 vWear; varying vec3 vGround; varying float wetness;\n'
@@ -893,7 +1031,7 @@ roadMaterial.onBeforeCompile = shader => {
       float scuff = texture2D(bed,vec2(x*.34,s*.087)).r;
       float patchiness = (hollow-.5)*.49;
       float forest = (1.-smoothstep(392.,515.,world.x))*(1.-smoothstep(455.,560.,world.y));
-      float gravelArea = 1.-smoothstep(.15,.83,max(vWear.z,vWear.w));
+      float gravelArea = 1.-smoothstep(.15,.83,vWear.z);
       float damp = wetness*gravelArea;
       float canopy = shelter(world);
       float drift = track - .13*sin(.16*s+x) + .27*(scuff-.5);
@@ -938,19 +1076,77 @@ roadMaterial.onBeforeCompile = shader => {
       dirt = mix(dirt, (dirt*vec3(.87,.94,1.045) + vec3(.115,.114,.117)*(.61+grit)) *
         (1.-.12*traffic),crest);
       vec3 deck = dirt;
-      vec2 slabUV=mat2(.255,.091,-.091,.255)*world;
-      if (vWear.w > .01) {
-        // Weathered slabs with transverse expansion joints on the high bridge.
-        deck = texture2D(slab,slabUV,-.41).rgb * vec3(.91,.966,1.018);
+      // The road mesh carries the distance inside the nearest joint. The
+      // concrete underneath the gravel starts sharply at the steel strip.
+      // Fines carried over it thin out over several metres, faster in the
+      // swept wheel paths and much more slowly in the lee of each curb.
+      float depthOnDeck = vWear.w;
+      float concrete = 0.;
+      float dampFilm = 0.;
+      vec4 slabProfile = vec4(.5);
+      if (depthOnDeck > -9.) {
         float stain = texture2D(bed,world*.287).r;
-        float dirtLine = smoothstep(3.97,5.69,edge+.54*patchiness+.37*stain);
-        float tread=smoothstep(.22,.8,stain+.29*cut)*(.71*worn+.31*slide);
-        deck *= (1.03+1.14*patchiness)*(1.-.46*dirtLine-.16*tread-.087*traffic);
-        deck = mix(deck,loam,clamp(.18*tread+.28*dirtLine,0.,.53));
-        float seam = abs(fract((s + 1.) / 7. + .5) - .5) * 7.;
-        float aa = max(.01, fwidth(s));
-        deck *= 1. - .48 * (1. - smoothstep(.014, .014 + aa, seam)) * (.04 / (.04 + aa));
-        deck = mix(deck, chips, .46 * smoothstep(4.5, 6., edge + .7 * patchiness));
+        float scatter = texture2D(bed,world*1.63).r;
+        float swept = saturate(.76*worn+.31*slide+.17*cut);
+        float verge = smoothstep(3.83,5.86,edge+.41*patchiness+.42*(stain-.5));
+        float scatterEdge = 5.1*(scuff-.5)+5.2*(stain-.5)+2.35*(scatter-.5)
+                          + 3.1*(grit-.14)+1.35*(stones.g-.22);
+        float carry = depthOnDeck + scatterEdge + 1.65*swept-2.85*verge;
+        float exposed = smoothstep(-.4,4.4,carry);
+        float dust = 1.-smoothstep(.0,12.,depthOnDeck+scatterEdge);
+        concrete = smoothstep(-.65,.4,depthOnDeck)*mix(exposed,1.,.27);
+        concrete *= 1.-.26*dust*(1.-swept);
+
+        // A little slurry gets polished into the deck. Preserve the actual
+        // grains and their relief in the deeper deposits beside the drains.
+        float gutter = smoothstep(4.64,5.99,edge+.69*(stain-.5)+.53*(scatter-.5)+.47*patchiness);
+        concrete *= 1.-.94*gutter;
+        // A broken fringe of grit bridges the wet approach and the dry
+        // slab. Pick out light aggregate through the darker mud film.
+        float fringe = 1.-smoothstep(.2,8.5,abs(depthOnDeck)*clamp(1.+.12*scatterEdge,.56,1.56));
+        fringe *= smoothstep(-9.,-5.,depthOnDeck);
+        float shale = smoothstep(.34,.61,stones.r+.29*grit+.18*(scatter-.5));
+        float scree = max(fringe*(.29+.71*shale)*(.94-.57*swept),
+                          gutter*shale*.8*smoothstep(-3.,.5,depthOnDeck));
+        dirt = mix(dirt,stones*vec3(.72,.72,.69),scree);
+        // Dark, mossy fines in the lee of the curb. Scatter pushes the
+        // toe of the deposit in and out along the run.
+        float toe = smoothstep(5.36,5.87,edge+.44*(scatter-.5)+.47*(stain-.5));
+        dirt = mix(dirt,litter*vec3(1.62,2.1,1.16),toe*smoothstep(-1.,1.,depthOnDeck)*.78);
+        mud *= (1.-concrete)*(1.-scree);
+        pools *= (1.-scree)*(1.-concrete)*(1.-smoothstep(-.4,2.4,depthOnDeck));
+        // Transverse broom finish and staggered pours. Contrast against a
+        // coarser mip isolates thin fractures from broad old repair patches.
+        vec2 slabUV = vec2(x,-s)/6.7;
+        slabUV.x += .347*floor((s+1.)/7.);
+        slabProfile = texture(hardSurfaces,vec3(slabUV,1.));
+        vec3 slab = sRGBTransferEOTF(texture(hardSurfaces,vec3(slabUV,0.),-.41)).rgb;
+        vec2 fractureUV = vec2(x+.47*sin(s*.53),s+.24*sin(x*2.15))/vec2(12.,8.);
+        float base = texture2D(patches,fractureUV,3.).r;
+        float split = texture2D(patches,fractureUV,-.45).r;
+        float cracks = smoothstep(.034,.12,base-split);
+        float wash = smoothstep(.37,.69,.48*stain+.32*hollow+.27*scuff+.19*(scatter-.5)
+                         +.18*(.5-slabProfile.a)+.19*verge+.13*dust);
+        float rubbed = swept*smoothstep(.22,.85,stain+.27*cut+.08*scatter);
+        float seam = abs(fract((s+1.+.037*(scatter-.5))/7.+.5)-.5)*7.;
+        float aa = max(.01,fwidth(s));
+        float lip = 1.-smoothstep(.02,.16+.12*stain,seam);
+        float gap = (1.-smoothstep(.013,.013+aa,seam))*(.04/(.04+aa));
+        float pores = smoothstep(.46,.79,.49*wash+.21*scatter+.68*(.5-slabProfile.a));
+        deck = slab * vec3(.71,.797,.886) * (.91+1.44*patchiness);
+        deck *= 1.-.43*wash-.13*rubbed-.16*verge;
+        deck = mix(deck,stones*vec3(.62,.67,.71),.58*pores);
+        deck = mix(deck,loam,.13*rubbed+.17*wash+.28*dust+.19*verge);
+        // Runoff leaves streaks downhill and small, irregular islands of
+        // dried sediment where tires break up the film.
+        float runoff = texture2D(bed,vec2(.52*x,.121*s)+.18*stain).r;
+        float residue = smoothstep(.55,.79,.51*runoff+.26*scuff+.4*scatter+.16*verge);
+        deck = mix(deck, fines*vec3(.78,.74,.69), residue*(.29+.34*dust));
+        deck *= 1.-.24*wash*smoothstep(.35,.8,runoff);
+        deck *= (1.-.69*cracks)*(1.-.53*gap-.21*lip);
+        deck *= 1.-.43*smoothstep(5.33,5.88,edge+.07*stain);
+        dampFilm = wetness*concrete*wash*(.18+.21*dust+.14*rubbed+.11*lip);
+        slabProfile.b = clamp(slabProfile.b-.33*dampFilm-.12*rubbed+.14*pores,.32,.94);
       }
       vec3 paved = dirt;
       if (vWear.z > .01) {
@@ -985,30 +1181,30 @@ roadMaterial.onBeforeCompile = shader => {
         paved = mix(paved, chips, .84 * smoothstep(5.16, 6.19, erosion));
       }
       float joint = .85 * patchiness + .34 * (stones.r - .50);
-      diffuseColor.rgb *= mix(dirt, deck, smoothstep(.35, .65, vWear.w + joint));
+      diffuseColor.rgb *= mix(dirt, deck, concrete);
       diffuseColor.rgb = mix(diffuseColor.rgb, paved, smoothstep(.32, .68, vWear.z + joint));
     `
       )
       .replace(
         '#include <normal_fragment_maps>',
         `
-      vec4 profile = vWear.z>0. ? texture(hardSurfaces,vec3(world/3.1,0.)) : vec4(.5);
-      if(vWear.w>0.)profile=texture(hardSurfaces,vec3(slabUV,1.));
+      vec4 profile = vWear.z>0. ? texture2D(asphaltSurface,world/3.1) : vec4(.5);
+      if(concrete>0.)profile=slabProfile;
       // Asphalt is surveyed in world XZ. The earth follows the road's
       // changing tangent, including the mirrored boundaries of each tile.
       vec2 slope = profile.xy*2.-1.;
-      if(vWear.w>0.)slope=mat2(.942,-.336,.336,.942)*slope;
+      if(concrete>0.)slope=vec2(-slope.y,slope.x);
       vec3 micro = mat3(viewMatrix)*vec3(slope.x,0.,slope.y);
       float rough = profile.b;
       float height = profile.a;
-      if (!sealed && vWear.w<1.) {
+      if (!sealed && concrete<1.) {
         vec4 gritMap = texture2D(normalMap,rutUV);
         vec2 grain = (gritMap.rg*2.-1.)*(1.-2.*mod(floor(rutUV),2.));
         vec2 claySlope = (silt.rg*2.-1.)*(1.-2.*mod(floor(clayUV),2.));
         vec2 bump = mix(grain,claySlope,mud)*(.78-.31*traffic);
         bump.x -= sign(drift)*wheels*exp(-wheels*wheels*12.)*.79*mud;
         bump.x += .037*sin(37.*drift+scuff)*traffic;
-        float solid=max(vWear.z,vWear.w);
+        float solid=max(vWear.z,concrete);
         micro = mix(tbn*vec3(bump*(1.-.978*pools),0.),micro,solid);
         rough = mix(mix(gritMap.b,silt.b,mud),rough,solid);
         height = mix(mix(gritMap.a,silt.a,mud),height,solid);
@@ -1027,7 +1223,7 @@ roadMaterial.onBeforeCompile = shader => {
       vec3 surroundings = sealed ? vec3(0.) : textureLod(roadReflection,reflected,6.2*rough).rgb;
       vec3 mist = vec3(.025,.034,.04) * smoothstep(-.05,.26,reflected.y);
       surroundings += mist;
-      float wet = (pools*.93 + mud*(.066+.21*traffic+.12*clods))*(1.-smoothstep(20.,62.,length(vViewPosition)));
+      float wet = (dampFilm + pools*.93 + mud*(.066+.21*traffic+.12*clods))*(1.-smoothstep(20.,62.,length(vViewPosition)));
       vec3 halfRay = normalize(eye + directionalLights[0].direction);
       // GGX distribution with Schlick visibility for grains and standing water.
       float nh = saturate(dot(normal,halfRay));

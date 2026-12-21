@@ -5,6 +5,7 @@ import {
   wrap,
   at,
   bridges,
+  chevronPosts,
   frame,
   ground,
   length,
@@ -145,6 +146,25 @@ test('guardrails keep the full driving surface open through bends', () => {
       assert.ok(nearby(mid.x, mid.z).d >= offset - 0.2)
     }
   }
+})
+
+test('chevrons follow the outside of tight bends in groups of at least three', () => {
+  const directions = new Set<number>()
+  for (const rail of rails) {
+    const bays = Math.round(rail.run / 4)
+    const signs = chevronPosts(rail, bays)
+    for (const i of signs) {
+      assert.ok(i >= 0 && i <= bays && i % 3 === 0)
+      if (!signs.has(i - 3)) assert.ok(signs.has(i + 3) && signs.has(i + 6))
+      const s = rail.start + (i * rail.run) / bays
+      const road = frame(s)
+      // The centre of the bend lies on the same side as the chord midpoint.
+      const chord = at(s - 12).lerp(at(s + 12), 0.5).sub(road.p)
+      assert.ok(chord.dot(road.right) * rail.side < 0)
+      directions.add(rail.side)
+    }
+  }
+  assert.deepEqual(directions, new Set([-1, 1]))
 })
 
 test('cached route coefficients match the original spline through every segment and lap seam', () => {

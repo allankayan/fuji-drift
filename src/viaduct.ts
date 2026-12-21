@@ -1,6 +1,8 @@
 import * as T from 'three'
-import { Props, V } from './geometry.ts'
-import { bridgeClearance, bridges, frame } from './map.ts'
+import { Grid, Props, V, color } from './geometry.ts'
+import { jointGravel } from './materials.ts'
+import { bridgeClearance, bridges, frame, meters, roadProfile, smooth } from './map.ts'
+import { relief } from './ride.ts'
 
 const up = new V(0, 1, 0)
 
@@ -35,37 +37,14 @@ export function expansionJoint(props: Props, station: number) {
   }
 }
 
-function cap(props: Props, station: number, side: number, end: number) {
+function verge(props: Props, station: number, side: number, end: number) {
   const { dir, right, offset } = frame(station)
-  const angle = Math.atan2(-dir.z, dir.x)
   const root = offset((bridgeClearance + 0.462) * side)
   const position = (t: number, u = 0) =>
     root
       .clone()
       .addScaledVector(dir, end * t)
       .addScaledVector(right, u)
-  const dark = 0x34342e,
-    bronze = 0x806241
-  props.place('stainedStone', root.x, root.y + 0.69, root.z, 1.116, 1.795, 0.884, 0xebe6d9, angle)
-  props.place('stainedStone', root.x, root.y + 1.605, root.z, 1.153, 0.103, 0.921, 0xb8b8a7, angle)
-  const plaquette = position(0.559)
-  props.place('fitting', plaquette.x, root.y + 1.059, plaquette.z, 0.057, 0.37, 0.57, bronze, angle)
-  const inset = position(0.581)
-  props.place('fitting', inset.x, root.y + 1.059, inset.z, 0.025, 0.307, 0.512, dark, angle)
-  const axis = new T.Quaternion().setFromUnitVectors(up, dir)
-  for (const u of [-0.22, 0.22])
-    for (const h of [0.943, 1.175]) {
-      const bolt = position(0.596, u)
-      props.place('peg', bolt.x, root.y + h, bolt.z, 0.027, 0.02, 0.027, 0x9a8f69, axis)
-    }
-  for (const [t, h, w, color] of [
-    [0.562, 0.171, 0.228, 0x3c3930],
-    [0.586, 0.136, 0.196, 0xa8936d],
-    [0.598, 0.104, 0.157, 0xff950f]
-  ]) {
-    const lamp = position(t)
-    props.place('fitting', lamp.x, root.y + 1.385, lamp.z, 0.033, h, w, color, angle)
-  }
   // Scree, moss and ferns break up the bare end of each sill.
   for (let i = 0; i < 26; i++) {
     const t = 0.36 + 0.184 * i
@@ -80,79 +59,108 @@ function cap(props: Props, station: number, side: number, end: number) {
   }
 }
 
-export function viaduct(props: Props, railOffset: number) {
-  const { s, half } = bridges[0]
-  function tube(a: T.Vector3, b: T.Vector3, diameter: number, tint: number) {
-    const mid = a.clone().lerp(b, 0.5),
-      axis = b.clone().sub(a)
-    const rotation = new T.Quaternion().setFromUnitVectors(up, axis.clone().normalize())
-    props.place('pipe', mid.x, mid.y, mid.z, diameter, axis.length() + 0.004, diameter, tint, rotation)
+// The steel traps fines at both sides. A low, irregular ridge crosses
+// the nosing near the gutters, falling below the road in the tire paths.
+// Reuse this surface for positioning the larger individual chips.
+function ridgeHeight(end: number, x: number, along: number) {
+  if (Math.abs(along) > 0.6) return 0
+  const edge = Math.abs(x)
+  const ripples = Math.sin(4.6 * x + end) + 0.6 * Math.cos(12.7 * x - end) + 0.34 * Math.sin(37 * x)
+  const drift = smooth(edge, 2.8, bridgeClearance) * (0.036 + 0.024 * ripples)
+  const center = 0.028 * (1 - smooth(edge, 0, 0.64))
+  const width = 0.22 + drift * 3.1 + 0.036 * ripples
+  const shoulder = Math.abs(along + 0.045 * Math.sin(x * 11) + 0.054 * end)
+  const grain = 0.004 * Math.sin(81 * x + 27 * along) * Math.cos(22 * x - 62 * along)
+  return (0.012 + drift + center) * (1 - smooth(shoulder, 0.02, width)) + grain - 0.009
+}
+
+function trappedGravel(props: Props, station: number, end: number) {
+  // Sample every 3.5 cm across the road and 4.6 cm along it.
+  const halfRows = 146, halfColumns = 11
+  const ridge = new Grid(2 * halfColumns + 1)
+  const { p, right, dir } = frame(station)
+  for (let i = 0; i <= 2 * halfRows; i++) {
+    const x = bridgeClearance * (i / halfRows - 1)
+    for (let j = -halfColumns; j <= halfColumns; j++) {
+      const along = j * 0.053
+      const h = ridgeHeight(end, x, along)
+      const q = p.clone().addScaledVector(right, x).addScaledVector(dir, along)
+      const tint = color(0xb49c83, 0.33 + smooth(h, 0, 0.06) * 0.44)
+      ridge.add(q.x, q.y + h, q.z, tint, q.x / 2.95, q.z / 2.95)
+    }
   }
-  const ivory = 0xfffaeb
-  for (const side of [-1, 1]) {
-    for (const end of [-1, 1]) cap(props, s + end * half, side, end)
-    for (let i = -half; i < half; i += 2) {
-      const f = frame(s + i)
-      const foot = f.offset(side * railOffset)
-      const next = frame(s + i + 2).offset(side * railOffset)
-      const yaw = Math.atan2(-f.dir.z, f.dir.x)
-      const mid = foot.clone().lerp(next, 0.5)
-      const rotation = new T.Quaternion().setFromEuler(new T.Euler(0, yaw, Math.asin(f.dir.y), 'YXZ'))
-      const d = new T.Quaternion().setFromUnitVectors(up, f.dir)
-      props.place(
-        'stainedStone',
-        mid.x,
-        mid.y + 0.047,
-        mid.z,
-        foot.distanceTo(next) + 0.016,
-        0.428,
-        0.68,
-        0xefe9dc,
-        rotation
-      )
-      // A saddle and anchor plate under the upright, with exposed nuts.
-      if (i > -half) {
-        const q = foot.clone().addScaledVector(f.right, side * 0.075)
-        props.place('fitting', q.x, q.y + 0.284, q.z, 0.315, 0.058, 0.337, 0x65594a, yaw)
-        for (const x of [-0.107, 0.107])
-          for (const z of [-0.117, 0.117]) {
-            const a = q.clone().addScaledVector(f.dir, x).addScaledVector(f.right, z)
-            props.place('peg', a.x, a.y + 0.329, a.z, 0.048, 0.047, 0.048, 0x714734)
-          }
-        tube(q.clone().addScaledVector(up, 0.301), q.clone().addScaledVector(up, 1.399), 0.144, ivory)
-        props.place('peg', q.x, q.y + 1.42, q.z, 0.163, 0.044, 0.163, 0x8c8272)
-      }
-      for (const h of [0.596, 0.953, 1.34]) {
-        const a = foot.clone().addScaledVector(up, h)
-        const b = next.clone().addScaledVector(up, h)
-        const width = h > 1.3 ? 0.139 : 0.084
-        tube(a, b, width, ivory)
-        if (i === -half) continue
-        props.place('pipe', a.x, a.y, a.z, width + 0.036, 0.246, width + 0.036, 0xe3d7be, d)
-        for (const sign of [-1, 1]) {
-          const collar = a.clone().addScaledVector(f.dir, 0.117 * sign)
-          props.place('peg', collar.x, collar.y, collar.z, width + 0.041, 0.019, width + 0.041, 0x945630, d)
-        }
-      }
-      // Fine gravel kicked outwards from the paths of the tires.
-      for (let j = 0; j < 12; j++) {
-        const angle = i * 84.295 + j * 1.62 + side
-        if (Math.cos(i * 1.82 + side) + Math.sin(angle * 21.88) < -0.43) continue
-        const reach = 5.79 - 0.19 * Math.sin(angle + 2.6) ** 2 - 1.11 * Math.cos(21.3 * angle) ** 8
-        const pos = f.offset(reach * side).addScaledVector(f.dir, 0.92 + 0.946 * Math.cos(angle * 0.73))
-        const size = 0.022 + 0.063 * Math.sin(angle * 7.42) ** 4
+  ridge.mesh(props.details, jointGravel)
+}
+
+// Lay down little fans of loose aggregate across the steel and into the
+// gutters. Use the same line as the tire polish in the road material. The
+// local seed keeps the scenery elsewhere independent of this scatter.
+export function deckDebris(props: Props, station: number, line: number, depth: number) {
+  let seed = Math.round(station * 36871)
+  const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+  const stone = [0x938678, 0xcac0ad, 0x918e85, 0xfff3d9, 0x6f665e, 0xe7d5b9]
+  const leaves = [0x785031, 0x9b713a, 0x765735, 0xc59553, 0x655f28]
+  const entry = 1 - smooth(Math.abs(depth), 0.6, 8)
+  const clusters = Math.floor(4 + 30 * entry + 19 * Math.max(0, 1 - Math.abs(depth)))
+
+  for (let i = 0; i < clusters; i++) {
+    const gutter = i < 4
+    const side = i % 2 ? 1 : -1
+    const center = side * (gutter ? 5.77 - 1.22 * rand() ** 3 : 5.79 * rand())
+    const wheel = Math.abs(Math.abs(center - line) - 1.04)
+    const clearance = smooth(wheel, 0.12, 0.57)
+    if (!gutter && rand() > 0.14 + 0.86 * clearance) continue
+    const count = 2 + Math.floor(8 * rand())
+    const start = station + rand() - 0.5
+    for (let n = 0; n < count; n++) {
+      const x = center + (rand() - rand()) * 0.32
+      if (Math.abs(x) > bridgeClearance - 0.026) continue
+      const s = start + (rand() - rand()) * 0.46
+      const f = frame(s)
+      const p = f.offset(x)
+      const end = Math.sign(s - bridges[0].s)
+      const along = s - (bridges[0].s + end * bridges[0].half)
+      const iron = Math.abs(along) < 0.19 ? 0.016 : 0
+      // Let the chips rest on the raised angle irons at the expansion joint.
+      p.y += roadProfile(s, x) + relief(s, x) / meters + Math.max(iron, ridgeHeight(end, x, along))
+      const size = 0.016 + (0.024 + 0.051 * clearance) * rand() ** 2.8
+      if (gutter && rand() < 0.43) {
+        const rotation = new T.Quaternion().setFromUnitVectors(up, f.right.cross(f.dir).normalize())
+        rotation.multiply(new T.Quaternion().setFromAxisAngle(up, rand() * Math.PI))
+        const length = 0.048 + 0.094 * rand()
+        props.place(
+          'fallenPetal',
+          p.x,
+          p.y + 0.007,
+          p.z,
+          length,
+          1,
+          length * (0.19 + 0.35 * rand()),
+          leaves[Math.floor(rand() * leaves.length)],
+          rotation
+        )
+      } else {
         props.place(
           'pebble',
-          pos.x,
-          pos.y + 0.005,
-          pos.z,
+          p.x,
+          p.y + size * 0.07,
+          p.z,
           size,
-          0.41 * size,
-          size * 1.21,
-          j % 2 ? 0x847361 : 0x57524c,
-          angle
+          size * 0.48,
+          size * (0.79 + 0.61 * rand()),
+          stone[Math.floor(rand() * stone.length)],
+          rand() * Math.PI * 2
         )
       }
     }
+  }
+}
+
+export function viaduct(props: Props) {
+  const { s, half } = bridges[0]
+  for (const end of [-1, 1]) {
+    const station = s + end * half
+    trappedGravel(props, station, end)
+    for (const side of [-1, 1]) verge(props, station, side, end)
   }
 }
