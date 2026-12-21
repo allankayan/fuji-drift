@@ -6,15 +6,15 @@ import { channelBed, gravelFans, riverBar, riverStairs, riverWakes, streamLevel,
 import { stackStones } from './stonework.ts'
 import { terrainDetail } from './terrain-detail.ts'
 import * as T from 'three'
-import { bed as ripples, riverGravel, clouds, eastRidge, westRidge, westernPass, kohan, panorama, terrain, riverTerrain, riceLeaf, riceSurface, mudbank, retainingWall, fieldstone } from './materials.ts'
+import { bed as ripples, riverGravel, kohan, terrain, riverTerrain, riceLeaf, riceSurface, mudbank, retainingWall, fieldstone } from './materials.ts'
 import { Grid, Props, color, pick, random } from './geometry.ts'
-import { bridges, frame, paddies, inPaddy, ground, lookout, millEdge, nearby, piers, river, shopEdge, shore, smooth, turnoutEdge, vergeDistance, water, width } from './map.ts'
+import { bridges, frame, paddies, inPaddy, ground, millEdge, nearby, piers, river, shopEdge, shore, smooth, turnoutEdge, vergeDistance, water, width } from './map.ts'
 import { canopyShade, castShade, shadeGLSL } from './light.ts'
 import { landStep } from './grass.ts'
 import { netRacks } from './gardens.ts'
 import { field, woodland } from './planting.ts'
 import { openWater, swellVertex, waterLight } from './lake.ts'
-import { skylight, goldenHour, villageLight, sunRadius } from './daylight.ts'
+import { skyShader, skyUniforms } from './horizon.ts'
 import { halfWidth } from './jetty.ts'
 
 function landShade(x: number, z: number, h: number, d: number) {
@@ -97,9 +97,9 @@ export function landscape(scene: T.Scene, props: Props) {
   const lake = new Grid(331)
   for (let j = 0; j <= 96; j++)
     for (let i = 0; i <= 330; i++) {
-      const x = -900 + i * 10 + Math.sign(i - 165) * Math.max(0, Math.abs(i - 165) - 140) ** 2 * 5,
+      const x = -900 + i * 10 + Math.sign(i - 165) * Math.max(0, Math.abs(i - 165) - 140) ** 2 * 9,
         coast = shore(x),
-        z = j === 0 ? 730 : coast + 2 * (j - 5) + 3.8 * Math.max(0, j - 60) ** 2,
+        z = j === 0 ? 730 : coast + 2 * (j - 5) + 5.3 * Math.max(0, j - 60) ** 2,
         depth = z - coast
       const shallow = color(0x688d85).lerp(color(0x366778), smooth(depth, 0, 45))
       lake.add(x, 0, z, shallow.lerp(color(0x1e4265), smooth(depth, 18, 151)),depth,0)
@@ -129,13 +129,8 @@ export function landscape(scene: T.Scene, props: Props) {
   const waterMat = new T.ShaderMaterial({
     uniforms: {
       ...waterLight,
-      skylight, goldenHour, villageLight,
+      ...skyUniforms,
       time: { value: 0 },
-      skyMap: { value: panorama },
-      clouds: { value: clouds },
-      westRidge: { value: westRidge },
-      westernPass: { value: westernPass },
-      eastRidge: { value: eastRidge },
       contacts: { value: contacts },
       canopyShade: { value: canopyShade },
       current: { value: ripples },
@@ -180,6 +175,7 @@ export function landscape(scene: T.Scene, props: Props) {
           #include <colorspace_fragment>
           return;
         }
+        if (length(pos.xz-basin) > shoreRadius) discard;
         float shade = 0.;
         if (!inRiver && pos.z < ${Math.ceil(Math.max(...piers.map(p => p.end)) + 9)}.) {
           vec2 ripple = pos.xz + .23*sin(pos.zx*2.6+sin(pos.xz*.84)+time*.8);
@@ -467,132 +463,4 @@ export function landscape(scene: T.Scene, props: Props) {
   }
   rocks.flush()
   return waterMat.uniforms.time
-}
-
-// Project the painting around the southern bearing. Continue the cloud
-// banks around the other three sides without repeating the peak.
-const skyShader = `
-  uniform sampler2D skyMap, clouds, eastRidge, westRidge, westernPass;
-  uniform vec4 skylight;
-  uniform float goldenHour, villageLight;
-  vec3 skyColor(vec3 ray, bool showDisc) {
-    vec3 d = normalize(ray);
-    float bearing = atan(cameraPosition.x - 600., 5260. - cameraPosition.z);
-    float a = atan(-d.x,d.z) - bearing;
-    a = atan(sin(a),cos(a));
-
-    float u = .5 + a / 1.24;
-
-    float elevation = asin(clamp(d.y,-1.,1.));
-    float v = .04 + (elevation + cameraPosition.y / 3900.) * 3.11;
-    // Allow a little more sky above Fuji from the high north ridge.
-    float high = 1.-smoothstep(25.,140.,distance(cameraPosition.xz,vec2(${lookout.x},${lookout.z})));
-    float peakV = v + (.103+.125*high)*(v-.05);
-    vec3 sky = texture2D(skyMap,clamp(vec2(u,peakV),.005,.998)).rgb;
-    // A second bank of cumulus above the west shoulder. Extract the
-    // bright tops from the far edge of the same photographic panorama.
-    if (high > 0. && a < -.06 && a > -.56) {
-      vec2 uv = vec2(.91 + (a+.33)*.55, .184 + .765*v);
-      vec3 cloud = texture2D(skyMap,uv).rgb;
-      float fringe = smoothstep(.265,.49,cloud.r) * smoothstep(.35,.52,v);
-      fringe *= (1.-smoothstep(.937,.998,uv.x))*smoothstep(-.56,-.44,a);
-      fringe *= smoothstep(.44,.55,v-1.08*(a+.33));
-      sky = mix(sky,cloud,high*fringe);
-    }
-    sky = mix(sky,sky*vec3(.89,1.015,1.091)+vec3(.013,.029,.058),high*(1.-smoothstep(.2,.6,v)));
-    float sweep = a < 0. ? a+6.283185 : a;
-    // The seams overlap behind the cedar ridges. Each side of the lake
-    // has its own skyline. No mirroring as the camera passes due north.
-    vec2 westUV = vec2(1.-(sweep-.41)*.347, .012+v*.876);
-    vec2 northUV = vec2((sweep-2.94)*.352, .023+v*.947);
-    vec3 west = texture2D(westRidge,clamp(westUV,.003,.997)).rgb;
-    vec3 north = texture2D(clouds,clamp(northUV,.003,.997)).rgb;
-    // Continue the ridge up to the saddle behind Cherry Lane. Project
-    // from a fixed bearing for the distant range. Keep the shoreline of
-    // the same height in the direct view, wet roads and lake reflections.
-    float pass = atan(-d.x,d.z);
-    vec2 passUV=vec2(1.-.55*(pass-.65),.012+1.066*v);
-    float margin=min(passUV.x,1.-passUV.x);
-    // Both panoramas have foothills on their ends. Match the silhouette
-    // heights there so the sky never shows through the middle of a hill.
-    passUV.y+=max(0.,v)*(1.-smoothstep(0.,.265,margin))*mix(1.17,1.46,passUV.x);
-    vec3 saddle=texture2D(westernPass,clamp(passUV,.003,.997)).rgb;
-    saddle=mix(saddle, vec3(.083,.24,.63), smoothstep(.83,.993,passUV.y));
-    float ridgeBlend=smoothstep(.003,.081,margin);
-    float cloudBlend=smoothstep(.125,.37,margin);
-    west=mix(west,saddle,mix(ridgeBlend,cloudBlend,smoothstep(.418,.824,passUV.y)));
-    vec3 hills = mix(west, north, smoothstep(2.98,3.37,sweep));
-    float haze = 1.-smoothstep(.14,.66,v);
-    hills = mix(hills*vec3(.92,.9,.87),vec3(.235,.324,.47),.24*haze);
-    sky = mix(sky,hills,smoothstep(.46,.606,abs(a)));
-    // The eastern range rises above the near foothills at the summit.
-    // Use the same compass bearing for the sky, cube probe and water.
-    float azimuth = atan(d.z,d.x);
-    float summit = 1.-smoothstep(80.,225.,distance(cameraPosition.xz,vec2(882.,155.)));
-    float bridge = 1.-smoothstep(107.,223.,distance(cameraPosition.xz,vec2(652.,208.)));
-    float ridge = (1.-smoothstep(.35,.52,abs(azimuth-.134))) * max(bridge,summit);
-    // Let the eastern shore show below the distant peaks on the viaduct.
-    ridge *= mix(1.,smoothstep(-.043,.005,elevation),bridge);
-    vec2 uvEast = vec2(.5+(azimuth-.134)*.945,.061+elevation*2.68);
-    vec3 mountains = texture2D(eastRidge,clamp(uvEast,.003,.997)).rgb;
-    // Match clear blue portions to the zenith gradient while keeping
-    // the white cloud edges intact.
-    float blue = smoothstep(.13,.5,mountains.b-mountains.r);
-    mountains = mix(mountains*.83+vec3(.051,.061,.071),vec3(.115,.315,.68),
-      blue*smoothstep(.48,.97,uvEast.y));
-    sky = mix(sky,mountains,ridge);
-    // Match the luminance of the bare sky, preserving the top edges of
-    // the cumulus. Use elevation for zenith colour, independent of heading.
-    vec3 zenith = mix(vec3(.071,.233,.59),vec3(.018,.089,.29),smoothstep(.11,.88,elevation));
-    float clear = smoothstep(.109,.372,sky.b-sky.r);
-    sky = mix(sky,zenith,max(clear*smoothstep(.52,1.05,v),smoothstep(.89,1.19,v)));
-    float toward = 1.-min(1.,dot(d,skylight.xyz));
-    sky = mix(sky,vec3(.44,.481,.535),(.36-.24*goldenHour)*skylight.w);
-    // Resolve the solar limb separately from the atmospheric aureole.
-    float radius = length(d-skylight.xyz);
-    float edge = max(.0004, .65*fwidth(radius));
-    float disc = 1.-smoothstep(${sunRadius}-edge,${sunRadius}+edge,radius);
-    // Keep headroom in the backlit clouds for the bright disc and spikes.
-    float backlight = exp(-toward*(6.+4.4*villageLight));
-    vec3 sunTint = mix(vec3(.69,.56,.4),vec3(.84,.80,.78),villageLight);
-    sky *= mix(vec3(1.),sunTint,backlight);
-    // Dry air above the lake reveals more blue between the sunlit
-    // cumulus. Keep the low range and clouds at their original values.
-    float blueSky = smoothstep(.042,.246,sky.b-sky.r)*smoothstep(.247,.59,v);
-    sky = mix(sky, sky*vec3(.33,.65,.906), blueSky*villageLight*backlight);
-    vec3 gleam = mix(vec3(1.,.626,.276),vec3(1.,.45,.16),goldenHour);
-    gleam = mix(gleam,vec3(1.,.769,.508),villageLight);
-    float halo = (.25-.201*villageLight)*backlight + (.19-.052*villageLight)*exp(-toward*115.) + .35*exp(-radius*61.);
-    // The lake integrates the disc separately over the wave slopes.
-    return sky+gleam*halo+vec3(10.,8.7,6.1)*(showDisc ? disc : 0.);
-  }
-`
-
-export function horizon(scene: T.Scene) {
-  const sky = new T.Mesh(
-    new T.SphereGeometry(8600, 48, 24),
-    new T.ShaderMaterial({
-      uniforms: { skylight, goldenHour, villageLight, skyMap: { value: panorama }, clouds: { value: clouds }, eastRidge: { value: eastRidge }, westRidge: { value: westRidge }, westernPass: { value:westernPass } },
-      side: T.BackSide,
-      depthWrite: false,
-      // Pin the panorama to the far plane even for the short-range reflection probe.
-      vertexShader: `varying vec3 dir;
-        void main(){
-          dir=position;
-          vec4 clip=projectionMatrix*vec4(mat3(viewMatrix)*dir,1.);
-          gl_Position=clip.xyww;
-        }`,
-      fragmentShader: `
-        ${skyShader}
-        varying vec3 dir;
-        void main(){
-          gl_FragColor=vec4(skyColor(dir,true),1.);
-          #include <colorspace_fragment>
-        }`
-    })
-  )
-  // Depth-test the distant panorama after opaque surfaces and before glass.
-  sky.renderOrder = 5
-  scene.add(sky)
-  return sky
 }

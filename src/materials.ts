@@ -49,11 +49,8 @@ function normalTile(name: string) {
   return map
 }
 
-export const panorama = paint('summit')
-export const clouds = paint('misaka')
-export const westRidge = paint('aokigahara')
-export const westernPass = paint('yamanami')
-export const eastRidge = paint('kaido')
+export const daySky = paint('day-sky', 1, 1)
+export const ranges = paint('ranges', 1, 1)
 const gravel = paint('alluvial', 1, 12)
 // XY tangent normal, roughness or cavity, and height share a sampler (surface.mjs).
 function surfaceTile(name: string) {

@@ -142,9 +142,9 @@ export const openWater = `
     // At grazing angles a neighbouring wave masks facets facing below
     // the horizon. Blend those into the blue light between the crests.
     float exposed = smoothstep(-.11,.145,bounced.y);
-    vec3 sky = skyColor(vec3(bounced.x,abs(bounced.y),bounced.z),false);
+    vec3 sky = skyColor(vec3(bounced.x,abs(bounced.y),bounced.z),pos,false);
     vec3 environment = mix(vec3(.023,.076,.166),sky,exposed);
-    environment = mix(environment,vec3(.102,.202,.374),.63*unresolved);
+    environment = mix(environment,vec3(.102,.202,.374),.45*unresolved);
     float offshore = smoothstep(3.,68.,depth);
     vec3 body = mix(baseTint*vec3(.49,.73,.75),vec3(.008,.044,.114),offshore);
     float crest = chop.z+.68*swell.z+.49*farSet.z;
@@ -174,7 +174,7 @@ export const openWater = `
     breaking += wash*smoothstep(-.04,.24,detail+.36*peak);
     water *= 1.+(2.34+1.02*reach)*detail+.28*(gust-.5)+.29*(wind-.5);
     water += vec3(.46,.59,.65)*breaking;
-    water = mix(water,vec3(.096,.168,.267),.69*haze);
+    water = mix(water,vec3(.096,.168,.267),.49*haze);
     water *= 1.-.56*shade;
     if (reflectivity > 0. && dist < 136.) {
       vec4 q = projectReflection*vec4(pos,1.);

@@ -99,6 +99,16 @@ export const combine = `
     vec3 prior=mean+(h.rgb-mean)/max(1.,scale);
     float change=abs(dot(current-prior,vec3(.23,.66,.11)));
     if(!still) weight*=1.-.4*smoothstep(.15,.55,change);
+    if (z==1.) {
+      // The cloud deck and ridges share far-plane depth but have
+      // different parallax. Keep less reprojected colour in motion.
+      if (!still) weight *= .72;
+      // Recover fine contrast lost to jitter and bilinear filtering.
+      // Fade out near foreground silhouettes and the bright solar disc.
+      float contrast = dot(hi-lo,vec3(.23,.66,.11));
+      vec3 detail = current-.25*(n+s+e+w);
+      current += clamp(detail,-.018,.018)*.55*(1.-smoothstep(.06,.22,contrast));
+    }
     gl_FragColor.rgb=mix(current,prior,weight);
   }
 `
