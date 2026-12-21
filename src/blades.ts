@@ -8,9 +8,15 @@ export type Ring = { grid: T.DataTexture; origin: T.Vector3; layout: T.Vector2 }
 // Collapse the bend onto the straight chord before dropping the middle
 // row from the verge index. Each triangle retains its own root and tip.
 export const curvedReach = 16
-export function straightIndex(fan: T.BufferGeometry) {
+export const straightReach = 34
+export function straightIndex(fan: T.BufferGeometry, sparse = false) {
   const index = []
-  for (let k = 0; k < fan.attributes.position.count; k += 5) index.push(k, k + 1, k + 4)
+  for (let k = 0; k < fan.attributes.position.count; k += 5) {
+    // The narrower ribbons (negative roll) have already faded to zero
+    // by straightReach. Keep the wide ones in their original positions.
+    if (sparse && fan.attributes.blade.getW(k) < 0) continue
+    index.push(k, k + 1, k + 4)
+  }
   return new T.Uint16BufferAttribute(index, 1)
 }
 
@@ -74,7 +80,7 @@ export function bladeMaterial(time: { value: number }, reach: number, ring?: Rin
     ` + shader.vertexShader.replace('#include <begin_vertex>', `
       ${ring ? grassRoot + `
         // The coarser rings stand in for several overlapping tufts.
-        float height = (.41+.22*min(spacing,1.)) * growth * (.66+.66*seed.y) * inset * rise;
+        float height = (.41+.22*min(spacing,1.)) * growth * (.66+.66*seed.y) * inset;
         vec2 spread = vec2(min(.53*spacing,.79*surface.z));
         // Distant blades stand in for whole bunches as their spacing
         // increases. Keep their combined width on the slopes in view.
@@ -96,12 +102,15 @@ export function bladeMaterial(time: { value: number }, reach: number, ring?: Rin
       vec2 foot = fan*(blade.xy*spread*blade.z);
       vec2 p = root.xz + foot;
       float shade = shelter(p);
-      float fade = 1.-smoothstep(.66*reach,reach,dist);
       float t = position.y;
       // Shorter, broader blades under the canopy. Keep enough height
       // above the buried base for grass to read between the fern clumps.
-      float h = height * position.z * (1.-.42*shade)*fade;
-      breadth *= 1.+.42*shade;
+      float h = height * position.z * (1.-.42*shade);
+      // Thin the ribbon about its centreline. The tip, wind and contact
+      // with the car stay in the same place throughout the handoff.
+      float limit = ${ring ? 'reach' : `blade.w < 0. ? ${straightReach}. : reach`};
+      float fade = 1.-smoothstep((.59+.07*blade.w)*limit,limit,dist);
+      breadth *= (1.+.42*shade)*fade${ring ? '*innerWeight' : ''};
       // The whole patch bends with the gust. Finer turbulence and twist
       // act mainly on the lighter tip, leaving the base in the soil.
       float gust = sin(dot(p,vec2(.34,.22))-1.85*windTime);
@@ -110,7 +119,7 @@ export function bladeMaterial(time: { value: number }, reach: number, ring?: Rin
       float straight = ${ring ? '0.' : `smoothstep(10.,${curvedReach}.,dist)`};
       vec2 tangent = normalize(vec2(-direction.y,direction.x)+direction*(blade.w+.64*t*(1.-straight)));
       float side = mix(position.x,sign(position.x)*(1.-t),straight);
-      vec2 edge = tangent * side * breadth * (.86+.25*blade.w)*sqrt(fade);
+      vec2 edge = tangent * side * breadth * (.86+.25*blade.w);
       vec2 offset = edge + bend*h*t*mix(.24+.76*t,1.,straight);
       vec3 transformed = vec3(p.x+offset.x,root.y+dot(foot,slope)-.025+h*t,p.y+offset.y);
       if (dist < 20.) transformed += brush(vec3(p.x,root.y+dot(foot,slope),p.y),h*t);

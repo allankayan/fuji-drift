@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { leafShadows } from './light.ts'
-import { brushVerge, type GrassMap } from './grass.ts'
+import { brushVerge, fadePlants, type GrassMap } from './grass.ts'
 
 // A loose fan of arching stems. Flatten the tips as the seed heads
 // droop, and turn the rows of spikelets out to opposite sides.
@@ -120,7 +120,7 @@ function daisies() {
 
 export function vergeFlowers(time: { value: number }, terrain: GrassMap) {
   const flower = daisies(), plume = plumes()
-  const mat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
+  const mat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, alphaToCoverage: true })
   mat.onBeforeCompile = shader => {
     leafShadows(shader)
     shader.uniforms.windTime = time
@@ -142,9 +142,10 @@ export function vergeFlowers(time: { value: number }, terrain: GrassMap) {
          transformed.xz += (push.xz*axes)/dot(axes[0],axes[0]);
          transformed.y += push.y/instanceMatrix[1].y;
        }
-       transformed *= 1.-smoothstep(24.,42.,dist);`
+       setPlantFade(root.xz,dist/42.,1.);`
       )
     brushVerge(shader)
+    fadePlants(shader)
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <normal_fragment_begin>',
       `#include <normal_fragment_begin>

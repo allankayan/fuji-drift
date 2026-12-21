@@ -4,6 +4,7 @@ import { Props, V, color, windTime } from './geometry.ts'
 import { Joinery, joineryMaterial } from './joinery.ts'
 import { mapleLobes } from './treeCrowns.ts'
 import { castShade } from './light.ts'
+import { fadePlants } from './grass.ts'
 import { lookout, nearby, turnoutEdge } from './map.ts'
 
 const floor = lookout.level
@@ -207,8 +208,9 @@ function silverGrass(props: Props) {
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
   g.setAttribute('color', new T.Float32BufferAttribute(rgb, 3))
   g.setIndex(indices)
-  const m = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })
+  const m = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, alphaToCoverage: true })
   m.onBeforeCompile = (shader) => {
+    fadePlants(shader)
     shader.uniforms.windTime = windTime
     shader.vertexShader =
       'uniform float windTime;\n' +
@@ -220,7 +222,7 @@ function silverGrass(props: Props) {
         vec2 breeze=vec2(.86,.5)*(.095*gust+.024*sin(3.2*windTime+position.z*7.));
         mat2 axes=mat2(instanceMatrix[0].xz,instanceMatrix[2].xz);
         transformed.xz+=(breeze*axes)*position.y*position.y;
-        transformed*=1.-smoothstep(42.,65.,distance(cameraPosition,base));
+        setPlantFade(base.xz,distance(cameraPosition,base)/65.,1.);
       `
       )
   }

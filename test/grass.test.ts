@@ -153,6 +153,21 @@ test('the verge can switch to straight blades without moving the base or the tip
   }
 })
 
+test('the outer verge drops only faded ribbons and preserves every surviving triangle', () => {
+  const fan = bladeFan(17, true)
+  const straight = straightIndex(fan), sparse = straightIndex(fan, true)
+  assert.ok(sparse.count > 0 && sparse.count < straight.count)
+  const { blade } = fan.attributes
+  const expected = []
+  for (let i = 0; i < straight.count; i += 3) {
+    const triangle = Array.from(straight.array.slice(i, i + 3))
+    const roll = blade.getW(triangle[0])
+    assert.ok(triangle.every(vertex => blade.getW(vertex) === roll))
+    if (roll >= 0) expected.push(...triangle)
+  }
+  assert.deepEqual(Array.from(sparse.array), expected)
+})
+
 test('each grass blade tapers from a rooted pair to a single tip at both detail levels', () => {
   for (const curved of [true, false]) {
     const fan = bladeFan(9, curved)

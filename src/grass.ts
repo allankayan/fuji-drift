@@ -1,5 +1,6 @@
 import { lerp } from './map.ts'
 import { airflow, carSpace } from './vehicleLighting.ts'
+import { coverage } from './visibility.ts'
 import { Box3, DataTexture, FloatType, type Frustum, RGBAFormat, Triangle, Vector3, type WebGLProgramParametersWithUniforms } from 'three'
 
 // Retaining wall caps bridge the gap above the height field. Sample their
@@ -45,6 +46,31 @@ export function brushVerge(shader: WebGLProgramParametersWithUniforms) {
       return (push*mat3(carSpace)) * max(0.,height);
     }
   ` + shader.vertexShader
+}
+
+// Keep stems rooted at full size. Stagger the transition by plant so
+// overlapping clumps don't lose the same samples along a visible line.
+export function fadePlants(shader: WebGLProgramParametersWithUniforms) {
+  shader.uniforms.coverage = coverage
+  const varying = 'varying vec2 plantFade;\n'
+  shader.vertexShader = varying + `
+    void setPlantFade(vec2 rootXZ, float range, float innerWeight) {
+      float seed = fract(dot(rootXZ,vec2(.7147,.371)));
+      float weight = 1.-smoothstep(.54+.14*seed,.9+.1*seed,range);
+      plantFade = vec2(innerWeight*weight,seed);
+    }
+  ` + shader.vertexShader
+  // Apply after the atlas alpha test. The reduced-resolution pass has
+  // no MSAA, so use the same rotating threshold as the tree transitions.
+  shader.fragmentShader = varying + 'uniform vec2 coverage;\n' + shader.fragmentShader.replace(
+    '#include <alphahash_fragment>',
+    `#include <alphahash_fragment>
+     if (coverage.x > 0.) diffuseColor.a *= plantFade.x;
+     else if (plantFade.x < 1.) {
+       float noise = 52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837)));
+       if (fract(noise+coverage.y+plantFade.y) >= plantFade.x) discard;
+     }`
+  )
 }
 
 // Match each elevation grid exactly, including its shared tile boundaries.
@@ -402,7 +428,7 @@ export const grassRoot = `
   vec2 axis = vec2(cos(angle),sin(angle));
   float inset = smoothstep(.08,.52,surface.z)*smoothstep(.0,.06,surface.y);
   float growth = .83+.32*sin(xz.x*.58+xz.y*.21)+.21*sin(xz.y*.87-xz.x*.16)+.28*seed.x;
-  float rise = ring.y>0. ? smoothstep(ring.y*.46,ring.y*.85,dist) : 1.;
+  float innerWeight = ring.y>0. ? smoothstep(ring.y*.46,ring.y*.85,dist) : 1.;
 `
 export const grassVertex = grassRoot + `
   // Keep the basal layer dense even on exposed slopes. Near ridges
@@ -412,7 +438,7 @@ export const grassVertex = grassRoot + `
   float moisture = texture2D(patchMap,xz*.086).r;
   float drift = texture2D(patchMap,xz*.024).r;
   float tufts = mix(.56,1.32,moisture)*(.83+.38*seed.y);
-  root.w = (.59+.12*spacing)*mix(tufts,growth,.32)*inset*rise;
+  root.w = (.59+.12*spacing)*mix(tufts,growth,.32)*inset;
   float diameter = min(1.67*spacing,root.w*(1.04+.72*seed.z));
   flower = step(.67,seed.x*.64+.56*drift+.28*(moisture-.5));
 `

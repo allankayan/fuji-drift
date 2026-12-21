@@ -1,18 +1,18 @@
-import { bladeFan, bladeMaterial, curvedReach, straightIndex, type Ring } from './blades.ts'
+import { bladeFan, bladeMaterial, curvedReach, straightIndex, straightReach, type Ring } from './blades.ts'
 import { vergeFlowers } from './wildflowers.ts'
 import { fallenSpray, litterMaterial } from './litter.ts'
 import { canopyShade, shadeGLSL, leafShadows } from './light.ts'
 import { skylight } from './daylight.ts'
 import * as T from 'three'
 import { bed, reeds, springArt, vergeArt, weeds } from './materials.ts'
-import { type PlantingArea, bakePlanting, GrassMap, brushVerge, grassBlocks, grassUniforms, grassVertex, landStep } from './grass.ts'
+import { type PlantingArea, bakePlanting, GrassMap, brushVerge, fadePlants, grassBlocks, grassUniforms, grassVertex, landStep } from './grass.ts'
 import { type Cover, banks, plantBank } from './planting.ts'
 import { NearbyBatches } from './visibility.ts'
 
 // Atlas order, left to right. Crop each slot down to the painted blade tips
 // and stem bases so all species share the same pivot at ground level.
 const slots: Cover[] = ['grass', 'sedge', 'plume', 'leaves', 'daisy', 'buttercup', 'puff', 'blue']
-const vergeReach = 33
+const vergeReach = 46
 function meadowMaterial(time: { value: number }, reach: number, ring?: Ring, understory = false) {
   const material = new T.MeshLambertMaterial({
     map: ring ? reeds : vergeArt,
@@ -90,10 +90,10 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring, und
           root.w *= 1.31+.81*fernPatch+.28*bank;
           diameter *= 1.46+.23*bank;
         } else {
-          // Higher flowering stems catch the light above shorter grasses.
-          // Broaden the distant groups to fill the spaces between clumps.
+          // Size each clump for its ring spacing so the same plant never
+          // changes shape as the camera travels through the overlap.
           float flush = smoothstep(.33,.68,.71*drift+.29*moisture);
-          float field = smoothstep(25.,57.,dist);
+          float field = smoothstep(.59,1.2,spacing);
           root.w *= 1.04 + flower*.18 + field*(.057+.34*flush);
           diameter *= .96 + field*(.17+.28*flush);
         }
@@ -102,7 +102,7 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring, und
       }
       // The coarser rings replace many small tufts with one silhouette.
       // Widen those groups as the close foliage recedes across a hollow.
-      float distant = smoothstep(38.,80.,dist)*max(bank,smoothstep(.12,.58,shade));
+      float distant = smoothstep(.59,1.3,spacing)*max(bank,smoothstep(.12,.58,shade));
       diameter *= 1.+.48*distant;
       root.w *= 1.+.34*distant;
       vec2 width = axis*min(diameter,surface.z*1.52);
@@ -138,19 +138,17 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring, und
       // Shared gusts cross the slope, with a faster ripple at the tips.
       float eyeDistance = distance(cameraPosition,root.xyz);
       if (eyeDistance >= reach) { gl_Position=vec4(2.,2.,2.,1.); return; }
-      float fade = 1.-smoothstep(.61*reach,reach,eyeDistance);
-      float h = root.w * fade * (1.-.49*shade);
+      setPlantFade(root.xz,eyeDistance/reach,${ring ? 'innerWeight' : '1.'});
+      float h = root.w * (1.-.49*shade);
       float t = uv.y;
-      // Collapse width as well as height so the last few pixels of a
-      // fading tuft never form a flat stripe across an inclined bank.
-      vec3 widthVector = span.xyz * sqrt(fade)*(1.-.27*shade);
+      vec3 widthVector = span.xyz * (1.-.27*shade);
       vec3 transformed = root.xyz + widthVector * position.x;
       if (eyeDistance < 20.) transformed += brush(root.xyz,h*t);
       vec2 across = vec2(-widthVector.z,widthVector.x);
       ${
         ring
           ? 'transformed.xz += vec2(-axis.y,axis.x)*t*h*.23;'
-          : 'transformed.xz += across * (.13*t*fade - .56*position.x*position.x);'
+          : 'transformed.xz += across * (.13*t - .56*position.x*position.x);'
       }
       float gust = sin(dot(transformed.xz,vec2(.34,.22))-1.85*windTime);
       float ripple = sin(dot(transformed.xz,vec2(1.7,-1.1))-3.2*windTime);
@@ -175,6 +173,7 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring, und
     `
       )
     brushVerge(shader)
+    fadePlants(shader)
     shader.fragmentShader =
       'varying vec3 tint; varying float flower, sunlit;\n' +
       'uniform sampler2D weeds; varying float herb;\n' +
@@ -358,7 +357,7 @@ export class GroundCover {
     const materials = ranges.map(distance => meadowMaterial(time, distance))
     const fieldFlowers = vergeFlowers(time, this.terrain)
     const blades = bladeFan(17, true)
-    const straight = straightIndex(blades)
+    const straight = straightIndex(blades), sparse = straightIndex(blades, true)
     const grass = bladeMaterial(time, vergeReach)
     // Subdivision lets the blade tips bend independently of their roots.
     function tuft(rows: number) {
@@ -371,7 +370,7 @@ export class GroundCover {
     const patch = tuft(2), distantPatch = tuft(1)
     const batches = new NearbyBatches()
     function bladeDetail(mesh: T.Mesh, range: number) {
-      mesh.geometry.index = range > curvedReach ? straight : blades.index
+      mesh.geometry.index = range > straightReach ? sparse : range > curvedReach ? straight : blades.index
     }
     function batch({ roots, spans, bounds }: Tile, shape: T.BufferGeometry, material: T.Material, distance: number) {
       const geometry = new T.InstancedBufferGeometry()
