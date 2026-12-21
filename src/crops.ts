@@ -1,42 +1,68 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
-// Young rice grows in separate fans. Each blade has a dark submerged
-// root, arched green middle and a narrow, more translucent tip. The far
-// index skips the middle pair, keeping the very same roots and tips.
+// Each hill has three tillers. Store a straight chord and two levels of
+// curvature so a plant can flatten into the next index before the swap.
 export function seedlings() {
-  const positions: number[] = [], colors: number[] = [], normals: number[] = [], bends: number[] = []
-  const fine: number[] = [], coarse: number[] = []
-  for (let i = 0; i < 9; i++) {
+  const positions: number[] = [], colors: number[] = [], normals: number[] = [], uvs: number[] = []
+  const bends: number[] = [], folds: number[] = []
+  const fine: number[] = [], middle: number[] = [], coarse: number[] = []
+  for (let i = 0; i < 12; i++) {
     const a = i * 2.4, u = Math.sin(a), v = Math.cos(a)
-    const reach = .127 + .31 * Math.sin(i * 7.9) ** 2
-    const h = 1.05 - .69 * reach + .148 * Math.cos(4.7 * i)
-    const width = .023 + .009 * Math.sin(a * 2.17) ** 2
+    const tiller = (i % 3) * 2.094
+    const x = .043 * Math.sin(tiller), z = .043 * Math.cos(tiller)
+    const reach = .084 + .35 * Math.sin(i * 5.84) ** 2
+    const h = 1.12 - 1.04 * reach + .107 * Math.cos(i * 3.78)
+    const width = .015 + .006 * Math.sin(a * 2.17) ** 2
     const k = positions.length / 3
-    for (const [t, edge] of [[0, -1], [0, 1], [.57, -.72], [.57, .72], [1, 0]]) {
-      const r = .038 + reach * t
-      const across = width * edge
-      positions.push(u * r + v * across, -.57 + t * h, v * r - u * across)
-      // Separate the curvature from the chord so it can fade away
-      // before switching to a single triangle in the distance.
-      const curve = reach * t * (t - 1)
-      bends.push(u * curve, -.53 * curve, v * curve)
-      normals.push(u, t * reach * 2, v)
-      const light = (.096 + .98 * t) * (1 + .14 * edge + .19 * Math.cos(a))
-      colors.push(light * (.61 + .51 * t), light, .51 * light)
+    const twist = .94 * Math.cos(a * 1.49)
+    for (let section = 0; section <= 8; section++) {
+      const t = section / 8
+      // The outermost leaf bends down under its own weight. Interpolate
+      // the half-way bend linearly for the three-triangle model.
+      const bow = reach * t * (1 - t)
+      const mid = reach * .5 * Math.min(t, 1 - t)
+      const curl = .63 + 2.4 * reach
+      const angle = a + t * twist
+      const w = width * (1 - t)
+      const edgeWidth = width * (1 - t ** 3)
+      for (const side of t === 1 ? [0] : [-1, 1]) {
+        const dx = side * (edgeWidth * Math.cos(angle) - w * v)
+        const dz = side * (w * u - edgeWidth * Math.sin(angle))
+        const f = 2 * Math.min(t, 1 - t)
+        const mx = side * width * (.875 * Math.cos(a + .5 * twist) - .5 * v) * f
+        const mz = side * width * (.5 * u - .875 * Math.sin(a + .5 * twist)) * f
+        positions.push(x + u * reach * t + side * w * v, -.56 + h * t, z + v * reach * t - side * w * u)
+        bends.push(mx - u * mid, curl * mid, mz - v * mid)
+        folds.push(dx - mx - u * (bow - mid), curl * (bow - mid), dz - mz - v * (bow - mid))
+        const slope = h + curl * reach * (1 - 2 * t)
+        normals.push(Math.sin(angle) * slope + side * .36 * v, -2 * t * reach * Math.cos(t * twist),
+          Math.cos(angle) * slope - side * .36 * u)
+        const light = (.052 + 1.07 * t ** .84) * (1 + .14 * Math.cos(a))
+        colors.push(light * (.81 + .33 * t), light, .76 * light)
+        uvs.push((i % 4 + .5 + .415 * side) / 4, .024 + .95 * t)
+      }
     }
-    fine.push(k, k + 1, k + 2, k + 2, k + 1, k + 3, k + 2, k + 3, k + 4)
-    coarse.push(k, k + 1, k + 4)
+    for (let j = k; j < k + 14; j += 2) fine.push(j, j + 1, j + 2, j + 2, j + 1, j + 3)
+    fine.push(k + 14, k + 15, k + 16)
+    middle.push(k, k + 1, k + 8, k + 8, k + 1, k + 9, k + 8, k + 9, k + 16)
+    coarse.push(k, k + 1, k + 16)
   }
-  const detailed = new T.BufferGeometry(), far = new T.BufferGeometry()
+  const detailed = new T.BufferGeometry()
   detailed.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   detailed.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   detailed.setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
+  detailed.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2))
   detailed.setAttribute('bend', new T.Float32BufferAttribute(bends, 3))
-  far.attributes = { ...detailed.attributes }
+  detailed.setAttribute('fold', new T.Float32BufferAttribute(folds, 3))
   detailed.setIndex(fine)
-  far.setIndex(coarse)
-  return { detailed, far }
+  function level(indices: number[]) {
+    const g = new T.BufferGeometry()
+    g.attributes = { ...detailed.attributes }
+    g.setIndex(indices)
+    return g
+  }
+  return { detailed, middle: level(middle), far: level(coarse) }
 }
 
 // Map a patch of hatake.webp to a plant, leaving a gutter around each

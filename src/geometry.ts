@@ -1,5 +1,5 @@
 import { ambientCaster } from './ambientOcclusion.ts'
-import { seedlings, cabbage, harvested, greenOnions, vine, fruit, fruitSkin } from './crops.ts'
+import { cabbage, harvested, greenOnions, vine, fruit, fruitSkin } from './crops.ts'
 import { gableCrest,rolledCaps,tileCourses, tilesAcross } from './kawara.ts'
 import { cullByBox, NearbyBatches, transition } from './visibility.ts'
 import { sunVectorGLSL } from './daylight.ts'
@@ -730,21 +730,7 @@ function bankPlant(index: number) {
   return mergeGeometries([first, second])
 }
 
-const rice = seedlings()
-const riceDetail = 43
 const [tall, tilted] = varieties.map(({ tilt, phase }) => sunflower(tilt, phase))
-const shoots = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
-shoots.onBeforeCompile = shader => {
-  sway(shader)
-  leafShadows(shader)
-  shader.vertexShader = 'attribute vec3 bend;\n' + shader.vertexShader.replace(
-    '#include <begin_vertex>', `
-      #include <begin_vertex>
-      float rowDistance = distance(instanceMatrix[3].xyz,cameraPosition);
-      transformed += bend * (1.-smoothstep(24.,${riceDetail}.,rowDistance));`)
-  shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', `
-    vec3 normal = normalize(vNormal*.38 + mat3(viewMatrix)*vec3(0.,1.,0.));`)
-}
 function seedHead(x: number, stem: number) {
   const panel = panelAt(x, 6, 378, 1009, 1536, 1024, 4, 6)
   const p = panel.attributes.position
@@ -762,7 +748,6 @@ function seedHead(x: number, stem: number) {
 
 const shapes = {
   slats:box,
-  rice: rice.detailed,
   ripe:seedHead(8,235),
   nodding:seedHead(392,652),
   bud:seedHead(770,973),
@@ -903,7 +888,6 @@ const cobbles = new T.MeshPhongMaterial({
 const glazed = new T.MeshPhongMaterial({map:tile.map,normalMap:tile.normalMap,normalScale:new T.Vector2(.58,.58),shininess:27,specular:0x353639})
 const finishes: Partial<Record<Shape, T.Material>> = {
   slats,
-  rice:shoots,
   ripe:fading,
   nodding:fading,
   bud:fading,
@@ -1058,7 +1042,6 @@ function batchWidth(shape: Shape) {
   if (shape === 'deadwood') return 54
   if (shape === 'scrub' || shape === 'thicket') return 108
   if (shape==='wallMoss'||shape==='swordFern'||shape==='buttress') return 41
-  if (shape === 'rice') return 26
   if (finishes[shape]===fading) return 46
   if (finishes[shape] === wild) return 46
   if(finishes[shape]===crops)return 52
@@ -1077,7 +1060,6 @@ function detailRange(shape: Shape) {
   if (shape === 'scrub' || shape === 'thicket') return 257
   if (shape==='satsuki' || shape==='satsukiBuds') return 56
   if (shape==='wallMoss'||shape==='swordFern'||shape==='buttress') return 47
-  if (shape==='rice') return 126
   if (finishes[shape]===fading) return 91
   if (finishes[shape] === wild) return 60
   if(shape==='bargeCaps'||shape==='gableCrest')return 49
@@ -1253,12 +1235,7 @@ export class Props {
       mesh.receiveShadow = true
       if (reach) {
         mesh.material = transition(material, reach)
-        this.local.add({
-          mesh, reach, bounds: mesh.boundingBox!,
-          detail: shape === 'rice' ? (plant, range) => {
-            plant.geometry = range > riceDetail ? rice.far : rice.detailed
-          } : undefined
-        })
+        this.local.add({ mesh, reach, bounds: mesh.boundingBox! })
         continue
       }
       const wood = shape === 'trunk' || shape === 'forkArm' ? shape : undefined

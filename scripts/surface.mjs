@@ -19,6 +19,8 @@ for (const [name, strength, roughness] of [
   ['kyoryo', 1.52, 0.78],
   ['taika', 2.45, 0.87],
   ['bund', 2.3, 0.81],
+  ['naedoko', 2.8, 0.48],
+  ['ine', 1.24, 0.54],
   ['itakura', 2.45, 0.84],
   ['hinoki', 2.16, 0.69],
   ['gelcoat', 1.53, 0.42]
@@ -28,14 +30,16 @@ for (const [name, strength, roughness] of [
   // road array. Keep broad features the same size in road coordinates.
   const gravel = name === 'churned'
   const cuts = name === 'clay' || gravel
-  const n = cuts || name === 'pumice' || name === 'slurry' ? 1254 : 896
-  const size = n + 'x' + n
+  const leaf = name === 'ine'
+  const n = leaf ? 1086 : cuts || ['pumice', 'slurry', 'naedoko'].includes(name) ? 1254 : 896
+  const rows = leaf ? 1448 : n
+  const size = n + 'x' + rows
   const radius = r => Math.round(r * n / 896)
-  const at = (x, y) => ((x + n) % n) + n * ((y + n) % n)
+  const at = (x, y) => ((x + n) % n) + n * ((y + rows) % rows)
   function blur(src, radius) {
     const temp = new Float32Array(src.length)
     const out = new Float32Array(src.length)
-    for (let y = 0; y < n; y++) {
+    for (let y = 0; y < rows; y++) {
       let v = 0
       for (let i = -radius; i <= radius; i++) v += src[at(i, y)]
       for (let x = 0; x < n; x++) {
@@ -46,7 +50,7 @@ for (const [name, strength, roughness] of [
     for (let x = 0; x < n; x++) {
       let v = 0
       for (let i = -radius; i <= radius; i++) v += temp[at(x, i)]
-      for (let y = 0; y < n; y++) {
+      for (let y = 0; y < rows; y++) {
         out[at(x, y)] = v / (2 * radius + 1)
         v += temp[at(x, y + radius + 1)] - temp[at(x, y - radius)]
       }
@@ -64,7 +68,7 @@ for (const [name, strength, roughness] of [
     '-depth',
     '8',
     'gray:-'
-  ], { maxBuffer: n * n })
+  ], { maxBuffer: n * rows })
   const lum = Float32Array.from(pixels, (v) => v / 255)
   const lo = blur(blur(lum, radius(9)), radius(13))
   const mid = blur(lum, radius(2))
@@ -87,8 +91,8 @@ for (const [name, strength, roughness] of [
     h.map((v, i) => Math.abs(v - relief[i])),
     2
   )
-  const data = Buffer.alloc(n * n * 4)
-  for (let y = 0; y < n; y++)
+  const data = Buffer.alloc(n * rows * 4)
+  for (let y = 0; y < rows; y++)
     for (let x = 0; x < n; x++) {
       const k = at(x, y)
       function slope(u, v) {

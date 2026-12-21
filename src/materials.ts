@@ -381,6 +381,10 @@ function exterior(map: T.Texture, name: string) {
 }
 export const timber = exterior(cedar, 'cladding')
 export const slats = siding(paint('itakura'), surfaceTile('itakura'))
+export const riceLeaf = paint('ine')
+export const riceSurface = surfaceTile('ine')
+export const paddyMud = paint('naedoko')
+export const mudRelief = surfaceTile('naedoko')
 export const mudbank = new T.MeshPhongMaterial({
   map:paint('bund',1,8), normalMap:surfaceTile('bund'),
   side:T.DoubleSide, vertexColors:true, specular:0x322d29, shininess:14

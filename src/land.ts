@@ -1,10 +1,12 @@
+import { floodedBeds } from './paddy.ts'
+import { riceFields } from './rice.ts'
 import { gravelGLSL, streamGLSL } from './riverSurface.ts'
 import { riverRocks } from './riverStone.ts'
 import { channelBed, gravelFans, riverBar, riverStairs, riverWakes, streamLevel, wakeBounds, waterStones } from './riverbar.ts'
 import { stackStones } from './stonework.ts'
 import { terrainDetail } from './terrain-detail.ts'
 import * as T from 'three'
-import { bed as ripples, riverGravel, clouds, eastRidge, westRidge, westernPass, kohan, panorama, terrain, riverTerrain, mudbank, retainingWall, fieldstone } from './materials.ts'
+import { bed as ripples, riverGravel, clouds, eastRidge, westRidge, westernPass, kohan, panorama, terrain, riverTerrain, riceLeaf, riceSurface, mudbank, retainingWall, fieldstone } from './materials.ts'
 import { Grid, Props, color, pick, random } from './geometry.ts'
 import { bridges, frame, paddies, inPaddy, ground, lookout, millEdge, nearby, piers, river, shopEdge, shore, smooth, water, width } from './map.ts'
 import { canopyShade, castShade, shadeGLSL } from './light.ts'
@@ -131,7 +133,6 @@ export function landscape(scene: T.Scene, props: Props) {
       current: { value: ripples },
       riverbed: { value: kohan },
       riverGravel: { value: riverGravel },
-      paddySoil: { value:mudbank.map },
       wakes: { value: wakes.texture },
       wakeBounds: { value: new T.Vector4(...wakeBounds) },
       upperBridge: { value: new T.Vector4(upperBridge.p.x, upperBridge.p.z, upperBridge.right.x, upperBridge.right.z) },
@@ -150,7 +151,7 @@ export function landscape(scene: T.Scene, props: Props) {
       ${skyShader}
       ${shadeGLSL}
       uniform float time;
-      uniform sampler2D current,riverbed,wakes,paddySoil;
+      uniform sampler2D current,riverbed,wakes;
       uniform vec4 wakeBounds;
       uniform vec4 bridge;
       varying float depth, across;
@@ -171,14 +172,6 @@ export function landscape(scene: T.Scene, props: Props) {
         p += vec2(.23,.18)*sin(p.yx*2.6+sin(p*.84)+time*.8);
         float a=sin(p.x*1.72+p.y*5.2+time*2.1+sin(p.x*3.1));
         float b=cos(p.y*8.6-time*2.5+cos(p.x*.87+p.y*1.4));
-        float footprint = length(fwidth(p));
-        float detail=1.-smoothstep(.18,1.,footprint);
-        float sparkle=smoothstep(1.9,2.,a+b)*detail;
-        float glint = pow(max(0.,dot(ray.xz,normalize(skylight.xz))),24.);
-        float far = smoothstep(90.,570.,distance(cameraPosition,pos)) * (1.-smoothstep(200.,1200.,cameraPosition.y));
-        float broad = sin(p.y*.38+sin(p.x*.095-time)+time*1.35) + cos(p.x*.27+p.y*.63+time);
-        float glitter = sparkle * (.46+glint*2.) * (1.-.97*far)
-                      + smoothstep(1.92,2.,broad)*(.09+glint*.65)*(1.-smoothstep(.55,2.4,footprint));
         float shade = 0.;
         if (pos.y == 0. && p.y < ${Math.ceil(Math.max(...piers.map(p => p.end)) + 9)}.) {
           vec2 ripple = p + .28 * vec2(a,b);
@@ -188,37 +181,18 @@ export function landscape(scene: T.Scene, props: Props) {
             shade = max(shade, 1. - smoothstep(-.6, 2.4, max(edge.x,edge.y)));
           }
         }
-        if (pos.y==0. || inRiver) {
-          vec3 water = openWater(pos.xz,ray,distance(cameraPosition,pos),shade,
-                                 inRiver ? vec3(.138,.266,.235) : tint);
-          if (inRiver) water = mix(runningWater(ray),water,smoothstep(899.,941.,pos.z));
-          gl_FragColor=vec4(water,1.);
-          #include <colorspace_fragment>
-          return;
-        }
-        // Quiet shallow water in the flooded plots. The raised banks cut
-        // off the sky at the edge, revealing wet straw and silt underneath.
-        float edge=min(depth,across);
-        vec2 ripple=vec2(a,b)*(.003+.007*detail);
-        float textureHeight=texture2D(current,pos.xz*.127).r;
-        vec3 sediment=texture2D(paddySoil,pos.xz*.32 + ripple).rgb;
-        vec3 mud=mix(sediment*1.6,vec3(.113,.097,.046),smoothstep(.0,3.8,edge)*.66);
-        float sky=smoothstep(.03,1.2,edge+.64*(textureHeight-.5));
-        float fresnel=.073+.83*pow(1.-clamp(-ray.y,0.,1.),5.);
-        vec3 reflection=skyColor(normalize(vec3(ray.x+ripple.x,-ray.y+.032*b,ray.z)));
-        reflection=mix(vec3(.134,.15,.063),reflection,smoothstep(.06,.38,-ray.y+textureHeight*.24));
-        vec3 surface=mix(mud,reflection,sky*fresnel*.87);
-        surface*=.51+.39*sky+.14*textureHeight;
-        surface+=glitter*.26;
-        gl_FragColor=vec4(surface,1.);
+        vec3 water = openWater(pos.xz,ray,distance(cameraPosition,pos),shade,
+                               inRiver ? vec3(.138,.266,.235) : tint);
+        if (inRiver) water = mix(runningWater(ray),water,smoothstep(899.,941.,pos.z));
+        gl_FragColor=vec4(water,1.);
         #include <colorspace_fragment>
       }`
   })
+  const flooded = floodedBeds(waterMat.uniforms.time)
+  const plantRice = riceFields(props.local,riceLeaf,riceSurface,waterMat.uniforms.time,flooded.root)
   for (const [cx, cz, y, w, d] of paddies) {
     props.cover.terrain.clear(cx, cz, w, d)
-    const bed = new Grid(3)
-    for (const z of [-d, 0, d]) for (const x of [-w, 0, w]) bed.add(cx+x,y,cz+z,color(0x586752),w-Math.abs(x),d-Math.abs(z))
-    const rim = new Grid(3), wall = new Grid(3)
+    const rim = new Grid(6), wall = new Grid(3)
     for (const sign of [-1,1]) for (const along of [true,false]){
       rim.startStrip()
       wall.startStrip()
@@ -256,13 +230,33 @@ export function landscape(scene: T.Scene, props: Props) {
         const u=cx+x, v=cz+z, phase=u*.68+v*1.1
         const lip=.30+.053*Math.cos(2.4*phase)+.034*Math.cos(5.3*phase)
         const rough=.095*Math.cos(3.1*phase)
-        for(const [offset,height,tint] of [[-.35+rough,-.08,0x897860],[.29,lip,0xeee2cf],[1.49,lip+.02,0xd3c58a]]){
+        const drift = Math.sin(u*.87+v*1.63) + .58*Math.cos(phase*4.4)
+        const ledge = -.18 + rough + .077*drift
+        // Undercut the toe in places. Leave broken shelves of damp mud
+        // just clear of the water and a worn footpath between the weeds.
+        for (const [offset,height,tint] of [
+          [ledge-.16,-.095,0x806c54], [ledge,.024+.033*drift,0xbda993],
+          [.14+rough,.13+.047*drift,0xd0c2a0], [.35,lip,0xdaca97],
+          [.73,lip+.019*drift,0xfff0d7], [1.49,lip+.02,0xd3c58a]
+        ]) {
           const p=edgePoint(i/3+span,offset,height)
           rim.add(p.x,p.y,p.z,color(tint),p.x*.39,p.z*.39)
         }
         for (const [offset,height] of [[1.49,lip+.02],[1.63+rough,-.34],[footOffset,-depth]]) {
           const p=edgePoint(i/3+span,offset,height)
           wall.add(p.x,p.y,p.z,color(0x706d54),i/9,height*.31)
+        }
+        if (drift > -.42) {
+          const toe = edgePoint(i/3+span,ledge,.016+.033*drift)
+          const r = .075 + .071*Math.cos(phase*8.6)**2 + .042*drift
+          props.place('pebble',toe.x,toe.y,toe.z,1.58*r,.81*r,r,0x91806a,phase)
+        }
+        if (drift < .68) {
+          const tuft = edgePoint(i/3+span,.35,lip-.033)
+          const h = .2-.079*drift+.098*Math.sin(phase*7)**2
+          props.place('foxtail',tuft.x,tuft.y+.31*h,tuft.z,1.26*h,h,h,0xc0cf84,phase)
+          if (drift < -.34)
+            props.place(i%7 ? 'woodFern' : 'buttercup',tuft.x,tuft.y+.22*h,tuft.z,1.62*h,h,h,0xb6cf74,phase+1.23)
         }
         const {x:a,z:b}=edgePoint(i/3+span,1.35,0)
         if (i%2===0) {
@@ -303,18 +297,8 @@ export function landscape(scene: T.Scene, props: Props) {
         props.place('branch', cx + w + 1, y + 0.38 + h * 0.16, cz + j, 3.8, h, 3.3, 0xb5dc82, j)
       }
     }
-    // Narrow upright leaves in rows, with open water between them.
-    for (let i=-w+.72; i<w-.31; i+=.83)
-      for (let j=-d+.69; j<d-.31; j+=.96) {
-        const phase = i*7.31 + j*19.22 + cx
-        const growth = Math.cos(.57*i-.11*j) + .54*Math.sin(.88*j+cz)
-        if (Math.cos(phase*23.4) > .96 + .05*growth) continue
-        const h = .55 + .093*Math.sin(phase) + .076*growth
-        const w = h * (1.13 + .22*Math.sin(2.6*phase))
-        props.place('rice',cx+i+.063*Math.sin(j),y+.46*h,cz+j+.056*Math.cos(phase),w,h,w,
-          color(growth > .27 ? 0x88af39 : 0x9baa3c, .94+.23*Math.cos(phase*1.7)),phase)
-      }
-    bed.mesh(scene, waterMat, false)
+    plantRice(cx,cz,y,w,d)
+    flooded.add(scene,cx,cz,y,w,d)
   }
   // Strewn stones and uncut sedges on the bank beside each jetty.
   for (const { x } of piers)
