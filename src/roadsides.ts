@@ -1,4 +1,5 @@
 import { railings } from './guardrails.ts'
+import { plantCap } from './grass.ts'
 import { ambientCaster } from './ambientOcclusion.ts'
 import { splitRibbon } from './visibility.ts'
 import * as T from 'three'
@@ -147,5 +148,11 @@ export function roadsides(scene: T.Scene, props: Props) {
     wall.layers.enable(1)
     splitRibbon(wall, 2, 64).forEach(ambientCaster)
     cap.mesh(scene, terrain)
+    plantCap(cap, x, (u, y, v, h, yaw) => {
+      if (y < props.cover.terrain.elevation(u, v)) return
+      const fern = Math.sin(.73 * u + .31 * v) + Math.cos(.57 * v - .49 * u) > (meadow ? -.34 : -.67)
+      props.place(fern ? 'fern' : 'foxtail', u, y + .4 * h, v, 1.65 * h, 1.22 * h, 1.14 * h,
+        fern ? 0xb9c68a : 0xbac590, yaw)
+    })
   }
 }

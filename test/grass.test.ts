@@ -2,10 +2,31 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Frustum, Matrix4, PerspectiveCamera, Vector3 } from 'three'
 import { bladeFan, straightIndex } from '../src/blades.ts'
-import { GrassMap, blockSize, grassBlocks, grassCells } from '../src/grass.ts'
+import { GrassMap, blockSize, grassBlocks, grassCells, plantCap } from '../src/grass.ts'
 
 const lawn = { r: 0.12, g: 0.42 }
 const dirt = { r: 0.55, g: 0.35 }
+
+test('raised wall planting follows both faces and scales with exposed area', () => {
+  // Two equal footprints share a diagonal. The second drops away from the crest.
+  const cap = { positions: [0, 9, 0, 0, 9, 4, 4, 9, 4, 4, 1, 0], indices: [0, 1, 2, 0, 2, 3] }
+  function scatter() {
+    const roots: number[][] = []
+    plantCap(cap, 1317, (...root) => roots.push(root))
+    return roots
+  }
+  const roots = scatter()
+  assert.deepEqual(scatter(), roots)
+  let crest = 0, back = 0
+  for (const [x, y, z, height, yaw] of roots) {
+    assert.ok(x >= 0 && x <= 4 && z >= 0 && z <= 4)
+    assert.ok(Math.abs(y - (9 - 2 * Math.max(0, x - z))) < 1e-10)
+    assert.ok(height > 0 && Number.isFinite(yaw))
+    if (z >= x) crest++
+    else back++
+  }
+  assert.ok(crest > 0 && back > 2 * crest)
+})
 
 test('roots follow both triangles of the rendered height field', () => {
   const grid = new GrassMap(-5, 10, 2.5, 2, 2)

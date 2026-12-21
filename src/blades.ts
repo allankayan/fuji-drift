@@ -76,7 +76,9 @@ export function bladeMaterial(time: { value: number }, reach: number, ring?: Rin
         // The coarser rings stand in for several overlapping tufts.
         float height = (.41+.22*min(spacing,1.)) * growth * (.66+.66*seed.y) * inset * rise;
         vec2 spread = vec2(min(.53*spacing,.79*surface.z));
-        float breadth = min(.055,.041*spacing);
+        // Distant blades stand in for whole bunches as their spacing
+        // increases. Keep their combined width on the slopes in view.
+        float breadth = min(.078,.041*spacing*(1.+.42*smoothstep(.48,1.28,spacing)));
         float fertility = smoothstep(.08,.44,surface.y);
       ` : `
         float dist = distance(cameraPosition,root.xyz);
@@ -96,8 +98,10 @@ export function bladeMaterial(time: { value: number }, reach: number, ring?: Rin
       float shade = shelter(p);
       float fade = 1.-smoothstep(.66*reach,reach,dist);
       float t = position.y;
-      float h = height * position.z * (1.-.57*shade)*fade;
-      h *= 1.-.57*smoothstep(.42,.93,shade);
+      // Shorter, broader blades under the canopy. Keep enough height
+      // above the buried base for grass to read between the fern clumps.
+      float h = height * position.z * (1.-.42*shade)*fade;
+      breadth *= 1.+.42*shade;
       // The whole patch bends with the gust. Finer turbulence and twist
       // act mainly on the lighter tip, leaving the base in the soil.
       float gust = sin(dot(p,vec2(.34,.22))-1.85*windTime);

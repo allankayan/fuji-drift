@@ -400,6 +400,60 @@ export function forest(plan: Planting) {
 
 export type Cover = 'grass' | 'sedge' | 'plume' | 'leaves' | 'daisy' | 'buttercup' | 'puff' | 'blue'
 
+// These banks face long, open sightlines across the fields and river.
+// Keep each one in its own batch so only the visible slopes need drawing.
+type Bank = { left: number; right: number; top: number; bottom: number; step: number; reach: number; scale?: number }
+export const banks = {
+  farm:     { left: 1216, right: 1292, top: 513, bottom: 541, step: .26, reach: 225 },
+  orchard:  { left: 192,  right: 277,  top: 546, bottom: 604, step: .30, reach: 225 },
+  cedars:   { left: 336,  right: 389,  top: 222, bottom: 260, step: .42, reach: 151 },
+  upstream: { left: 678,  right: 724,  top: 102, bottom: 181, step: .39, reach: 225 },
+  ridge:    { left: 927,  right: 1028, top: 229, bottom: 261, step: .45, reach: 540, scale: 1.22 },
+  forest:   { left: 1371, right: 1458, top: 289, bottom: 389, step: .43, reach: 225, scale: 1.45 },
+  granary:  { left: 980,  right: 1090, top: 353, bottom: 404, step: .32, reach: 380 },
+  pasture:  { left: 820,  right: 942,  top: 311, bottom: 470, step: .46, reach: 540, scale: 1.6 },
+  cottage:  { left: 916,  right: 1014, top: 470, bottom: 550, step: .35, reach: 380 },
+  bridge:   { left: 644,  right: 704,  top: 729, bottom: 775, step: .29, reach: 151, scale: .68 }
+}
+
+export function plantBank(
+  bank: Bank,
+  soil: GrassMap,
+  add: (x: number, y: number, z: number, height: number, dx: number, dy: number, dz: number, kind: Cover) => void
+) {
+  const { left, right, top, bottom, step, scale = 1 } = bank
+  let seed = 1237
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+  for (let i = left; i < right; i += step)
+    for (let j = top; j < bottom; j += step) {
+      const x = i + random() * step, z = j + random() * step
+      if (!soil.canPlant(x, z, .8)) continue
+      const dx = soil.elevation(x + .25, z) - soil.elevation(x - .25, z)
+      const dz = soil.elevation(x, z + .25) - soil.elevation(x, z - .25)
+      const grade = Math.hypot(dx, dz) * 2
+      // The steepest fill has over twice the surface area per ground cell.
+      // Keep every tuft there and break up the edges on the shallower toes.
+      const edge = Math.min(x - left, right - x, z - top, bottom - z)
+      if (random() > Math.min(1, edge / 3) * Math.min(1, (grade - .22) * .65)) continue
+      if (inPaddy(x, z) || field(x, z) === 0xffc526 || Math.abs(x - river(z)) < width(z) + 7) continue
+      const patch = Math.sin(.47 * x + .21 * z) + .62 * Math.cos(.77 * z - .37 * x)
+      const shaded = woodland(x, z)
+      const h = (.59 + .93 * random() + .12 * patch) * scale * (shaded ? .87 : 1)
+      const angle = Math.atan2(dx, -dz) + (random() - .5) * 1.32 / Math.max(1, grade)
+      const w = .72 + .81 * random()
+      const u = Math.cos(angle) * w, v = Math.sin(angle) * w
+      const rise = soil.elevation(x + u / 2, z + v / 2) - soil.elevation(x - u / 2, z - v / 2)
+      const r = random()
+      let kind: Cover
+      if (shaded) kind = r < .48 ? 'leaves' : r < .7 ? 'sedge' : 'grass'
+      else if (r < .16 && patch > .58) kind = 'daisy'
+      else if (r < .09 && patch < -.62) kind = 'buttercup'
+      else if (r < .28 + .14 * patch) kind = 'leaves'
+      else kind = r < .41 ? 'plume' : r < .7 ? 'sedge' : 'grass'
+      add(x, soil.elevation(x, z), z, h, u, rise, v, kind)
+    }
+}
+
 // Regrowth follows the trees rather than the road. Keep whole colonies
 // out of cultivated land, with clear ground here and there under the cedars.
 export function understory(
@@ -419,17 +473,20 @@ export function understory(
     // pioneers spread into the grass in the gaps between mature trees.
     // A seed per parent keeps neighbouring stands independent.
     seed = Math.imul(Math.floor(x * 257), 73856093) ^ Math.imul(Math.floor(z * 257), 19349663)
-    const edge = woodlandEdge(x, z)
+    // The long slope beyond the sunflower bend is visible across the
+    // whole field. Carry the leafy fringe back between the first cedars.
+    const fringe = x > 1300 && x < 1460 && z > 290 && z < 452
+    const edge = fringe || woodlandEdge(x, z)
     const wet = .53 + .24 * Math.sin(.104 * x + .052 * z) + .21 * Math.cos(.083 * z - .069 * x)
     if (next() > wet + (edge ? .73 : .29)) continue
-    const count = (edge ? 6 : 2) + Math.floor(4 * wet + 2 * next())
+    const count = (fringe ? 18 : edge ? 6 : 2) + Math.floor(4 * wet + 2 * next())
     const size = Math.min(tree.h * .31, (edge ? 1.2 : .69) + .87 * wet + 1.13 * next())
     const angle = 6.28 * next()
     for (let i = 0; i < count; i++) {
-      const a = angle + (next() - .5) * 2.67
+      const a = angle + (next() - .5) * (fringe ? 6.28 : 2.67)
       const d = 1.4 + next() * (edge ? 10.6 : 6.9)
       const u = x + d * Math.cos(a), v = z + d * Math.sin(a)
-      const fern = i % 3 === 1
+      const fern = fringe ? i % 2 === 1 : i % 3 === 1
       const h = size * (.41 + next() ** 2 * 1.63) * (fern ? .48 : 1)
       if (orchard(u, v) || !soil.canPlant(u, v, 1.08 * h) || field(u, v) || inPaddy(u, v) || millEdge(u, v) < 3) continue
       if (Math.abs(u - river(v)) < width(v) + 7 || shore(u) - v < 11) continue

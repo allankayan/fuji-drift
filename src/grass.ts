@@ -1,6 +1,28 @@
 import { lerp } from './map.ts'
 import { airflow, carSpace } from './vehicleLighting.ts'
-import { Box3, DataTexture, FloatType, type Frustum, RGBAFormat, Vector3, type WebGLProgramParametersWithUniforms } from 'three'
+import { Box3, DataTexture, FloatType, type Frustum, RGBAFormat, Triangle, Vector3, type WebGLProgramParametersWithUniforms } from 'three'
+
+// Retaining wall caps bridge the gap above the height field. Sample their
+// actual triangles so the back slopes stay covered on the outside of bends.
+export function plantCap(cap: { positions: number[]; indices: number[] }, seed: number,
+  plant: (x: number, y: number, z: number, height: number, yaw: number) => void) {
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+  const face = new Triangle(), normal = new Vector3(), root = new Vector3()
+  for (let i = 0; i < cap.indices.length; i += 3) {
+    face.a.fromArray(cap.positions, 3 * cap.indices[i])
+    face.b.fromArray(cap.positions, 3 * cap.indices[i + 1])
+    face.c.fromArray(cap.positions, 3 * cap.indices[i + 2])
+    face.getNormal(normal)
+    const contour = Math.atan2(normal.x, normal.z)
+    const count = Math.floor(face.getArea() * 1.65 + random())
+    for (let j = 0; j < count; j++) {
+      const u = random(), v = random()
+      root.copy(face.a).multiplyScalar(1 - Math.max(u, v))
+        .addScaledVector(face.b, Math.min(u, v)).addScaledVector(face.c, Math.abs(u - v))
+      plant(root.x, root.y, root.z, .59 + .68 * random(), contour + .95 * (random() - .5))
+    }
+  }
+}
 
 // Use the same speed and vehicle transform as the loose petals. The
 // pressure field is relative to the chassis so pausing or seeking a replay
@@ -392,7 +414,5 @@ export const grassVertex = grassRoot + `
   float tufts = mix(.56,1.32,moisture)*(.83+.38*seed.y);
   root.w = (.59+.12*spacing)*mix(tufts,growth,.32)*inset*rise;
   float diameter = min(1.67*spacing,root.w*(1.04+.72*seed.z));
-  vec2 width = axis*min(diameter,surface.z*1.52);
-  float variety = step(.67,seed.x*.64+.56*drift+.28*(moisture-.5));
-  vec4 span = vec4(width.x,dot(slope,width),width.y,variety);
+  flower = step(.67,seed.x*.64+.56*drift+.28*(moisture-.5));
 `

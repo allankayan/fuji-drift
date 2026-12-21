@@ -1,10 +1,44 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { frame, ground, inPaddy, nearby, river, shore, shrine, shrinePoint, width } from '../src/map.ts'
-import { GrassMap } from '../src/grass.ts'
-import { cherryRun, cherryStart, field, forest, meadows, Planting, understory, type Tree } from '../src/planting.ts'
+import { GrassMap, landStep } from '../src/grass.ts'
+import { banks, cherryRun, cherryStart, field, forest, meadows, plantBank, Planting, understory, type Tree } from '../src/planting.ts'
 
 const trees = forest(new Planting())
+
+test('exposed banks around the lap keep rooted cover clear of crops, roads and river gravel', () => {
+  // Sample a 12 m square on each slope. Count occupied metres so a single
+  // clump cannot satisfy the coverage check for a whole hillside.
+  const sites = {
+    orchard: [239, 568], cedars: [357, 241], upstream: [703, 122],
+    ridge: [960, 242], forest: [1424, 346], granary: [1025, 372],
+    pasture: [894, 428], cottage: [978, 535], bridge: [677, 758]
+  }
+  for (const [name, [u, v]] of Object.entries(sites)) {
+    const bank = banks[name as keyof typeof sites]
+    const x0 = Math.floor(bank.left / landStep) * landStep - landStep
+    const z0 = Math.floor(bank.top / landStep) * landStep - landStep
+    const cols = Math.ceil((bank.right - x0) / landStep) + 2
+    const rows = Math.ceil((bank.bottom - z0) / landStep) + 2
+    const soil = new GrassMap(x0, z0, landStep, cols, rows)
+    for (let i = 0; i < cols; i++)
+      for (let j = 0; j < rows; j++) {
+        const x = x0 + i * landStep, z = z0 + j * landStep
+        const road = nearby(x, z)
+        soil.set(x, z, ground(x, z, road), { r: .1, g: .24 }, road.d - 6.55)
+      }
+    const cells = new Set<string>()
+    plantBank(bank, soil, (x, y, z, height, dx, dy, dz) => {
+      assert.equal(y, soil.elevation(x, z))
+      assert.ok(height > 0 && Number.isFinite(dy))
+      assert.ok(soil.canPlant(x, z, Math.hypot(dx, dz) / 2))
+      assert.ok(!inPaddy(x, z) && field(x, z) !== 0xffc526)
+      assert.ok(Math.abs(x - river(z)) >= width(z) + 7)
+      if (Math.abs(x - u) < 6 && Math.abs(z - v) < 6) cells.add(Math.floor(x) + ',' + Math.floor(z))
+    })
+    assert.ok(cells.size >= 45, name + ' has only ' + cells.size + ' planted metres')
+  }
+})
 
 test('fern and scrub colonies follow the ground and leave paths and buildings clear', () => {
   const soil = new GrassMap(180, 370, 2.5, 25, 25)

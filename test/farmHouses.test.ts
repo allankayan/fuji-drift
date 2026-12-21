@@ -14,7 +14,29 @@ import {
 import { farmSurface, flutes, halfRound, pressedSheet } from '../src/farmSurfaces.ts'
 import { GrassMap, landStep } from '../src/grass.ts'
 import { ground, inPaddy, nearby } from '../src/map.ts'
+import { banks, plantBank } from '../src/planting.ts'
 import { transition } from '../src/visibility.ts'
+
+test('both slopes facing the sunflower field carry rooted grass below the buildings', () => {
+  const soil = new GrassMap(1210, 510, landStep, 36, 16)
+  for (let x = 1210; x <= 1297.5; x += landStep)
+    for (let z = 510; z <= 547.5; z += landStep)
+      soil.set(x, z, ground(x, z), { r: .1, g: .24 }, nearby(x, z).d - 6.55)
+  for (const lot of farms)
+    soil.clear(...farmPoint(lot, 0, 1.32), lot.width / 2 + .61, lot.depth / 2 + 1.99, lot.yaw, true)
+  const barn = new Set<string>(), loft = new Set<string>()
+  plantBank(banks.farm, soil, (x, y, z, height, dx, dy, dz, kind) => {
+    assert.ok(soil.canPlant(x, z, Math.hypot(dx, dz) / 2))
+    assert.equal(y, soil.elevation(x, z))
+    assert.equal(dy, soil.elevation(x + dx / 2, z + dz / 2) - soil.elevation(x - dx / 2, z - dz / 2))
+    assert.ok(height > 0)
+    if (kind !== 'grass' && kind !== 'sedge') return
+    const cell = Math.floor(x) + ',' + Math.floor(z)
+    if (x >= 1228 && x < 1245 && z >= 526 && z < 533) barn.add(cell)
+    if (x >= 1260 && x < 1275 && z >= 524 && z < 532) loft.add(cell)
+  })
+  assert.ok(barn.size > 90 && loft.size > 90)
+})
 
 test('east-bank footings and lean-tos sit on the rendered land, clear of the route and rice beds', () => {
   for (const lot of farms) {

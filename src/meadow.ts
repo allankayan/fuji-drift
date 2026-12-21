@@ -6,14 +6,14 @@ import { skylight } from './daylight.ts'
 import * as T from 'three'
 import { bed, reeds, springArt, vergeArt, weeds } from './materials.ts'
 import { type PlantingArea, bakePlanting, GrassMap, brushVerge, grassBlocks, grassUniforms, grassVertex, landStep } from './grass.ts'
-import { type Cover } from './planting.ts'
+import { type Cover, banks, plantBank } from './planting.ts'
 import { NearbyBatches } from './visibility.ts'
 
 // Atlas order, left to right. Crop each slot down to the painted blade tips
 // and stem bases so all species share the same pivot at ground level.
 const slots: Cover[] = ['grass', 'sedge', 'plume', 'leaves', 'daisy', 'buttercup', 'puff', 'blue']
 const vergeReach = 33
-function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
+function meadowMaterial(time: { value: number }, reach: number, ring?: Ring, understory = false) {
   const material = new T.MeshLambertMaterial({
     map: ring ? reeds : vergeArt,
     side: T.DoubleSide,
@@ -29,6 +29,7 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
     shader.uniforms.windTime = time
     shader.uniforms.reach = { value: reach }
     if (ring) {
+      shader.uniforms.understory = { value: understory }
       shader.uniforms.weeds = { value: springArt }
       shader.uniforms.groundGrid = { value: ring.grid }
       shader.uniforms.gridOrigin = { value: ring.origin }
@@ -43,7 +44,7 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
       uniform float windTime, reach;
       uniform vec4 sunVector;
       uniform sampler2D patchMap;
-      ${ring ? grassUniforms : 'attribute vec4 root, span;'}
+      ${ring ? grassUniforms + 'uniform bool understory;' : 'attribute vec4 root, span;'}
       varying vec3 tint;
       varying float sunlit;
       varying float flower;
@@ -58,39 +59,54 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
         ring
           ? `
       // The irregular seed heads and daisy patches occupy separate cells.
-      flower = span.w;
       float start=flower>.5 ? .47 : .006;
       float stop=flower>.5 ? .993 : .463;
       vMapUv = vec2(mix(start,stop,uv.x), .154+.797*uv.y);
       // Tufts with a denser basal layer hold their coverage into the
       // distance. Shorter than the surrounding wind-blown seed heads.
       float species = fract(seed.z*6.92+seed.x*1.72);
-      herb = float(shade > .37 || species < .86);
+      // Fill gaps on wooded ground and cut banks.
+      // Leave flat, open verges to the individually planted flowers.
+      float bank = smoothstep(.18,.92,grade);
+      herb = float(understory || shade > .37 || species < .86);
       if (herb > .5) {
         // A flush of fern and mugwort below the trees, small pockets of
         // fleabane or buttercup on the drier, brighter breaks in the grass.
         float colony = .81*drift+.19*moisture;
-        flower=step(shade,.37)*step(.72,colony+.28*seed.x);
+        flower=understory ? 0. : step(shade,.37)*step(.72,colony+.28*seed.x);
         float right = flower > 0. ? step(.42,.52*seed.z+.48*moisture) : step(shade > .37 ? .54 : .69,seed.y);
         vMapUv = (vec2(right,1.-flower)+.012+.976*uv)*.5;
-        if (shade > .37) {
+        if (understory) {
+          float cover = max(bank,smoothstep(.18,.64,shade));
+          float density = smoothstep(.24,.68,.72*moisture+.28*drift);
+          if (species >= cover*(.53+.47*density)) { gl_Position=vec4(2.,2.,2.,1.); return; }
+          root.w *= (1.04+.48*density+.41*bank)*(1.+.38*shade);
+          diameter *= 1.17+.28*bank;
+        } else if (shade > .37) {
           // Ferns follow damp seams. Between colonies the soil is bare
           // enough to see the fallen needles and the roots of the trees.
           float fernPatch = smoothstep(.31,.67,moisture*.72+drift*.28);
-          if (seed.x > .15+.72*fernPatch) { gl_Position=vec4(2.,2.,2.,1.); return; }
-          root.w *= 1.06+.81*fernPatch;
-          span.xyz *= 1.31;
+          if (seed.x > .43+.54*fernPatch) { gl_Position=vec4(2.,2.,2.,1.); return; }
+          root.w *= 1.31+.81*fernPatch+.28*bank;
+          diameter *= 1.46+.23*bank;
         } else {
           // Higher flowering stems catch the light above shorter grasses.
           // Broaden the distant groups to fill the spaces between clumps.
           float flush = smoothstep(.33,.68,.71*drift+.29*moisture);
           float field = smoothstep(25.,57.,dist);
           root.w *= 1.04 + flower*.18 + field*(.057+.34*flush);
-          span.xyz *= .96 + field*(.17+.28*flush);
+          diameter *= .96 + field*(.17+.28*flush);
         }
       } else {
         root.w*=.98;
       }
+      // The coarser rings replace many small tufts with one silhouette.
+      // Widen those groups as the close foliage recedes across a hollow.
+      float distant = smoothstep(38.,80.,dist)*max(bank,smoothstep(.12,.58,shade));
+      diameter *= 1.+.48*distant;
+      root.w *= 1.+.34*distant;
+      vec2 width = axis*min(diameter,surface.z*1.52);
+      vec3 span = vec3(width.x,dot(slope,width),width.y);
       `
           : `
       float slot = span.w;
@@ -227,26 +243,39 @@ function grassRings(scene: T.Scene, time: { value: number }, map: GrassMap, oute
   for (let i = 0; i < 4; i++) plane.attributes.normal.setXYZ(i, 0, 1, 0)
   const meshes: ((eye: T.Vector3, frustum: T.Frustum, edge: number) => void)[] = []
   function layer(spacing: number, previous: number, reach: number, fan: T.BufferGeometry,
-    material: (reach: number, ring: Ring) => T.Material) {
-    const { roots, populate } = grassBlocks(map, spacing, reach, fan === plane ? 4 : 2, previous, layers)
+    material: (reach: number, ring: Ring) => T.Material, understoryStart?: number) {
+    // Grass and low foliage share one planting mask, cull and upload.
+    // Keep the inner cells for the foliage even as the blades switch LOD.
+    const understory = !outer && understoryStart !== undefined
+    const padding = fan === plane || understory ? 4 : 2
+    const { roots, populate } = grassBlocks(map, spacing, reach, padding, understory ? understoryStart : previous, layers)
     const offsets = new T.InstancedBufferAttribute(roots, 2)
     offsets.setUsage(T.DynamicDrawUsage)
-    const geometry = new T.InstancedBufferGeometry()
-    geometry.index = fan.index
-    geometry.attributes = { ...fan.attributes }
-    geometry.setAttribute('cellOffset', offsets)
+    function draw(shape: T.BufferGeometry, mat: T.Material) {
+      const geometry = new T.InstancedBufferGeometry()
+      geometry.index = shape.index
+      geometry.attributes = { ...shape.attributes }
+      geometry.setAttribute('cellOffset', offsets)
+      const mesh = new T.Mesh(geometry, mat)
+      mesh.receiveShadow = true
+      mesh.frustumCulled = false
+      mesh.renderOrder = 1
+      scene.add(mesh)
+      return mesh
+    }
     const layout = new T.Vector2(spacing, previous)
-    const mesh = new T.Mesh(geometry, material(reach, { grid, origin, layout }))
-    mesh.receiveShadow = true
-    mesh.frustumCulled = false
-    mesh.renderOrder = 1
-    scene.add(mesh)
+    const group = [draw(fan, material(reach, { grid, origin, layout }))]
+    if (understory) {
+      const layout = new T.Vector2(spacing, understoryStart)
+      group.push(draw(plane, flowers(reach, { grid, origin, layout }, true)))
+    }
     meshes.push((eye, frustum, edge) => {
-      mesh.visible = eye.y < reach + map.highest && (!outer || edge < reach)
-      if (!mesh.visible) return
-      const count = populate(eye, frustum)
-      geometry.instanceCount = count
-      mesh.visible = count > 0
+      const visible = eye.y < reach + map.highest && (!outer || edge < reach)
+      const count = visible ? populate(eye, frustum) : 0
+      for (const mesh of group) {
+        mesh.geometry.instanceCount = count
+        mesh.visible = count > 0
+      }
       if (!count) return
       offsets.clearUpdateRanges()
       offsets.addUpdateRange(0, count * 2)
@@ -257,8 +286,8 @@ function grassRings(scene: T.Scene, time: { value: number }, map: GrassMap, oute
   const flowers = meadowMaterial.bind(null, time)
   layer(.218, 0, 15, bladeFan(9, true), blades)
   layer(.41, 15, 34, bladeFan(7, false), blades)
-  layer(.59, 34, 68, bladeFan(6, false), blades)
-  layer(1.02, 68, 126, bladeFan(5, false), blades)
+  layer(.59, 34, 68, bladeFan(6, false), blades, 0)
+  layer(1.02, 68, 126, bladeFan(5, false), blades, 68)
   layer(1.78, 126, 212, bladeFan(4, false), blades)
   layer(.87, 25, 82, plane, flowers)
   layer(1.62, 82, 169, plane, flowers)
@@ -332,10 +361,14 @@ export class GroundCover {
     const straight = straightIndex(blades)
     const grass = bladeMaterial(time, vergeReach)
     // Subdivision lets the blade tips bend independently of their roots.
-    const patch = new T.PlaneGeometry(1, 1, 2, 2)
-    // Use the same upward normal for shadow bias on both sides.
-    const normals = patch.attributes.normal
-    for (let i = 0; i < normals.count; i++) normals.setXYZ(i, 0, 1, 0)
+    function tuft(rows: number) {
+      const shape = new T.PlaneGeometry(1, 1, 2, rows)
+      // Use the same upward normal for shadow bias on both sides.
+      const normals = shape.attributes.normal
+      for (let i = 0; i < normals.count; i++) normals.setXYZ(i, 0, 1, 0)
+      return shape
+    }
+    const patch = tuft(2), distantPatch = tuft(1)
     const batches = new NearbyBatches()
     function bladeDetail(mesh: T.Mesh, range: number) {
       mesh.geometry.index = range > curvedReach ? straight : blades.index
@@ -353,6 +386,19 @@ export class GroundCover {
       mesh.receiveShadow = true
       batches.add({ mesh, reach: distance, bounds, detail: shape === blades ? bladeDetail : undefined })
       return bounds
+    }
+    const bankMaterials = new Map<number, T.Material>([[ranges[1], materials[1]]])
+    for (const bank of Object.values(banks)) {
+      const tile: Tile = { roots: [], spans: [], bounds: new T.Box3() }
+      plantBank(bank, this.terrain, (x, y, z, height, dx, dy, dz, kind) => {
+        tile.roots.push(x, y, z, height)
+        tile.spans.push(dx, dy, dz, slots.indexOf(kind))
+        tile.bounds.expandByPoint(this.point.set(x, y, z))
+        tile.bounds.expandByPoint(this.point.set(x, y + height, z))
+      })
+      const { reach } = bank
+      if (!bankMaterials.has(reach)) bankMaterials.set(reach, meadowMaterial(time, reach))
+      batch(tile, reach > 225 ? distantPatch : patch, bankMaterials.get(reach)!, reach)
     }
     for (const [key, tile] of this.tiles) {
       const bounds = batch(tile, patch, materials[key & 1], ranges[key & 1])
