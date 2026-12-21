@@ -97,9 +97,9 @@ export function landscape(scene: T.Scene, props: Props) {
   const lake = new Grid(331)
   for (let j = 0; j <= 96; j++)
     for (let i = 0; i <= 330; i++) {
-      const x = -900 + i * 10 + Math.sign(i - 165) * Math.max(0, Math.abs(i - 165) - 140) ** 2 * 9,
+      const x = -900 + i * 10 + Math.sign(i - 165) * Math.max(0, Math.abs(i - 165) - 140) ** 2 * 5,
         coast = shore(x),
-        z = j === 0 ? 730 : coast + 2 * (j - 5) + 5.3 * Math.max(0, j - 60) ** 2,
+        z = j === 0 ? 730 : coast + 2 * (j - 5) + 2.8 * Math.max(0, j - 60) ** 2,
         depth = z - coast
       const shallow = color(0x688d85).lerp(color(0x366778), smooth(depth, 0, 45))
       lake.add(x, 0, z, shallow.lerp(color(0x1e4265), smooth(depth, 18, 151)),depth,0)
@@ -175,7 +175,6 @@ export function landscape(scene: T.Scene, props: Props) {
           #include <colorspace_fragment>
           return;
         }
-        if (length(pos.xz-basin) > shoreRadius) discard;
         float shade = 0.;
         if (!inRiver && pos.z < ${Math.ceil(Math.max(...piers.map(p => p.end)) + 9)}.) {
           vec2 ripple = pos.xz + .23*sin(pos.zx*2.6+sin(pos.xz*.84)+time*.8);

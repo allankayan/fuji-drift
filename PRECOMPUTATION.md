@@ -1,6 +1,6 @@
 # Precomputation budget
 
-The target is **1,100,000,000 bytes** of retained precomputed data (it's flexible). The current estimate is **1,097 MB** including a 64 MB reserve, with all four replays loaded and all six reflection faces allocated in the most demanding region. MB here means 1,000,000 bytes.
+The target is **1,500,000,000 bytes** of retained precomputed data (soft limit). MB here means 1,000,000 bytes.
 
 Run `node scripts/precompute.mjs` with the game running at `http://127.0.0.1:5173/`. This optional development check uses Chrome and the Playwright Node package. It runs in a fresh tab, finds the 64-unit region with the most eligible instances across the whole map, fills all six face caches there, exercises all four replay presets twice, collects garbage, checks replay reuse and fails above the budget. It adds no instrumentation to the shipped game.
 

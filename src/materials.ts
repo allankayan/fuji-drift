@@ -50,7 +50,11 @@ function normalTile(name: string) {
 }
 
 export const daySky = paint('day-sky', 1, 1)
-export const ranges = paint('ranges', 1, 1)
+export const mountainLight = paint('mountain-light', 1, 4)
+export const mountainDetail = paint('mountain-detail', 1, 4)
+mountainDetail.colorSpace = mountainLight.colorSpace = T.NoColorSpace
+mountainDetail.wrapS = mountainDetail.wrapT = T.RepeatWrapping
+mountainLight.wrapS = mountainLight.wrapT = T.ClampToEdgeWrapping
 const gravel = paint('alluvial', 1, 12)
 // XY tangent normal, roughness or cavity, and height share a sampler (surface.mjs).
 function surfaceTile(name: string) {

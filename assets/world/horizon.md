@@ -1,18 +1,28 @@
-# North Shore horizon
+# North Shore mountains and sky
 
-The game loads two local WebPs. [The horizon shader](../../src/horizon.ts) samples both for the main view, lake and car probe. The top of the atmosphere stays fixed to the compass. The land sits on a cylinder with a radius of 6,600 map units centred on (600, 710). Its waterline is at Y = 0. Lake geometry extends past the cylinder and the water shader clips it to that radius. The lake traces reflected rays from the wave surface.
+[The mountain renderer](../../src/mountains.ts) draws opaque world-space terrain out to the skyline. A second, coarser mesh feeds a 192-pixel-per-face reflection shared by the lake and car. This reflection refreshes after 24 map units of horizontal travel. [The sky shader](../../src/horizon.ts) keeps the clouds fixed to the compass.
 
-## Source and rebuild
+## Elevation and lighting
 
-Use ImageMagick 7 with HDRI and WebP support. Run both commands from the repository root. The large source HDR is only needed to rebuild the clouds.
+Terrain Tiles was accessed on 2026-12-21 from [AWS Open Data](https://registry.opendata.aws/terrain-tiles/). SRTM data courtesy of the U.S. Geological Survey. See [Mapzen Terrain Tiles attribution](https://github.com/tilezen/joerd/blob/master/docs/attribution.md). The input is [Skadi N35E138](https://s3.amazonaws.com/elevation-tiles-prod/skadi/N35/N35E138.hgt.gz), a 3,601 × 3,601 tile of one arc-second elevations. The bake verifies its SHA-256 before decoding it.
+
+Fuji is scaled to roughly 40% in map units. The bake rearranges sections of nearby relief around the fictional road and lake. The summit is near (600, 1168, 8104). The far bank intersects the lake at Y = 0. [Shoreline trees and buildings](../../src/farShore.ts) use barycentric coordinates on the simplified triangles so they follow the rendered slopes.
+
+The bake refines triangles according to projected elevation error from the course, matching shared edges across 16 sectors. Both meshes use the same positions. In [massif.bin](massif.bin) the little-endian header holds 33 unsigned 32-bit integers, the vertex count followed by 16 main and 16 reflection index counts. Signed 16-bit XYZ positions follow, with Y in eighths of a map unit, then unsigned 16-bit triangle indices.
+
+[mountain-light.webp](mountain-light.webp) stores sunlight, sky visibility and snow retention on an eight-unit grid. Rebuild if the direction in [daylight.ts](../../src/daylight.ts) changes. [mountain-detail.webp](mountain-detail.webp) supplies repeating canopy, rock and snow detail. Both use linear data. The shader integrates molecular and aerosol density along each view ray so the valleys hold more haze than high peaks.
+
+## Rebuild
+
+Use ImageMagick 7 with HDRI and WebP support. Run from the repository root. The game ships the baked assets and needs no external data at runtime.
 
 ```sh
-node scripts/ranges.mjs
+node scripts/mountains.mjs /path/to/N35E138.hgt.gz
 node scripts/sky.mjs /path/to/kloofendal_48d_partly_cloudy_puresky_16k.hdr
 ```
 
+## Sky
+
 [day-sky.webp](day-sky.webp) derives from [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) by Greg Zaal and Jarod Guest, released under CC0 by Poly Haven. The [16K Radiance HDR](https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/16k%2B/kloofendal_48d_partly_cloudy_puresky_16k.hdr) has SHA-256 `8d19cc94c96d796e050230b1b6c745355ffcadf8fa5c32c1a649dca20e0fb88d`. The bake compresses the solar highlights so the game can light the sun separately. It preserves horizontal detail in the lowest 18° and progressively reduces vertical resolution toward the zenith. Three 4,080 × 1,344 strips with eight pixels of padding fit in a 4,096 × 4,080 texture.
 
-[ranges.webp](ranges.webp) uses the existing summit, yamanami, misaka, aokigahara, foothills and kaido images. The bake follows each ridge, removes the sky and registers the shores. The inland Kaido section borrows a narrow band of Misaka shoreline. The result uses three 4,064 × 544 strips with 16 pixels of padding. The first 900 pixels run from the eastern edge of the Fuji section to the summit. The bake verifies that the encoded WebP preserves the premultiplied colours even where coverage is zero.
-
-Both atlases include their neighbours in the horizontal padding. Keep padding, mip limits, strip dimensions and sky elevation mapping in sync with the shader. Inspect the joins by panning from the [pier](http://127.0.0.1:5173/#view/10), then compare the [lookout](http://127.0.0.1:5173/#fuji-lookout), [descent](http://127.0.0.1:5173/#chase) and [lower bridge](http://127.0.0.1:5173/#view/9).
+Keep the horizontal gutters, mip limits, strip dimensions and sky elevation mapping in sync with the sky shader. Inspect the shoreline from the [pier](http://127.0.0.1:5173/#view/10), then compare the [lookout](http://127.0.0.1:5173/#fuji-lookout), [descent](http://127.0.0.1:5173/#chase) and [lower bridge](http://127.0.0.1:5173/#view/9).

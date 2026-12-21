@@ -142,7 +142,7 @@ export const openWater = `
     // At grazing angles a neighbouring wave masks facets facing below
     // the horizon. Blend those into the blue light between the crests.
     float exposed = smoothstep(-.11,.145,bounced.y);
-    vec3 sky = skyColor(vec3(bounced.x,abs(bounced.y),bounced.z),pos,false);
+    vec3 sky = skyColor(vec3(bounced.x,abs(bounced.y),bounced.z),false,true);
     vec3 environment = mix(vec3(.023,.076,.166),sky,exposed);
     environment = mix(environment,vec3(.102,.202,.374),.45*unresolved);
     float offshore = smoothstep(3.,68.,depth);

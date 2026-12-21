@@ -11,6 +11,7 @@ import { bed, uploadArtwork, carShadow, roadReflection } from './materials.ts'
 import { Props, V, windTime } from './geometry.ts'
 import { landscape } from './land.ts'
 import { horizon } from './horizon.ts'
+import { mountains } from './mountains.ts'
 import { at, ground, length, lookout, lookoutDistance, meters, nearby, surface, views, villagePiers, wrap } from './map.ts'
 import { roads } from './road.ts'
 import { roadStones } from './roadStones.ts'
@@ -77,8 +78,8 @@ scene.updateMatrixWorld()
 scene.traverse(node => {
   if (node !== sun && node !== sun.target && node !== sky) node.matrixAutoUpdate = false
 })
-const [vehicle, floatBoats] = await Promise.all([
-  loadCar(probe.texture), moorings(scene,probe.texture),
+const [vehicle, floatBoats, reflectMountains] = await Promise.all([
+  loadCar(probe.texture), moorings(scene,probe.texture), mountains(scene),
   uploadArtwork(renderer, fraction => loading.style.setProperty('--ready', String(.07+.77*fraction)))
 ]).catch(error => {
   loading.textContent = 'Could not load the scene. Reload to try again.'
@@ -501,6 +502,7 @@ async function prepareDrive() {
   props.cull(camera, scene.fog ? fog.density : 0)
   showMeadow(camera)
   drawShadow(renderer)
+  reflectMountains(renderer,camera.position)
   probe.update(vehicle.car.visible ? vehicle.car : camera)
   sky.position.copy(camera.position)
   // Metal also specializes pipelines by sample count on first draw.
@@ -547,6 +549,7 @@ renderer.setAnimationLoop((now) => {
   flutter(time.value,camera.position,mode==='drive'||replay ? car.forward : mode==='route'&&playing?22:0)
   showMeadow(camera)
   props.cull(camera, scene.fog ? fog.density : 0)
+  reflectMountains(renderer,camera.position)
   if (mode !== 'map') probe.update(vehicle.car.visible ? vehicle.car : camera)
   sky.position.copy(camera.position)
   if(mode!=='map') reflectBoats(camera)

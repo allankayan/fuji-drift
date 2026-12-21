@@ -99,9 +99,9 @@ export const combine = `
     vec3 prior=mean+(h.rgb-mean)/max(1.,scale);
     float change=abs(dot(current-prior,vec3(.23,.66,.11)));
     if(!still) weight*=1.-.4*smoothstep(.15,.55,change);
-    if (z==1.) {
-      // The cloud deck and ridges share far-plane depth but have
-      // different parallax. Keep less reprojected colour in motion.
+    if (distanceNow>1000.) {
+      // The distant range now reprojects at its own depth. Limit
+      // history on fine, high-contrast snow channels in motion.
       if (!still) weight *= .72;
       // Recover fine contrast lost to jitter and bilinear filtering.
       // Fade out near foreground silhouettes and the bright solar disc.
