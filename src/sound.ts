@@ -18,7 +18,9 @@ export function voice(car: Car, shade: number, rate = 1, patches?: WetContact[])
     }
     wet /= patches.length
   } else if (gravel) wet = smooth(moisture(car.x, car.z), .27, .94)
-  const slide = Math.max(car.lock, smooth(Math.abs(slip(car)), 0.04, 0.36))
+  // Rolling straight backwards has a travel angle of 180° but no tire scrub.
+  const angle = Math.abs(slip(car))
+  const slide = Math.max(car.lock, smooth(Math.min(angle, Math.PI - angle), 0.04, 0.36))
   return {
     rpm: Math.max(655, car.rpm * rate),
     load: (car.gear ? car.gas : 0.43) * (1 - 0.84 * smooth(car.shiftTime, 0, 0.082)),

@@ -29,6 +29,8 @@ On a standard gamepad, use the left stick for steering, the right trigger for th
 
 For a first lap, ease off the throttle before a bend and use short steering taps. Release the key as the car points toward the exit. For tight hairpins, brake on approach and get back on the throttle as you unwind the steering. Holding full lock scrubs speed, so a smooth line pays off.
 
+Driving the wrong way for three continuous seconds stops the car in place and turns it to face down the course. You can reverse briefly to manoeuvre. Stopping or moving back in the right direction clears the timer.
+
 ### Gravel and mud
 
 Try the [cedar climb](http://127.0.0.1:5173/#experienced/24) and the [dry descent](http://127.0.0.1:5173/#experienced/89) in the same replay. The suspension follows the old ruts, which cut deeper into soft clay. Wet ground takes more power to cross at speed. Each tire leaves a temporary impression in the loose surface. Slides smear the tread and push material out to the sides. Fresh marks disturb puddle reflections without changing the route for the next lap.
@@ -43,7 +45,7 @@ The R34 starts clean. The road changes from firm lakeside gravel to damp clay un
 
 Steady throttle keeps the rear planted through most gravel turns. To make the rear step out in a fast bend, turn in first, then lift sharply for a moment. Feed the throttle back in as the car rotates. Steer against the slide to catch it and unwind as the tires regain grip. In tighter turns, use a short handbrake tap.
 
-Choose **Views → R34 · Drift practice** from the map, or open `#drift`. Approach the uphill right at 65–70 km/h, steer right and tap **Space** for about a quarter second. Release the handbrake. Use short left inputs to catch the slide. More throttle pushes the rear out. Ease back to 70% or lift to bring the car in line. Holding the handbrake keeps the rear wheels locked.
+Choose **Views → R34 · Drift practice** from the map, or open `#drift`. Approach the uphill right at 65–70 km/h, steer right and tap **Space** for about a quarter second. Release the handbrake. Use short left inputs to catch the slide. More throttle pushes the rear out. Ease back to 70% or lift to bring the car in line. Holding the handbrake keeps the rear wheels locked and can carry the slide past 90° into a spin.
 
 To link drifts, choose **Views → R34 · Linked drifts** or open `#link`. Hold **W** for about two seconds. At about 70 km/h, hold **D** and tap **Space** once. After about 1.2 seconds of turning right, switch from **D** to **A**. Stay on the throttle as the car swings through straight into the left. Release **A** as the second slide develops and use a short **D** input to catch it. **H** shows the direction and angle. **Shift + R** restarts the approach.
 

@@ -5,7 +5,7 @@ import { castShade } from './light.ts'
 import { ground, shrine, shrinePoint } from './map.ts'
 import { Joinery, joineryMaterial, type Finish } from './joinery.ts'
 
-function nameBoard(root: T.Group) {
+export function nameBoard(root: T.Group) {
   const canvas = document.createElement('canvas')
   canvas.width = 256
   canvas.height = 512
@@ -27,7 +27,7 @@ function nameBoard(root: T.Group) {
   root.add(sign)
 }
 
-function torii(b: Joinery) {
+export function torii(b: Joinery) {
   for (const side of [-1, 1]) {
     const x = side * 5.34
     b.round(x, 0.12, 3, 1.02, 0.94, 0.42, 'moss')
@@ -84,7 +84,7 @@ function torii(b: Joinery) {
   }
 }
 
-function lantern(b: Joinery, x: number) {
+export function lantern(b: Joinery, x: number) {
   const z = 7.72
   const square = (y: number, width: number, h: number, light: number, finish: Finish = 'stone') =>
     b.box(x, y, z, width, h, width, finish, 0xfff9eb, light)
@@ -339,44 +339,4 @@ export function buildShrine(props: Props) {
   mesh.castShadow = mesh.receiveShadow = true
   mesh.layers.enable(1)
   root.add(mesh)
-}
-
-// The small wayside torii below the descent in study 01 stands on a
-// stone terrace. Local +Z faces the narrow path along the guardrail.
-export function hillsideGate(props: Props) {
-  const x = 1255, z = 511, angle = 2.86
-  const y = ground(x,z) + 2.75
-  const b = new Joinery()
-  torii(b)
-  lantern(b,-7.65)
-  lantern(b,7.65)
-  b.box(0,-6.1,-3,21,11.9,22,'stone',0x828684)
-  b.box(0,-.18,-3,21.6,.36,22.4,'moss')
-  for (let i=0;i<6;i++) {
-    b.box(0,-.35-.41*i,8.48+.85*i,10,.69,.88,'stone',0xc7c4c0)
-    for (const side of [-1,1])
-      b.box(side*5.4,-.23-.41*i,8.48+.85*i,.72,.92,.89,'moss')
-  }
-  // A miniature sanctuary on the far edge of the pad. Not enough
-  // width here for the broad upper hall or its staircase.
-  b.box(0,.57,-7,11,1.14,8,'stone',0x94918b)
-  b.box(0,3.98,-7,9,5.67,6,'wood',0x7d6760)
-  for (let i=-4;i<=4;i++) b.box(i,3.98,-3.93,.19,5.8,.34,'wood')
-  for (const side of [-1,1]) {
-    b.box(side*4.4,4,-2.61,.46,6.1,.46,'red')
-    b.box(0,6.93,-7+side*2.9,13,.38,5.84,'stone',0x4c4845,1,16,p=>{
-      p.y += .41*(p.x/6.5)**4-side*p.z*.5
-    })
-  }
-  b.box(0,8.57,-7,13.3,.51,.73,'wood',0x524843)
-  const mesh = new T.Mesh(mergeGeometries(b.pieces),joineryMaterial(true))
-  mesh.scale.setScalar(.51)
-  mesh.position.set(x,y,z)
-  mesh.rotation.y = angle
-  mesh.castShadow = mesh.receiveShadow = true
-  mesh.layers.enable(1)
-  props.details.add(mesh)
-  castShade(x,z,9,.86)
-  props.planting.reserve(x,z,7)
-  props.cover.terrain.clear(x,z,5.6,6,angle,true)
 }

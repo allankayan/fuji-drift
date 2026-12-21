@@ -18,13 +18,17 @@ export type Input = {
 // World position and station use map units. Angles turn clockwise from north.
 // Forward and sideways velocities are in m/s in the rotating chassis frame.
 export type Direction = 'clockwise' | 'counterclockwise'
-export function spawn(s: number, direction: Direction = 'clockwise') {
+export function spawn(s: number, direction: Direction = 'clockwise', position?: { x: number; z: number }) {
   const { p, dir } = frame(s)
+  const { x, z } = position ?? p
   const sign = direction === 'clockwise' ? 1 : -1
   const yaw = Math.atan2(sign * dir.x, -sign * dir.z)
   return {
-    x: p.x,
-    z: p.z,
+    direction,
+    wrongWayTicks: 0,
+    recovered: false,
+    x,
+    z,
     s: wrap(s),
     yaw,
     cameraYaw: yaw,
@@ -34,7 +38,7 @@ export function spawn(s: number, direction: Direction = 'clockwise') {
     cameraSurge: 0,
     cameraLean: 0,
     grade: dir.y,
-    ...runningGear(s,p.x,p.z,yaw),
+    ...runningGear(s, x, z, yaw),
     forward: 0,
     sideways: 0,
     yawRate: 0,
@@ -59,14 +63,17 @@ export function spawn(s: number, direction: Direction = 'clockwise') {
 export type Car = ReturnType<typeof spawn>
 
 export function slip(car: Car) {
-  return Math.atan2(-car.sideways, Math.max(3, car.forward))
+  return Math.atan2(-car.sideways, car.forward)
 }
 
 // Axle velocities differ by the rotation about the centre of mass.
 // The front tires also turn with the steering rack.
 export function axleSlip(car: Car, front: boolean) {
   const sideways = car.sideways + (front ? half : -half) * car.yawRate
-  return (front ? car.wheelAngle : 0) - Math.atan2(sideways, Math.max(3, car.forward))
+  // Steering reverses its lateral force when rolling backwards. Blend
+  // through zero as a spinning car passes broadside.
+  const steering = front ? car.wheelAngle * clamp(car.forward / 3, -1, 1) : 0
+  return steering - Math.atan2(sideways, Math.max(3, Math.abs(car.forward)))
 }
 
 function approach(value: number, target: number, rate: number) {
@@ -129,7 +136,8 @@ function integrate(car: Car, input: Input, grip: number, slope: number, drag: nu
   const u = car.forward,
     v = car.sideways
   const speed = Math.abs(u)
-  const fast = smooth(u, 3, 8)
+  // Crossing 90 degrees of slip leaves all the momentum in the lateral axis.
+  const fast = smooth(Math.hypot(u, v), 3, 8)
   const lock = input.handbrake
   const pedal = clamp(Number(input.throttle), 0, 1)
   const pressure = clamp(Number(input.brake), 0, 1)
@@ -196,14 +204,15 @@ function integrate(car: Car, input: Input, grip: number, slope: number, drag: nu
     cos = Math.cos(car.wheelAngle)
   const frontSide = front * cos + frontX * sin
   const lateral = frontSide + rear
-  const engine = rearDrive + frontDrive * cos - (backing ? 4 * pressure : 0)
+  // Limit powered reversing without clipping momentum during a spin.
+  const reverseDrive = backing ? 4 * pressure * smooth(u, -8, -7.5) : 0
+  const engine = rearDrive + frontDrive * cos - reverseDrive
   let forward = u + (engine + slope - fast * front * sin) * step
   const resistance = drag + frontBrake * cos + rearBrake + engineBrake
   forward -= clamp(forward, -resistance * step, resistance * step)
-  forward = Math.max(-8, forward)
 
   // At speed only the moment of the tire forces and yaw damping turn
-  // the body. Blend to rolling geometry near rest and in reverse.
+  // the body. Blend to rolling geometry near rest.
   const rolling = clamp((forward * Math.tan(car.wheelAngle)) / wheelbase, -1.05, 1.05)
   const yawAccel = 0.93 * (frontSide - rear) - 1.65 * car.yawRate
   car.yawRate = lerp(rolling, car.yawRate + yawAccel * step, fast)
@@ -264,16 +273,30 @@ export function drive(car: Car, input: Input) {
   }
   const surge = (velocity - Math.hypot(u, v)) / step
 
+  const alongRoad = (dir.x * sin - dir.z * cos) * u + (dir.x * cos + dir.z * sin) * v
+  // Count sustained travel against the route, even in a forward gear.
+  // A backwards-facing car can still be sliding down the course.
+  const progress = car.direction === 'clockwise' ? alongRoad : -alongRoad
+  car.wrongWayTicks = progress < -0.5 ? car.wrongWayTicks + 1 : 0
+  car.recovered = false
+  if (car.wrongWayTicks * step >= 3) {
+    const { mudLeft, mudRight } = car
+    Object.assign(car, spawn(car.s, car.direction, car), { mudLeft, mudRight, recovered: true })
+    return hit
+  }
+
   // Drive a damped suspension spring with vertical acceleration over
   // crests and dips. Keep the wheels on the deck and move the sprung mass.
-  const alongRoad = (dir.x * sin - dir.z * cos) * u + (dir.x * cos + dir.z * sin) * v
   const bump = clamp(((dir.y - car.grade) * alongRoad) / step, -12, 12)
   car.grade = dir.y
   suspend(car,step,bump,surge*Math.sign(u),lateral)
 
   // A damped boom follows travel with a little body yaw. Keep its angular
   // velocity continuous through countersteer and sudden grip changes.
-  const targetYaw = car.yaw - 0.96 * slip(car) * smooth(car.forward, 3, 9)
+  // Follow travel through broadside, then ease back behind the body
+  // before the velocity angle wraps from +180 to -180 degrees.
+  const follow = smooth(velocity, 3, 9) * smooth(car.forward / Math.max(velocity, 1), -0.9, 0)
+  const targetYaw = car.yaw - 0.96 * slip(car) * follow
   car.cameraYawRate += (56 * (targetYaw - car.cameraYaw) - 15 * car.cameraYawRate) * step
   car.cameraYaw += car.cameraYawRate * step
   car.cameraSpeed += (velocity - car.cameraSpeed) * step * 4

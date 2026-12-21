@@ -28,6 +28,45 @@ test('at rest on a grade, braking to a stop, reversing and driving away', () => 
   assert.ok(car.forward > 1)
 })
 
+test('three seconds driving the wrong way resets in place facing the original direction', () => {
+  for (const direction of ['clockwise', 'counterclockwise'] as const) {
+    const car = spawn(0, direction, frame(0).offset(2))
+    car.yaw += Math.PI
+    car.forward = 5
+    car.mudLeft = 0.4
+    const controls = { throttle: 0.25 }
+    assert.equal(run(car, 3 - step, controls), false)
+    assert.ok(car.forward > 5 && !car.recovered)
+
+    // Let an identical car finish this tick without recovery to check the
+    // exact position, including lateral offset and the lap seam.
+    const moving = { ...car, wrongWayTicks: 0 }
+    run(moving, step, controls)
+    run(car, step, controls)
+    assert.ok(car.recovered)
+    assert.deepEqual([car.x, car.z, car.s], [moving.x, moving.z, moving.s])
+    assert.equal(car.yaw, spawn(car.s, direction).yaw)
+    assert.equal(car.cameraYaw, car.yaw)
+    assert.deepEqual([car.forward, car.sideways, car.yawRate, car.wrongWayTicks], [0, 0, 0, 0])
+    assert.equal(car.mudLeft, 0.4)
+    run(car, 0.5, { throttle: true })
+    assert.ok(!car.recovered && car.forward > 0)
+  }
+})
+
+test('brief reversing is allowed and stopping clears the wrong-way timer', () => {
+  const car = spawn(0)
+  run(car, 2, { brake: true })
+  assert.ok(car.forward < -4 && car.wrongWayTicks > 0)
+  run(car, 1.3, { handbrake: true })
+  assert.equal(car.forward, 0)
+  assert.equal(car.wrongWayTicks, 0)
+  run(car, 3, { brake: true })
+  assert.ok(car.forward < -7)
+  for (let i = 0; i < 1 / step && !car.recovered; i++) run(car, step, { brake: true })
+  assert.ok(car.recovered && car.forward === 0)
+})
+
 test('steering and momentum determine the path, with stronger braking on asphalt', () => {
   const asphalt = spawn(0)
   const gravel = spawn(790 / meters)
@@ -58,6 +97,20 @@ function enterSlide() {
   assert.ok(slip(car) > 0.4)
   return car
 }
+
+test('an unchecked handbrake slide carries momentum through broadside in both directions', () => {
+  for (const steer of [-1, 1]) {
+    const car = spawn(0)
+    car.forward = 25
+    const controls = { steer, throttle: true, handbrake: true }
+    assert.equal(run(car, 0.8, controls), false)
+    assert.ok(steer * slip(car) > 1.2 && steer * car.sideways < -14)
+    assert.equal(run(car, 0.4, controls), false)
+    assert.ok(steer * slip(car) > 2.4 && car.forward < -10)
+    // The car is facing backwards but its momentum still carries it down the course.
+    assert.equal(car.wrongWayTicks, 0)
+  }
+})
 
 test('a short correction under hard braking settles without opposite lock at 144 km/h', () => {
   const car = spawn(nearby(484, 138).s, 'clockwise')

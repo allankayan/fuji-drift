@@ -255,7 +255,8 @@ function clock(seconds: number) {
 }
 function driftLabel() {
   const angle = Math.round((slip(car) * 180) / Math.PI)
-  if (Math.abs(angle) < 9 || car.forward <= 6) return ''
+  if (Math.abs(angle) < 9 || Math.hypot(car.forward, car.sideways) <= 6) return ''
+  if (car.forward < 0 && Math.abs(car.sideways) < 3) return ''
   return (angle > 0 ? 'Right' : 'Left') + ' drift · ' + Math.abs(angle) + '°'
 }
 function showReplay(seconds: number) {
@@ -334,6 +335,10 @@ function simulate(dt: number) {
   while (elapsed >= step) {
     Object.assign(previous, car)
     drive(car, input)
+    if (car.recovered) {
+      Object.assign(previous, car)
+      dust.clear()
+    }
     elapsed -= step
   }
   s = car.s
@@ -341,8 +346,8 @@ function simulate(dt: number) {
   updateBar()
   speed.textContent = String(Math.round(Math.hypot(car.forward, car.sideways) * 3.6))
   const drift = driftLabel()
-  if (car.forward < -0.1) status.textContent = 'Reverse'
-  else if (drift) status.textContent = drift
+  if (drift) status.textContent = drift
+  else if (car.forward < -0.1) status.textContent = 'Reverse'
   else if (input.handbrake) status.textContent = 'Handbrake'
   else status.textContent = car.braking ? 'Braking' : 'Skyline GT-R'
 }

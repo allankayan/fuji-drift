@@ -5,7 +5,7 @@ import { bed, shrineAtlas, shrineRelief } from './materials.ts'
 
 // One draw for the architecture. Mirror within each atlas cell so a long
 // beam can repeat without bleeding into a different finish at its ends.
-const cells = { moss: [0, 0], wood: [1, 0], red: [0, 1], stone: [1, 1], plain: [2, 0] }
+const cells = { moss: [0, 0], wood: [1, 0], red: [0, 1], stone: [1, 1], plain: [2, 0], brass: [2, 1] }
 export type Finish = keyof typeof cells
 export function joineryMaterial(shrine = false) {
   const mat = new T.MeshPhongMaterial({

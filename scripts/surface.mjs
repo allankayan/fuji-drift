@@ -23,6 +23,7 @@ for (const [name, strength, roughness] of [
   ['ine', 1.24, 0.54],
   ['itakura', 2.45, 0.84],
   ['hinoki', 2.16, 0.69],
+  ['wayside', 1.7, 0.81],
   ['gelcoat', 1.53, 0.42]
 ]) {
   if (process.argv.length > 2 && !process.argv.slice(2).includes(name)) continue
@@ -31,7 +32,7 @@ for (const [name, strength, roughness] of [
   const gravel = name === 'churned'
   const cuts = name === 'clay' || gravel
   const leaf = name === 'ine'
-  const n = leaf ? 1086 : cuts || ['pumice', 'slurry', 'naedoko'].includes(name) ? 1254 : 896
+  const n = leaf ? 1086 : cuts || ['pumice', 'slurry', 'naedoko', 'wayside'].includes(name) ? 1254 : 896
   const rows = leaf ? 1448 : n
   const size = n + 'x' + rows
   const radius = r => Math.round(r * n / 896)
@@ -75,6 +76,19 @@ for (const [name, strength, roughness] of [
   // Suppress large illumination changes, retain the raised lips of clustered
   // stones. Wrap the sample footprint on both axes at every filter scale.
   const h = lum.map((v, i) => clamp(0.5 + (v - mid[i]) * 1.34 + (mid[i] - lo[i]) * 2.3))
+  // On the torii scan exposed wood is lighter than the surrounding lacquer,
+  // but recessed and rough. Use the red pigment as the remaining paint mask.
+  const lacquer = name === 'wayside' && new Float32Array(n * rows / 2)
+  if (lacquer) {
+    const rgb = execFileSync('magick', [path + '.webp', '-resize', size + '!', '-depth', '8', 'rgb:-'], {
+      maxBuffer: n * rows * 3
+    })
+    for (let y = 0; y < rows / 2; y++) for (let x = 0; x < n / 2; x++) {
+      const i = at(x, y)
+      lacquer[i] = clamp((rgb[3 * i] - rgb[3 * i + 1] - 53) / 80)
+      h[i] = clamp(.64 * h[i] + .36 * lacquer[i])
+    }
+  }
   // For the coarser wheel cuts keep a smooth height for parallax and
   // a separate fine cavity mask. Base tiles supply their roughness.
   const relief = blur(h, cuts ? 2 : 1)
@@ -116,10 +130,16 @@ for (const [name, strength, roughness] of [
       const cavity = gravel
         ? clamp(.5 + .55 * (h[k] - .5) + .9 * (clumps[k] - surroundings[k]))
         : h[k]
+      let base = roughness
+      if (lacquer) {
+        // Top row is paint and bare stone, bottom row moss and cypress.
+        if (y < rows / 2) base -= .39 * lacquer[k]
+        else base = x < n / 2 ? .93 : .71
+      }
       const channels = [
         128 + scale * dx,
         128 + scale * dy,
-        255 * (cuts ? cavity : clamp(roughness + 0.99 * rough[k] - 0.31 * (h[k] - 0.3))),
+        255 * (cuts ? cavity : clamp(base + 0.99 * rough[k] - 0.31 * (h[k] - 0.3))),
         // Avoid losing XY and cavity data to WebP's transparent pixel cleanup.
         cuts ? Math.max(4, 255 * clumps[k]) : 255 * height
       ]

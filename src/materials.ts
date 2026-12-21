@@ -753,6 +753,8 @@ enamelPaint.onBeforeCompile = shader => {
 }
 export const shrineAtlas = paint('shrine', 1, 8)
 export const shrineRelief = normalTile('shrine')
+export const waysideAtlas = paint('wayside', 1, 8)
+export const waysideSurface = surfaceTile('wayside')
 export const artworkReady = Promise.all(pending)
 
 export async function uploadArtwork(renderer:T.WebGLRenderer, progress:(fraction:number)=>void){

@@ -216,7 +216,8 @@ export function forest(plan: Planting) {
 
   for (const [x, z,h] of [
     [1286, 493, 9.8],
-    [1266, 503, 10.7],
+    // Keep the crown over the loft, clear of the torii on the descent.
+    [1270.3, 502.1, 10.1],
     [1312, 470, 6.7],
     [1290, 518]
   ])
