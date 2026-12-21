@@ -13,7 +13,7 @@ import { canopyShade, castShade, shadeGLSL } from './light.ts'
 import { landStep } from './grass.ts'
 import { netRacks } from './gardens.ts'
 import { field, woodland } from './planting.ts'
-import { openWater, waterLight } from './lake.ts'
+import { openWater, swellVertex, waterLight } from './lake.ts'
 import { skylight, goldenHour, sunRadius } from './daylight.ts'
 import { halfWidth } from './jetty.ts'
 
@@ -87,12 +87,15 @@ export function landscape(scene: T.Scene, props: Props) {
       skirt.add(x, y, z, shade)
     }
   skirt.mesh(scene, terrain)
+  // Concentrate the existing rows around the moorings. Beyond the
+  // swells the surface is flat and can span progressively larger gaps.
   const lake = new Grid(331)
   for (let j = 0; j <= 96; j++)
     for (let i = 0; i <= 330; i++) {
       const x = -900 + i * 10 + Math.sign(i - 165) * Math.max(0, Math.abs(i - 165) - 140) ** 2 * 5,
-        z = 730 + j * 5 + j * j * 0.45,
-        depth = z - shore(x)
+        coast = shore(x),
+        z = j === 0 ? 730 : coast + 2 * (j - 5) + 3.8 * Math.max(0, j - 60) ** 2,
+        depth = z - coast
       const shallow = color(0x688d85).lerp(color(0x366778), smooth(depth, 0, 45))
       lake.add(x, 0, z, shallow.lerp(color(0x1e4265), smooth(depth, 18, 151)),depth,0)
     }
@@ -141,11 +144,15 @@ export function landscape(scene: T.Scene, props: Props) {
     vertexColors: true,
     side: T.DoubleSide,
     vertexShader: `
+      ${swellVertex}
       varying vec3 pos, tint;
       varying float depth, across;
       void main(){
         tint=color; pos=position; depth=uv.x; across=uv.y;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        // Keep pos on the reference plane for river selection and the mirror.
+        vec3 surface = position;
+        surface.y += lakeSwell(position,depth);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(surface,1.);
       }`,
     fragmentShader: `
       ${skyShader}
@@ -168,13 +175,9 @@ export function landscape(scene: T.Scene, props: Props) {
           #include <colorspace_fragment>
           return;
         }
-        vec2 p=pos.xz;
-        p += vec2(.23,.18)*sin(p.yx*2.6+sin(p*.84)+time*.8);
-        float a=sin(p.x*1.72+p.y*5.2+time*2.1+sin(p.x*3.1));
-        float b=cos(p.y*8.6-time*2.5+cos(p.x*.87+p.y*1.4));
         float shade = 0.;
-        if (pos.y == 0. && p.y < ${Math.ceil(Math.max(...piers.map(p => p.end)) + 9)}.) {
-          vec2 ripple = p + .28 * vec2(a,b);
+        if (!inRiver && pos.z < ${Math.ceil(Math.max(...piers.map(p => p.end)) + 9)}.) {
+          vec2 ripple = pos.xz + .23*sin(pos.zx*2.6+sin(pos.xz*.84)+time*.8);
           for(int i=0; i<${contacts.length}; i++){
             vec4 contact = contacts[i];
             vec2 edge = abs(ripple - contact.xy) - contact.zw;
@@ -467,7 +470,7 @@ const skyShader = `
   uniform sampler2D skyMap, clouds, eastRidge, westRidge, westernPass;
   uniform vec4 skylight;
   uniform float goldenHour;
-  vec3 skyColor(vec3 ray) {
+  vec3 skyColor(vec3 ray, bool showDisc) {
     vec3 d = normalize(ray);
     float bearing = atan(cameraPosition.x - 600., 5260. - cameraPosition.z);
     float a = atan(-d.x,d.z) - bearing;
@@ -549,7 +552,8 @@ const skyShader = `
     sky *= mix(vec3(1.),vec3(.69,.56,.4),backlight);
     vec3 gleam = mix(vec3(1.,.626,.276),vec3(1.,.45,.16),goldenHour);
     float halo = .25*backlight + .19*exp(-toward*115.) + .35*exp(-radius*61.);
-    return sky+gleam*halo+vec3(10.,8.7,6.1)*disc;
+    // The lake integrates the disc separately over the wave slopes.
+    return sky+gleam*halo+vec3(10.,8.7,6.1)*(showDisc ? disc : 0.);
   }
 `
 
@@ -571,7 +575,7 @@ export function horizon(scene: T.Scene) {
         ${skyShader}
         varying vec3 dir;
         void main(){
-          gl_FragColor=vec4(skyColor(dir),1.);
+          gl_FragColor=vec4(skyColor(dir,true),1.);
           #include <colorspace_fragment>
         }`
     })
