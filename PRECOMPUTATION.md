@@ -1,19 +1,19 @@
 # Precomputation budget
 
-The target is **1,100,000,000 bytes** of retained precomputed data (it's flexible). The current estimate is **1,098 MB** including a 64 MB reserve, with all four replays loaded and every reflection face cache allocated. MB here means 1,000,000 bytes.
+The target is **1,100,000,000 bytes** of retained precomputed data (it's flexible). The current estimate is **1,088 MB** including a 64 MB reserve, with all four replays loaded and all six reflection faces allocated in the most demanding region. MB here means 1,000,000 bytes.
 
-Run `node scripts/precompute.mjs` with the game running at `http://127.0.0.1:5173/`. This optional development check uses Chrome and the Playwright Node package. It runs in a fresh tab, fills the six instance caches for every eligible batch, exercises all four replay presets twice, collects garbage, checks replay reuse and fails above the budget. It adds no instrumentation to the shipped game.
+Run `node scripts/precompute.mjs` with the game running at `http://127.0.0.1:5173/`. This optional development check uses Chrome and the Playwright Node package. It runs in a fresh tab, finds the 64-unit region with the most eligible instances across the whole map, fills all six face caches there, exercises all four replay presets twice, collects garbage, checks replay reuse and fails above the budget. It adds no instrumentation to the shipped game.
 
 | Retained data | Estimated MB | Accounting |
 | --- | ---: | --- |
-| JavaScript, embedder heap and backing storage | 399 | Includes CPU geometry, terrain grids, route and visibility tables, recordings and unrelated live JS |
-| Geometry on the GPU | 157 | One copy per unique scene buffer, including instance attributes |
-| Reflection instance buffers on the GPU | 28 | Maximum of six sets of transforms and colours per eligible batch. Visible faces allocate these on demand. The CPU copies are in the heap total |
+| JavaScript, embedder heap and backing storage | 386 | Includes CPU geometry, terrain grids, route and visibility tables, recordings and unrelated live JS |
+| Geometry on the GPU | 159 | One copy per unique scene buffer, including instance attributes |
+| Reflection instance buffers on the GPU | 4 | Each eligible batch in the current region holds up to six sets of transforms and colours. The renderer releases these buffers when a batch leaves the region. The CPU copies are in the heap total |
 | Landscape depth | 101 | Two 16-bit depth textures at full capability |
 | Road sunlight | 26 | 28 R8 layers with mip chains |
-| Generated data textures and material arrays | 82 | GPU copies of terrain, canopy, yard, depth lookup and wake maps, plus road relief, bridge and river gravel arrays |
+| Generated data textures and material arrays | 87 | GPU copies of terrain, canopy, yard, depth lookup and wake maps, plus road relief, bridge and river gravel arrays |
 | Ground ambient occlusion | 9 | Base level of the 3840 × 2400 R8 mask |
-| Generated mipmaps | 232 | Includes uploaded artwork and ground ambient occlusion. R8 mips use one byte per texel and colour mips use four |
+| Generated mipmaps | 251 | Includes uploaded artwork and ground ambient occlusion. R8 mips use one byte per texel and colour mips use four |
 | Reserve | 64 | Alternate detail buffers, alignment and small unobserved allocations |
 
 The figures are rounded. The 1.1 GB target includes the individual [wall stones](src/stonework.ts) and their [material](assets/world/andesite.md). The budget check estimates retained resources on the current browser and device. It excludes original image assets, transient bake targets, framebuffers for live effects, browser overhead and driver-private allocations. Total process memory can be higher. The check reports regressions without limiting browser memory at runtime. Rerun it after adding scenery or changing texture dimensions.

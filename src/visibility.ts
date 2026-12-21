@@ -12,6 +12,10 @@ export function cullByBox(mesh: T.Mesh, bounds: T.Box3) {
   mesh.intersectsFrustum = frustum => frustum.intersectsBox(bounds)
 }
 
+// A 256-pixel cube face cannot resolve folded sheet edges. Moving probe
+// batches can keep the same transforms and use a cheaper shared mesh.
+export const reflectionGeometry = new WeakMap<T.InstancedMesh, T.BufferGeometry>()
+
 // Build after scene assembly, on the first reflection. Keep whole subtrees
 // so group visibility, live materials and animated transforms still apply.
 // Borrow the original objects or their buffers without reparenting them.
@@ -54,10 +58,27 @@ export function reflectionView(scene: T.Scene, layer: number, far?: number) {
       }
   }
   for (const list of regions.values()) list.push(...shared)
+  // A lap passes many thousands of static props. Keep the six sets of
+  // matrix and colour buffers only while the probe can reach the batch.
+  let active: T.Object3D[] = []
+  function activate(candidates: T.Object3D[]) {
+    if (active === candidates || !batches.size) return
+    const next = new Set(candidates)
+    for (const root of active)
+      if (root instanceof T.InstancedMesh && !next.has(root)) batches.get(root)?.release()
+    for (const face of faces) {
+      if (!face?.instances.some(({ source }) => !next.has(source))) continue
+      face.origin.x = Infinity
+      face.children.length = face.instances.length = 0
+    }
+    active = candidates
+  }
   return (eye: T.Vector3, face?: number, frustum?: T.Frustum) => {
     view.fog = scene.fog
+    const candidates = regions.get(cell(eye.x) + 1024 * cell(eye.z)) ?? shared
+    activate(candidates)
     if (face === undefined || !frustum) {
-      view.children = regions.get(cell(eye.x) + 1024 * cell(eye.z)) ?? shared
+      view.children = candidates
       return view
     }
     // Cube cameras translate but never rotate. Inflating each normalised
@@ -70,7 +91,6 @@ export function reflectionView(scene: T.Scene, layer: number, far?: number) {
       cache.children.length = cache.instances.length = 0
       expanded.copy(frustum)
       for (const plane of expanded.planes) plane.constant += reuse
-      const candidates = regions.get(cell(eye.x) + 1024 * cell(eye.z)) ?? shared
       for (const root of candidates) {
         const box = root instanceof T.Mesh && !root.children.length && staticBoxes.get(root)
         if (box && !expanded.intersectsBox(box)) continue
@@ -86,7 +106,7 @@ export function reflectionView(scene: T.Scene, layer: number, far?: number) {
     // car stays inside this cache, including on an orbit around the car.
     for (const { source, mesh } of cache.instances) {
       mesh.visible = source.visible
-      mesh.geometry = source.geometry
+      mesh.geometry = reflectionGeometry.get(source) ?? source.geometry
     }
     view.children = cache.children
     return view

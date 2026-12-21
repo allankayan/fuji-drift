@@ -1,17 +1,20 @@
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat } from 'three'
 import { gardens, walks } from './gardens.ts'
 import { grocery, lots, walledStore } from './lots.ts'
+import { approaches, farms, farmPoint, hasLeanTo, isWorkshop, shedSide } from './farmLots.ts'
 import { smooth } from './map.ts'
 
-// Two texels per world unit across the village plan. Record foot traffic
-// on the paths, gardens and aprons around the houses.
-// The same survey drives the geometry, so moving a house also moves its yard.
-const width = 1024,
-  height = 768,
-  scale = 2,
-  x0 = 104,
-  z0 = 550
-export const surveyUV = `(xz-vec2(${x0}.,${z0}.))/vec2(${width / scale}.,${height / scale}.)`
+// Stack the two banks vertically at two texels per world unit. Skip the
+// empty river and forest, keeping both dimensions below 2048. The village
+// occupies the first 768 rows and the terraces begin at z = 336.
+const width = 1216,
+  height = 1824,
+  scale = 2
+const west = { x: 104, z: 550 },
+  east = { x: 744, z: 336 - 768 / scale }
+const split = 700
+const origin = (p: typeof east) => `vec2(${p.x}.,${p.z}.)`
+export const surveyUV = `(xz-(xz.x>${split}. ? ${origin(east)} : ${origin(west)}))/vec2(${width / scale}.,${height / scale}.)`
 const data = new Uint8Array(width * height)
 export const yardMap = new DataTexture(data, width, height, RedFormat)
 yardMap.minFilter = LinearMipmapLinearFilter
@@ -21,15 +24,8 @@ yardMap.needsUpdate = true
 
 // Brush in local coordinates. Rounded corners keep aprons around doorways
 // from reading as rectangular foundations on the far side of the road.
-function mark(
-  x: number,
-  z: number,
-  yaw: number,
-  w: number,
-  d: number,
-  feather: number,
-  strength: number
-) {
+function mark(x: number, z: number, yaw: number, w: number, d: number, feather: number, strength: number) {
+  const { x: x0, z: z0 } = x > split ? east : west
   const c = Math.cos(yaw),
     s = Math.sin(yaw)
   const r = Math.sqrt(w * w + d * d) + feather
@@ -61,3 +57,15 @@ for (const { samples } of walks) for (const p of samples) mark(p.x, p.z, 0, 0, 0
 for (const [x, z, a, rows, length] of gardens) {
   mark(x, z, a, length * 0.5, rows * 0.675, 1.67, 0.65)
 }
+
+// Keep both banks in the same R8 survey. A path is part of the ground
+// material, so it follows steep terraces without an extra decal pass.
+for (const lot of farms) {
+  const { x, z, yaw, width: w, depth: d } = lot
+  const work = isWorkshop(lot)
+  mark(x, z, yaw, w / 2 + 0.58, d / 2 + 0.61, 1.56, 0.94)
+  mark(...farmPoint(lot, 0, d / 2 + 1.76), yaw, w * 0.46, work ? 2.44 : 1.72, 2.38, 0.98)
+  if (hasLeanTo(lot)) mark(...farmPoint(lot, shedSide(lot) * (w / 2 + 1.6), 0), yaw, 2.24, d * 0.36, 2.1, 0.94)
+}
+for (const { samples, radius } of approaches)
+  for (const [x, z] of samples) mark(x, z, 0, radius * 0.36, radius * 0.36, radius * 1.49, 0.91)

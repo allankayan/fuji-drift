@@ -92,7 +92,7 @@ export function siding(map: T.Texture, normalMap: T.Texture, roof = false, patin
       const location = 'varying vec3 roofPoint;\n'
       shader.vertexShader = location + shader.vertexShader.replace('vNormalMapUv = vMapUv;', `
         roofPoint = vec3((instanceMatrix*vec4(position,1.)).xz,-1.);
-        if ((position.y>.5 || normal.y>.45) && instanceMatrix[3].z>605. && instanceMatrix[3].x<604.) {
+        if (position.y>.5 || normal.y>.45) {
           float uphill = sign(instanceMatrix[2].y);
           float along = .5*scale.z + q.z*uphill;
           bool fullPitch = scale.x>7.5 && scale.z>3.;

@@ -34,7 +34,7 @@ The [chase gallery](concept/north-shore-spots.html#lap) preserves the previous l
 
 Towering white clouds fill a brilliant blue sky. Layer [sunlit grass and wildflowers](references/02.png), sunflower fields, flowering roadside cherry trees and dark cedar forests against distant blue hills. [Lake water](references/06.png) shifts from clear turquoise over pale stones to deep blue offshore. A passing breeze ripples the grass and breaks up the mountain’s reflection.
 
-Power lines sag between poles above old Japanese timber houses and tin-roofed farm huts. Vermilion torii gates and orange roadside mirrors stand out against the greenery. Fishing boats rock beside weathered wooden piers.
+Power lines sag between poles above [old Japanese timber houses and tin-roofed farm huts](concept/photoreal/29-east-bank.webp). Vermilion torii gates and orange roadside mirrors stand out against the greenery. Fishing boats rock beside weathered wooden piers.
 
 Road bridges span clear rivers and [rocky streams](references/03.png). As the Skyline crosses, shadows from the railings flicker across the hood and sunlight glints off the current below.
 

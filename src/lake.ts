@@ -3,6 +3,7 @@ import * as T from 'three'
 import { piers } from './map.ts'
 import { reflectionLayer } from './jetty.ts'
 import { windRipples } from './materials.ts'
+import { waveTile } from './waves.ts'
 
 // Only the moorings and their fittings are drawn into the near reflection.
 // Further out it resolves to the same horizon used by the sky and car.
@@ -15,6 +16,7 @@ export const waterLight = {
   reflection: { value: reflection.texture },
   projectReflection: { value: new T.Matrix4() },
   reflectivity: { value: 0 },
+  waves: { value: waveTile() },
   swells: { value: windRipples }
 }
 
@@ -73,81 +75,117 @@ export function harbourMirror(renderer: T.WebGLRenderer, scene: T.Scene) {
   }
 }
 
-// Advect two crossing wave trains in world space. Coarser, longer sets
-// take over where the pixel footprint is too large to resolve wavelets.
+// Two long gravity waves roll toward the beach. Pass their analytic slopes
+// to the fragment shader instead of lighting the individual mesh triangles.
+export const swellVertex = `
+  uniform float time;
+  varying vec2 swellSlope;
+
+  float lakeSwell(vec3 point, float depth) {
+    swellSlope = vec2(0.);
+    if (point.y != 0. || depth > 110.) return 0.;
+    vec2 k1 = vec2(.089,.449), k2 = vec2(-.121,.312);
+    vec2 phase = vec2(dot(point.xz,k1),dot(point.xz,k2)) + time*vec2(2.28,1.95);
+    vec2 amplitude = vec2(.072,.048)*smoothstep(-2.,12.,depth)*(1.-smoothstep(68.,110.,depth));
+    vec2 gradient = amplitude*cos(phase);
+    swellSlope = k1*gradient.x + k2*gradient.y;
+    return dot(amplitude,sin(phase));
+  }
+`
+
 export const openWater = `
-  uniform sampler2D swells, reflection;
+  uniform sampler2D swells, reflection, waves;
   uniform mat4 projectReflection;
   uniform float reflectivity;
+  varying vec2 swellSlope;
+
+  vec4 waveBand(vec2 uv) {
+    return texture2D(waves,uv) - 128./255.;
+  }
 
   vec3 openWater(vec2 p, vec3 ray, float dist, float shade, vec3 baseTint) {
-    vec2 wind=vec2(.014,-.029)*time;
-    vec2 basin=vec2(.011*p.x+.002*p.y,.014*p.y);
-    float pack=texture2D(current,basin*.144+wind*.18).r;
-    float gust=texture2D(current,basin+wind).r;
-    vec2 drift=.07*vec2(gust,pack);
-    vec2 st=mat2(.91,.42,-.42,.91)*p;
-    // The source is in linear light. Its green channel is centred on .153.
-    float close=texture2D(swells,p*vec2(.076,.056)+drift+wind).g;
-    float crossWind=texture2D(swells,st*.101-wind*1.32,-.33).g;
-    float swell=texture2D(swells,p*vec2(.013,.009)+drift*.51+wind*.27,-.67).g;
-    float fetch=texture2D(swells,st*vec2(.0023,.0017)-wind*.033,-.68).g;
-    float reach=smoothstep(42.,228.,dist);
-    float horizon=smoothstep(170.,1190.,dist);
-    vec2 micro=mix(vec2(close,crossWind),vec2(swell,fetch),reach);
-    float wave=mix(dot(micro,vec2(.67,.33)),fetch,horizon)-.153;
-    float front=clamp(-ray.y,0.,1.);
-    float fresnel=.022+.864*pow(1.-front,4.);
-    vec2 slope=vec2(micro.x-micro.y,wave*1.71)*(.69+.72*gust);
-    vec3 bounced=normalize(vec3(ray.x+slope.x*.48,abs(-ray.y+.83*slope.y),ray.z+slope.x*.36));
-    vec3 sky=skyColor(bounced);
-    float offshore=smoothstep(1.,82.,depth);
-    vec3 body=mix(baseTint*vec3(.68,.75,.91),vec3(.009,.058,.168),offshore);
-    float haze=smoothstep(1700.,4300.,dist);
-    body=mix(body,vec3(.039,.126,.237),haze);
-    vec3 silver=vec3(.091,.209,.417)*(.72+.56*pack);
-    vec3 sheen=mix(silver,sky*vec3(.54,.65,.79),.54-.25*reach);
-    vec3 water=mix(body,sheen,.145+.514*fresnel);
-    if(depth<11. && dist<57.){
-      // Shingle is still visible through the shallow band by the beach.
-      vec2 uv=abs(fract((p+.72*slope)*.21)*2.-1.);
-      vec3 stones=texture2D(riverbed,vec2(.509,.009)+.482*uv).rgb;
-      float clear=(1.-smoothstep(.76,11.,depth))*(1.-smoothstep(34.,57.,dist));
-      water=mix(water,stones*vec3(.684,.87,.78),clear*(1.-fresnel));
+    // Broad wind patches and crossing trains. Different speeds let the
+    // short waves bunch up on the advancing faces of the longer ones.
+    float gust = texture2D(current,p*vec2(.004,.009)+time*vec2(.008,.015)).r;
+    float wind = texture2D(current,p*vec2(.00067,.0016)+time*vec2(.002,.003)).r;
+    // Looking along the surface, even nearby pixels can cover many
+    // wavelets. Filter out their contrast before the horizon.
+    float footprint = length(fwidth(p));
+    float reach = smoothstep(.3,4.,footprint);
+    float unresolved = smoothstep(.5,8.,footprint);
+    float haze = smoothstep(1300.,4450.,dist);
+    vec2 drift = vec2(gust,wind)-.5;
+    const mat2 turn = mat2(.8,.6,-.6,.8);
+    vec4 farSet = waveBand(p*vec2(.0023,.0036) + time*vec2(.005,.021));
+    vec4 swell = waveBand(turn*p*.019 + .08*drift + time*vec2(-.014,.054));
+    vec4 chop = vec4(0.), ripple = vec4(0.);
+    float fine = 0., fleck = 0.;
+    // Retain the fine, irregular capillary structure of the original
+    // ripple photograph. Its green channel averages .153 in linear light.
+    if (reach < 1.) {
+      chop = waveBand(p*.089 + .093*farSet.xy + time*vec2(.017,.11));
+      ripple = waveBand(transpose(turn)*p*.31 + .049*swell.xy + time*vec2(.044,.202));
+      fine = texture2D(swells,p*vec2(.1,.081)+.068*swell.xy+time*vec2(.014,.049)).g-.153;
     }
-    float light=clamp(.99+wave*(3.74+1.25*reach)+.21*(pack-.48)+.17*(gust-.5),.46,2.1);
-    water*=light;
-    // Glints travel with a crest and cluster on the sunward slopes.
-    vec2 bearing=normalize(ray.xz+vec2(.0001));
-    float sunward=max(0.,dot(bearing,normalize(skylight.xz)));
-    float spec=pow(sunward,12.);
-    float warm=pow(sunward,39.)*goldenHour;
-    float shine=.027+1.57*spec+.78*warm;
-    float crest=smoothstep(.094,.268,wave+.032*(gust-.42)+.026*(pack-.45));
-    float glitter=smoothstep(.169,.294,micro.x-.153+.24*(micro.y-.16)+.061*(gust-.5));
-    water+=vec3(.96,.982,1.)*crest*(.161+.29*shine);
-    water+=mix(vec3(1.),vec3(1.,.903,.78),warm)*(glitter*(.23+2.67*shine)+.067*spec+.52*warm);
-    if(reach>0.){
-      // Cluster the distant, subpixel highlights in bands following the
-      // shoreline. The longitudinal scale grows with the optical footprint
-      // of the wave train viewed at grazing incidence from the pass.
-      vec2 uv=vec2(p.x*.0057+.00032*p.y,.62-207./max(p.y-390.,280.));
-      uv.y+=.0044*sin(.43*p.x+gust+time*.37);
-      float crest=texture2D(swells,uv+wind*.038+drift*.066,-.49).g-.153;
-      float sparkle=smoothstep(.112,.238,crest+.05*wave+.062*(pack-.47)+.043*(gust-.5));
-      water*=1.+reach*(1.71*crest+.19*(gust-.46));
-      water+=reach*sparkle*(.39+2.56*spec+.99*warm)*(1.-.86*haze);
+    if (reach > 0.) {
+      fleck = texture2D(swells,p*vec2(.0015,.0011)+.019*drift+time*vec2(.003,.007),-.55).g-.153;
     }
-    water*=1.-.56*shade;
-    if(reflectivity>0. && dist<136.) {
-      vec4 q=projectReflection*vec4(pos,1.);
-      vec2 uv=.5+.5*q.xy/q.w;
-      uv+=slope*vec2(.059,.098)*(.34+.68*smoothstep(0.,16.,dist));
-      vec2 edge=min(uv,1.-uv);
-      float visible=smoothstep(.0,.017,min(edge.x,edge.y))*reflectivity;
-      vec4 object=texture2D(reflection,uv,.33);
-      float amount=visible*(.25+.69*fresnel)*(1.-smoothstep(97.,136.,dist));
-      water=water*(1.-object.a*amount)+object.rgb*amount*vec3(.68,.77,.84);
+    float detail = mix(fine,fleck,reach);
+    vec2 slope = (.35*(turn*ripple.xy) + .37*chop.xy)*(1.-reach) + .25*(transpose(turn)*swell.xy);
+    slope += farSet.xy*(.047+.17*reach) + detail*vec2(.16,.33);
+    float energy = (.51+.63*gust+.43*wind)*(1.-.56*haze);
+    slope = swellSlope + slope*energy*vec2(.86,1.);
+    vec3 n = normalize(vec3(-slope.x,1.,-slope.y));
+    float cosine = clamp(dot(n,-ray),0.,1.);
+    float fresnel = .021+.94*pow(1.-cosine,5.);
+    vec3 bounced = reflect(ray,n);
+    // At grazing angles a neighbouring wave masks facets facing below
+    // the horizon. Blend those into the blue light between the crests.
+    float exposed = smoothstep(-.11,.145,bounced.y);
+    vec3 sky = skyColor(vec3(bounced.x,abs(bounced.y),bounced.z),false);
+    vec3 environment = mix(vec3(.023,.076,.166),sky,exposed);
+    environment = mix(environment,vec3(.102,.202,.374),.63*unresolved);
+    float offshore = smoothstep(3.,68.,depth);
+    vec3 body = mix(baseTint*vec3(.49,.73,.75),vec3(.008,.044,.114),offshore);
+    float crest = chop.z+.68*swell.z+.49*farSet.z;
+    body *= .67+.52*wind+.26*gust+.64*crest;
+    if (depth < 14. && dist < 64.) {
+      // The shingle sits on the same shallow grade as the beach.
+      vec3 through = refract(ray,n,.752);
+      float path = max(0.,depth*.047)/max(.55,-through.y);
+      vec2 uv = abs(fract((p+through.xz*path)*.21)*2.-1.);
+      vec3 stones = texture2D(riverbed,vec2(.509,.009)+.482*uv).rgb;
+      vec3 transmission = exp(-path*vec3(2.7,1.3,1.));
+      float clear = (1.-smoothstep(6.,14.,depth))*(1.-smoothstep(36.,64.,dist));
+      body = mix(body,stones*vec3(.68,.87,.78),clear*transmission);
+    }
+    vec3 water = mix(body,environment*vec3(.69,.85,.98),.073+.71*fresnel);
+    // A widening lobe accounts for the slope variance lost to mip filtering.
+    vec3 halfVector = normalize(skylight.xyz-ray);
+    float alignment = max(0.,dot(n,halfVector));
+    float width = mix(.00056,.009,reach);
+    float glint = exp((alignment-1.)/width);
+    vec3 sunlight = mix(vec3(1.,.92,.78),vec3(1.,.66,.35),goldenHour);
+    water += sunlight * glint * (.0033/width);
+    float peak = mix(chop.w+.55*ripple.w+.36*crest,farSet.w+.65*swell.w,reach);
+    float breaking = smoothstep(.33,.63,peak*.49+detail*(1.38+.86*reach)+.19*(gust-.5));
+    // Retreating wash leaves a broken line of foam over the shingle.
+    float wash = 1.-smoothstep(.0,.85,abs(depth-.62+.48*sin(2.28*time+.089*p.x)+.96*crest));
+    breaking += wash*smoothstep(-.04,.24,detail+.36*peak);
+    water *= 1.+(2.34+1.02*reach)*detail+.28*(gust-.5)+.29*(wind-.5);
+    water += vec3(.46,.59,.65)*breaking;
+    water = mix(water,vec3(.096,.168,.267),.69*haze);
+    water *= 1.-.56*shade;
+    if (reflectivity > 0. && dist < 136.) {
+      vec4 q = projectReflection*vec4(pos,1.);
+      vec2 uv = .5+.5*q.xy/q.w;
+      vec3 offset = mat3(viewMatrix)*(bounced-vec3(ray.x,-ray.y,ray.z));
+      uv += offset.xy*vec2(.091,-.122)*(.28+.72*smoothstep(0.,16.,dist));
+      vec2 edge = min(uv,1.-uv);
+      float visible = smoothstep(.0,.017,min(edge.x,edge.y))*reflectivity;
+      vec4 object = texture2D(reflection,uv,.33);
+      float amount = visible*(.28+.67*fresnel)*(1.-smoothstep(97.,136.,dist));
+      water = water*(1.-object.a*amount)+object.rgb*amount*vec3(.68,.77,.84);
     }
     return water;
   }

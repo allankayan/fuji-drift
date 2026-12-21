@@ -496,7 +496,7 @@ export function plant(props: Props) {
       if (z < 600 && props.planting.occupied(u, v)) continue
       const shrub = pick(['fern', 'meadow', 'branch'] as const)
       const height = 1 + random() * 2
-      if (z >= 600 && x < 605 && props.planting.occupied(u, v)) continue
+      if (z >= 600 && props.planting.occupied(u, v)) continue
       props.place(shrub, u, ground(u, v) + 0.48, v, 3, height, 3, 0xe4f6b2, i)
     }
   for (let d = -18; d < 25; d += 1.25)

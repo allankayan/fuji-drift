@@ -1,4 +1,4 @@
-import { cullByBox, reflectionView } from '../src/visibility.ts'
+import { cullByBox, reflectionGeometry, reflectionView } from '../src/visibility.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
@@ -170,6 +170,10 @@ test('cube faces reuse conservative instance lists without changing the source o
   assert.equal(front.instanceMatrix.version, version)
   source.geometry = geometry.clone()
   assert.equal(pick(5, 2, 0).geometry, source.geometry)
+  const simple = new T.PlaneGeometry()
+  reflectionGeometry.set(source, simple)
+  assert.equal(pick(5, 2, 0).geometry, simple)
+  assert.notEqual(source.geometry, simple)
   assert.deepEqual(ids(pick(5, -12, 0)), [0, 3])
   assert.ok(front.instanceMatrix.version > version)
   source.visible = false
@@ -202,5 +206,38 @@ test('cached faces keep far-plane entries across region boundaries and leave mov
     const view = select(camera.position, 0, frustum)
     assert.ok(view.children.includes(edge) && view.children.includes(moving))
     assert.equal(edge.intersectsFrustum(frustum), x === 68)
+  }
+})
+
+test('leaving a probe region releases its face buffers and revisiting rebuilds the visible set', () => {
+  const scene = new T.Scene()
+  const source = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshLambertMaterial(), 16)
+  source.layers.enable(1)
+  for (let i = 0; i < source.count; i++) {
+    source.setMatrixAt(i, new T.Matrix4().makeTranslation(i, 0, -20))
+    source.setColorAt(i, new T.Color(0xffffff))
+  }
+  source.computeBoundingBox()
+  cullByBox(source, source.boundingBox!)
+  scene.add(source)
+  const select = reflectionView(scene, 1, 115)
+  const camera = new T.PerspectiveCamera(90, 1, .35, 115)
+  const frustum = new T.Frustum().setFromProjectionMatrix(camera.projectionMatrix)
+  const released: T.InstancedMesh[] = []
+  const old = [2, 5].map(face => {
+    const mesh = select(camera.position, face, frustum).children[0] as T.InstancedMesh
+    mesh.addEventListener('dispose', () => released.push(mesh))
+    return mesh
+  })
+  // Keep the proxies when the cell changes but both regions can see them.
+  select(new T.Vector3(-1, 0, 0))
+  assert.equal(released.length, 0)
+  assert.equal(select(new T.Vector3(500, 0, 0)).children.length, 0)
+  assert.deepEqual(released, old)
+  for (const [i, face] of [2, 5].entries()) {
+    const mesh = select(camera.position, face, frustum).children[0] as T.InstancedMesh
+    assert.notEqual(mesh, old[i])
+    assert.equal(mesh.count, source.count)
+    assert.equal(mesh.geometry, source.geometry)
   }
 })

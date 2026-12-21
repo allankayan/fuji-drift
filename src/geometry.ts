@@ -1,7 +1,8 @@
+import { halfRound, pressedSheet } from './farmSurfaces.ts'
 import { ambientCaster } from './ambientOcclusion.ts'
 import { cabbage, harvested, greenOnions, vine, fruit, fruitSkin } from './crops.ts'
 import { gableCrest,rolledCaps,tileCourses, tilesAcross } from './kawara.ts'
-import { cullByBox, NearbyBatches, transition } from './visibility.ts'
+import { cullByBox, NearbyBatches, reflectionGeometry, transition } from './visibility.ts'
 import { sunVectorGLSL } from './daylight.ts'
 import { leafShadows } from './light.ts'
 import { foldedLeaves } from './leaflets.ts'
@@ -12,6 +13,10 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {
+  farmBoards,
+  farmFloor,
+  farmSteel,
+  toolWall,
   abutment,
   pipework,
   bed,
@@ -747,6 +752,16 @@ function seedHead(x: number, stem: number) {
 }
 
 const shapes = {
+  floor: box,
+  board: box,
+  boardEnd: gable.clone().translate(0, -0.5, 0),
+  trough: halfRound(),
+  downpipe: new T.CylinderGeometry(0.5, 0.5, 1, 10),
+  firewood: new T.CylinderGeometry(0.49, 0.51, 1, 10),
+  washer: new T.CylinderGeometry(0.5, 0.5, 1, 6),
+  joinery: box,
+  totan: pressedSheet(),
+  tools: windowPanel,
   slats:box,
   ripe:seedHead(8,235),
   nodding:seedHead(392,652),
@@ -820,6 +835,10 @@ const shapes = {
   gableCrest:gableCrest(),
   gutter: new T.CylinderGeometry(.51,.51,1,7).rotateZ(Math.PI/2),
   casing: box,
+  lamp: new T.LatheGeometry(
+    [[.023,.137],[.192,.065],[.413,.022],[.482,-.048],[.502,-.032],
+     [.488,.002],[.427,.059],[.258,.098],[.19,.137],[.144,.26],[0,.26]]
+      .map(([r,h])=>new T.Vector2(r,h)),20),
   // Rolled seams on the actual profile avoid z-fighting with separate bands.
   cylinder: new T.LatheGeometry(
     [[.36,0],[.45,.026],[.5,.075],[.514,.08],[.514,.093],[.5,.096],
@@ -887,6 +906,15 @@ const cobbles = new T.MeshPhongMaterial({
 })
 const glazed = new T.MeshPhongMaterial({map:tile.map,normalMap:tile.normalMap,normalScale:new T.Vector2(.58,.58),shininess:27,specular:0x353639})
 const finishes: Partial<Record<Shape, T.Material>> = {
+  floor: farmFloor,
+  board: farmBoards,
+  boardEnd: farmBoards,
+  trough: pipework,
+  downpipe: pipework,
+  firewood: logs,
+  joinery: farmBoards,
+  totan: farmSteel,
+  tools: toolWall,
   slats,
   ripe:fading,
   nodding:fading,
@@ -912,6 +940,7 @@ const finishes: Partial<Record<Shape, T.Material>> = {
   loosePetal:airborne,
   cylinder: enamelPaint,
   casing: enamelPaint,
+  lamp: enamelPaint,
   accessCover: hardware,
   stainedStone: abutment,
   pipe: pipework,
@@ -1004,11 +1033,14 @@ function sunflowerField(parent: T.Object3D, { shape, matrices, colors }: Batch) 
 
 // Omit overhead branches, leaves, suspended cables and the moving car.
 const solidGroundCover = new Set<Shape>([
-  'trunk', 'distantTrunk', 'boulder', 'riverStone', 'stainedStone',
+  'totan', 'board', 'boardEnd', 'trunk', 'distantTrunk', 'boulder', 'riverStone', 'stainedStone',
   'plaster', 'plasterGable', 'gable', 'hip', 'hipEnd', 'tile', 'tin', 'log', 'sawlog', 'lumber'
 ])
 
 const reflected = new Set<Shape>([
+  'board',
+  'boardEnd',
+  'totan',
   'pipe',
   'stainedStone',
   'slats',
@@ -1038,6 +1070,8 @@ const reflected = new Set<Shape>([
 ])
 
 function batchWidth(shape: Shape) {
+  if (shape === 'joinery' || shape === 'totan' || shape === 'board' ||
+      shape === 'trough' || shape === 'downpipe' || shape === 'washer') return 64
   if (shape === 'sapling' || shape === 'saplingStem') return 80
   if (shape === 'deadwood') return 54
   if (shape === 'scrub' || shape === 'thicket') return 108
@@ -1055,6 +1089,9 @@ function batchWidth(shape: Shape) {
 }
 
 function detailRange(shape: Shape) {
+  if (shape === 'washer') return 46
+  if (shape === 'trough' || shape === 'downpipe' || shape === 'firewood') return 90
+  if (shape === 'joinery') return 103
   if (shape === 'sapling' || shape === 'saplingStem') return 154
   if (shape === 'deadwood') return 69
   if (shape === 'scrub' || shape === 'thicket') return 257
@@ -1082,6 +1119,7 @@ function detailRange(shape: Shape) {
   return 0
 }
 
+const flatSheet = new T.PlaneGeometry().rotateX(-Math.PI / 2)
 const simplerWood = {
   trunk: coarseWood(shapes.trunk, 16, [0, 2, 4, 5]),
   forkArm: coarseWood(shapes.forkArm, 8, [0, 3, 6])
@@ -1095,6 +1133,7 @@ export class Props {
   readonly local = new NearbyBatches()
   private trees = new TreeDetail()
   private fields: ReturnType<typeof flowerLevels>[] = []
+  private roofs: T.InstancedMesh[] = []
   private groves: { mesh: T.InstancedMesh; wood?: keyof typeof simplerWood }[] = []
   private forward = new V()
   private batches = new Map<string, Batch>()
@@ -1104,7 +1143,7 @@ export class Props {
   // The landscape shadow map cannot resolve the foot of a post or a plant pot.
   // Bake their soft contact patches onto the same triangles as the ground,
   // then multiply the patches into the lit surface in a single draw.
-  contact(x: number, z: number, rx: number, rz: number, yaw = 0, opacity = 0.87) {
+  contact(x: number, z: number, rx: number, rz: number, yaw = 0, opacity = 0.87, floor?: number) {
     const c = Math.cos(yaw), s = Math.sin(yaw)
     this.contacts.startStrip()
     for (let j = -4; j <= 4; j++) {
@@ -1112,7 +1151,7 @@ export class Props {
         const px = x + (i * rx * c + j * rz * s) / 4
         const pz = z + (j * rz * c - i * rx * s) / 4
         const strength = 1 - T.MathUtils.smoothstep(Math.hypot(i, j), 0.42, 4)
-        const y = this.cover.terrain.elevation(px, pz) + 0.015
+        const y = (floor ?? this.cover.terrain.elevation(px, pz)) + 0.015
         this.contacts.add(px, y, pz, color(0xffffff, 1 - opacity * strength))
       }
     }
@@ -1126,9 +1165,9 @@ export class Props {
     h: number,
     d: number,
     tint: number | T.Color,
-    rotation: number | T.Quaternion = 0
+    rotation: number | T.Quaternion = 0,
+    anchor?: { x: number; z: number }
   ) {
-    if((shape==='tileFront'||shape==='tileBack') && (x>604||z<605))return
     // Tiny fittings in the village make up thousands of instances. Keep
     // them out of the reflection cube and fade them in smaller batches.
     // Long members (rails, beams and overhead wires) keep their silhouettes.
@@ -1136,8 +1175,14 @@ export class Props {
       if (shape === 'pole' && w < 0.44) shape = 'peg'
       if (shape === 'box' && Math.min(w, h, d) < 0.23) shape = 'fitting'
     }
+    // Keep broad walls, continuous beams and the roof silhouette. Short
+    // battens and angle braces join the near-only timber batch.
+    if (shape === 'board' && Math.max(w, h, d) < 3.6 &&
+        Math.max(Math.min(w, h), Math.min(h, d), Math.min(d, w)) < 0.25) shape = 'joinery'
     const tile = batchWidth(shape)
-    const key = shape + '_' + Math.floor(x / tile) + '_' + Math.floor(z / tile)
+    // Keep an entire roof or shopfront in one batch when a cell boundary
+    // bisects a house. Cull using the union of the actual instance bounds.
+    const key = shape + '_' + Math.floor((anchor?.x ?? x) / tile) + '_' + Math.floor((anchor?.z ?? z) / tile)
     if (!this.batches.has(key)) this.batches.set(key, { shape, matrices: [], colors: [] })
     const batch = this.batches.get(key)!
     const o = this.object
@@ -1170,6 +1215,8 @@ export class Props {
     const eye = camera.position
     // Off-screen trees can still cast a shadow or appear in the car.
     this.local.cull(eye)
+    for (const mesh of this.roofs)
+      mesh.geometry = mesh.boundingBox!.distanceToPoint(eye) > 120 ? flatSheet : shapes.totan
     for (const update of this.fields) update(eye)
     // FogExp2 uses view depth. Beyond this plane less than .2% of the
     // colour survives. The entire sphere must lie behind it, even on turns.
@@ -1198,7 +1245,10 @@ export class Props {
         forceSinglePass: true,
         fog: false
       })
-      this.contacts.mesh(this.details, shade, false)
+      const patches = this.contacts.mesh(this.details, shade, false)
+      // A multiply-only shadow consumes position and vertex colour alone.
+      patches.geometry.deleteAttribute('normal')
+      patches.geometry.deleteAttribute('uv')
       this.contacts = new Grid(9)
     }
     for (const batch of this.batches.values()) {
@@ -1224,6 +1274,10 @@ export class Props {
       if (solidGroundCover.has(shape)) ambientCaster(mesh)
       const reach = detailRange(shape)
       this.trees.add(shape, mesh)
+      if (shape === 'totan') {
+        this.roofs.push(mesh)
+        reflectionGeometry.set(mesh, flatSheet)
+      }
       // Instancing scales each local sphere by the longest axis. A tall
       // thin cedar can inflate it by twice its height. Transform boxes
       // once, then use a tight sphere around the entire stand.

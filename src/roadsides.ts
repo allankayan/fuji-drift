@@ -5,7 +5,7 @@ import * as T from 'three'
 import { Grid, Props, color } from './geometry.ts'
 import { stackStones } from './stonework.ts'
 import { fieldstone, retainingWall, terrain } from './materials.ts'
-import { frame, ground, nearby, rails } from './map.ts'
+import { frame, ground, rails, retainingWalls } from './map.ts'
 
 export function roadsides(scene: T.Scene, props: Props) {
   railings(scene, props)
@@ -29,15 +29,7 @@ export function roadsides(scene: T.Scene, props: Props) {
   }
   // The cut face leans back from the shoulder. Return its grassy cap
   // into the existing hillside without disturbing the road grade.
-  for (const [x, z, side, run, height] of [
-    [1317, 421, 1, 93, 4.7],
-    [316, 342, -1, 142, 5.3],
-    [136, 442, 1, 96, 3.8],
-    [206, 267, 1, 75, 3.2],
-    [740, 212, -1, 46, 3],
-    [966, 228, -1, 68, 2.7]
-  ]) {
-    const start = nearby(x, z).s
+  for (const { x, start, side, run, height } of retainingWalls) {
     const face = new Grid(2), cap = new Grid(4)
     function profile(i: number) {
       const rise = height * Math.min(1, i / 12, (run - i) / 12) *

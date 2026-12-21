@@ -80,9 +80,9 @@ try {
       }
     }
   })
-  // Populate all six lazy instance caches, even for places the replay
-  // never visits. The heap covers the CPU arrays. Add a GPU copy of each
-  // matrix and tint, without counting the shared geometry a second time.
+  // Stress the largest reachable set, including cells the replay never
+  // visits. Fill every buffer on all six faces. The heap covers CPU
+  // arrays, so add only the GPU copy of each matrix and colour.
   await page.route(/\/src\/visibility\.ts(\?|$)/, async route => {
     const response = await route.fetch()
     const body = (await response.text()).replace(/const batches = [^;]*new Map\(\);/, `
@@ -90,7 +90,17 @@ try {
       if (far) window.fillFaces = () => {
         const all = { intersectsBox: () => true }
         window.faceBytes = 0
-        for (const batch of batches.values()) {
+        let largest = [], count = 0
+        for (const list of regions.values()) {
+          let n = 0
+          for (const root of list) if (batches.has(root)) n += root.count
+          if (n > count) { count = n; largest = list }
+        }
+        activate(largest)
+        window.atPeak = () => active === largest
+        for (const root of largest) {
+          const batch = batches.get(root)
+          if (!batch) continue
           for (let i = 0; i < 6; i++) {
             const mesh = batch(i, all)
             window.faceBytes += mesh.instanceMatrix.array.byteLength + mesh.instanceColor.array.byteLength
@@ -128,7 +138,9 @@ try {
   const before = await retained()
   await page.evaluate(() => window.playAll())
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await page.evaluate(() => window.fillFaces())
   const after = await retained()
+  assert.ok(await page.evaluate(() => window.atPeak()), 'Probe moved during peak memory measurement')
   const sizes = await page.evaluate(() => window.inspectScene())
   assert.deepEqual(errors, [])
   // Include all live JS, even unrelated game state. Leave extra room for

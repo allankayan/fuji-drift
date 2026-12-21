@@ -1,12 +1,11 @@
 import { walledStore } from './lots.ts'
 import * as T from 'three'
-import { Props, pick, V } from './geometry.ts'
+import { Props, V } from './geometry.ts'
 import { castShade } from './light.ts'
-import { at, ground, inPaddy, nearby } from './map.ts'
+import { ground } from './map.ts'
 
 const wood = 0x695243,
   dark = 0x372f29
-const roofs = [0x485363, 0x646e77, 0x994e34, 0x414f59, 0x855045, 0x354457]
 export type Panel = 'glass' | 'entry' | 'store' | 'curtain' | 'paper' | 'inn' | 'display' | 'nets' | 'shutters'
 type Finish =
   | Panel
@@ -18,14 +17,28 @@ type Finish =
   | 'gableCrest'
   | 'ridgeEnd'
   | 'gutter'
+  | 'downpipe'
+  | 'firewood'
+  | 'washer'
+  | 'trough'
   | 'powerMeter'
   | 'condenser'
   | 'casing'
+  | 'lamp'
   | 'plaster'
   | 'plasterGable'
   | 'hip'
   | 'hipEnd'
   | 'box'
+  | 'board'
+  | 'boardEnd'
+  | 'joinery'
+  | 'floor'
+  | 'tools'
+  | 'totan'
+  | 'peg'
+  | 'fitting'
+  | 'hose'
   | 'timber'
   | 'slats'
   | 'tile'
@@ -41,7 +54,14 @@ type Finish =
   | 'pole'
 
 // A frame faces local +Z, with positive X on the viewer's right.
-export function elevation(props: Props, x: number, y: number, z: number, angle: number) {
+export function elevation(
+  props: Props,
+  x: number,
+  y: number,
+  z: number,
+  angle: number,
+  anchor?: { x: number; z: number }
+) {
   const right = new V(Math.cos(angle), 0, -Math.sin(angle))
   const out = new V(Math.sin(angle), 0, Math.cos(angle))
   return function box(
@@ -53,61 +73,14 @@ export function elevation(props: Props, x: number, y: number, z: number, angle: 
     d: number,
     tint: number,
     pitch = 0,
-    finish: Finish = 'box'
+    finish: Finish = 'box',
+    roll = 0
   ) {
-    const rotation = new T.Quaternion().setFromEuler(new T.Euler(pitch, angle, 0, 'YXZ'))
-    props.place(finish, x + u * right.x + t * out.x, y + v, z + u * right.z + t * out.z, w, h, d, tint, rotation)
+    const rotation = new T.Quaternion().setFromEuler(new T.Euler(pitch, angle, roll, 'YXZ'))
+    props.place(finish, x + u * right.x + t * out.x, y + v, z + u * right.z + t * out.z, w, h, d, tint, rotation, anchor)
   }
 }
 export type Wall = ReturnType<typeof elevation>
-
-function windows(
-  box: Wall,
-  width: number,
-  depth: number,
-  top: number,
-  base: number,
-  door: boolean,
-  variant: number
-) {
-  const height = Math.min(3.88, top - base - 0.42)
-  const bottom = door ? base : base + Math.min(0.62, (top - base - height) * 0.46)
-  const bays = Math.max(1, Math.round((width - 1) / 7.6))
-  const span = (width - 1.06) / bays
-  const entrance = variant % bays
-  for (let i = 0; i < bays; i++) {
-    const u = (i - (bays - 1) * 0.5) * span
-    const front = door && i === entrance
-    const y = bottom + height * 0.5
-    box(u, y, depth + 0.05, span, height, 1, front ? 0xf9eee1 : 0xeee7db, 0, front ? 'entry' : 'glass')
-    box(u, y, depth + 0.089, 0.125, height, 0.14, wood)
-    if (front) {
-      box(u - span * 0.25, bottom - 0.086, depth + 0.59, span * 0.52, 0.24, 1.31, 0xa69f91)
-      box(u - span * 0.25, bottom - 0.18, depth + 1.26, span * 0.55, 0.21, 0.53, 0x867f70)
-    } else {
-      box(u, bottom + 0.305 * height, depth + 0.142, span, 0.094, 0.29, 0x826752)
-      for (const post of [-0.25, 0.25])
-        box(u + post * span, y + 0.146 * height, depth + 0.081, 0.064, height * 0.65, 0.084, 0x655346)
-    }
-    // Storm shutters stack in a deep timber pocket at one end.
-    if (!front && i === 0 && variant % 3 === 0) {
-      box(u - span * 0.407, y, depth + 0.17, span * 0.185, height, 0.24, 0xaca197, 0, 'timber')
-      for (let j = 0; j <= 4; j++)
-        box(u - span * 0.407, bottom + height * j * 0.25, depth + 0.306, span * 0.186, 0.069, 0.056, dark)
-    }
-  }
-  for (let j = 0; j <= bays; j++)
-    box((j - bays * 0.5) * span, bottom + height * 0.5, depth + 0.13, 0.19, height + 0.12, 0.23, dark)
-  box(0, bottom + height, depth + 0.17, width - 0.66, 0.17, 0.34, dark)
-  box(0, bottom - 0.045, depth + 0.16, width - 0.68, 0.105, 0.36, wood)
-  if (door || top - base > 4.7) {
-    // Separate tiled drip roof over the first storey, on short outriggers.
-    const v = bottom + height + 0.2
-    box(0, v, depth + 0.64, width + 0.31, 0.145, 1.48, 0xb7b0a7, 0.235, 'tile')
-    box(0, v - 0.17, depth + 1.36, width + 0.4, 0.12, 0.19, dark)
-    for (let i = 0; i <= bays; i++) box((i - bays * 0.5) * span, v - 0.26, depth + 0.54, 0.11, 0.14, 1.04, wood)
-  }
-}
 
 export const roofSlope = (variant: number) => 0.285 + 0.032 * (variant % 4)
 
@@ -257,114 +230,6 @@ export function roof(
       box(0,peak+.447,0,w+2.67,.08,.473,0x817c76)
     }
     box(0,peak+(open?.31:.563),0,w+(open?2.96:2.68),.316,.477,0xc0c3cc,0,'ridgeCaps')
-  }
-}
-
-export function builders(props: Props) {
-  return function house(
-    x: number,
-    z: number,
-    w: number,
-    d: number,
-    h: number,
-    angle = 0,
-    colour = pick(roofs),
-    open = false,
-    special?: 'shop'
-  ) {
-    castShade(x, z, Math.hypot(w, d) * 0.9, 0.87)
-    props.planting.reserve(x, z, Math.hypot(w, d) / 2 + 2)
-    props.cover.terrain.clear(x, z, w / 2 + 0.5, d / 2 + 0.5, angle, true)
-    const y = ground(x, z)
-    const sides = Array.from({ length: 4 }, (_, i) => elevation(props, x, y, z, angle + i * Math.PI * 0.5))
-    const [front, right, back, left] = sides
-    const variant = Math.abs(Math.round(x * 13 + z * 7)) % 17
-    const road = nearby(x, z)
-    const facing = at(road.s)
-    front(0, -2.16, 0, w + 0.54, 5, d + 0.54, 0x817d73)
-    if (!open) {
-      const wall = pick([0xc3b9b6, 0xe6d7ce, 0xfffff8, 0xdebfac])
-      const barn = x>965 && z<557
-      front(0, h * 0.5, 0, w, h, d, wall, 0, barn?'slats':'timber')
-      if (barn) for (const b of [front, back]) {
-        // Cleats across the weatherboard siding and exposed nail battens.
-        for(let i=1;i<12;i++){
-          const u = w*(i/12-.5)
-          b(u,.5*h,d*.5+.047,.058,h-.36,.066,i%3 ? 0x574537 : 0x362920)
-        }
-        b(0,.71,d*.5+.064,w,.136,.105,0x64513d)
-      }
-      for (let i = 0; i < 4; i++) {
-        const along = i % 2 === 0,
-          width = along ? w : d,
-          depth = (along ? d : w) * 0.5
-        const box = sides[i]
-        box(0, 0.39, depth, width, 0.2, 0.3, dark)
-        box(0, h - 0.31, depth, width, 0.24, 0.31, dark)
-        if (special === 'shop' && i === 0) continue
-        const levels = h > 7.5 ? 2 : 1
-        const door = along && (i === 0) === Math.sin(angle) * (facing.x - x) + Math.cos(angle) * (facing.z - z) > 0
-        if (door && road.d < 33) {
-          const bays = Math.max(1, Math.round((width - 1) / 7.6))
-          const u = ((((variant + i) % bays) - (bays - 1) * 0.5 - 0.25) * (width - 1.06)) / bays
-          const a = angle + i * Math.PI * 0.5
-          function point(u: number, v: number) {
-            const px = x + Math.cos(a) * u + Math.sin(a) * v,
-              pz = z + Math.cos(a) * v - Math.sin(a) * u
-            return new V(px, ground(px, pz), pz)
-          }
-          // Worn stone flags link the doorstep to the nearest lane.
-          for (let j = 0; j < 20; j++) {
-            const t = depth + 1.93 + j * 0.84
-            const p = point(u, t)
-            const d = nearby(p.x, p.z).d
-            if (d < 7.22 || d > road.d || t > depth + 11) break
-            props.cover.terrain.clear(p.x, p.z, 1.21, 0.51, a)
-            box(u, p.y - y - 0.055, t, 2.1, 0.19, 0.818, j % 3 === 0 ? 0x90897e : 0xa09d92)
-          }
-          for (let j = 0; j < 4; j++) {
-            const k = u + (u > 0 ? -1 : 1) * (2.41 + j * 0.87)
-            const p = point(k, depth + 0.81)
-            if (nearby(p.x, p.z).d < 7.3) continue
-            const h = 0.29 + 0.18 * Math.cos(2.15 * j + variant) ** 2
-            box(k, p.y - y + h * 0.5, depth + 0.81, 0.54, h, 0.54, j % 2 ? 0x93492b : 0x585956, 0, 'pole')
-            box(k, p.y - y + h, depth + 0.81, 0.63, 0.1, 0.63, j % 2 ? 0xa35f40 : 0x686867, 0, 'pole')
-            props.place(j === 1 ? 'hydrangea' : 'fern', p.x, p.y + h + 0.34, p.z, 1.03, 1.11, 1.04, 0xecddb7, j)
-          }
-        }
-        // The buildings on the open pasture have tall footings downhill.
-        // Let scrub colonise their corners, keeping steps and tracks open.
-        if (x > 775 && !special) {
-          const a = angle + i * Math.PI * .5
-          for (let k = 0; k < width; k++) {
-            const u = k - width * .5 + .31 * Math.sin(k * 13 + z)
-            if (door && Math.abs(u) < .38 * width) continue
-            const patch = Math.cos(u * .81 + a * 4 + x) + .47 * Math.sin(k * 1.53 + z)
-            if (patch < -.68) continue
-            const v = depth + 1.71 + .54 * Math.sin(k * 3.82 + x)
-            const px = x + Math.cos(a) * u + Math.sin(a) * v
-            const pz = z + Math.cos(a) * v - Math.sin(a) * u
-            const soil = props.cover.terrain
-            if (!soil.canPlant(px, pz, .54) || inPaddy(px, pz)) continue
-            const py = soil.elevation(px, pz)
-            const size = .94 + .53 * patch + Math.min(.95, Math.max(0, y - py) * .32)
-            const plant = patch > .16 ? 'scrub' : k % 3 ? 'woodFern' : 'fleabane'
-            props.place(plant, px, py + size * .33, pz, size * 1.56, size, size * 1.13, 0xcace97, px)
-            castShade(px, pz, size * 1.22, .61)
-          }
-        }
-        if (along || road.d < 60) {
-          const span = along ? width : Math.min(width * 0.71, 8.3)
-          windows(box, span, depth, h / levels, 0.42, door, variant + i)
-          if (levels === 2) windows(box, span, depth, h, h * 0.5 + 0.09, false, variant + 1)
-        }
-      }
-    }
-    for (const a of [-1, 1])
-      for (const b of [-1, 1]) front(a * (w * 0.5 - 0.06), h * 0.5, b * (d * 0.5 - 0.06), 0.28, h, 0.28, dark)
-    if (special === 'shop') roof(right, [front, back], d, w, h, colour, open, variant)
-    else roof(front, [right, left], w, d, h, colour, open, variant)
-    return front
   }
 }
 

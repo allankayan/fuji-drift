@@ -16,7 +16,7 @@ export function reflectionBatch(source: T.InstancedMesh) {
   }
 
   const faces: T.InstancedMesh[] = []
-  return (face: number, frustum: T.Frustum) => {
+  function collect(face: number, frustum: T.Frustum) {
     if (!faces[face]) {
       const mesh = new T.InstancedMesh(source.geometry, source.material, source.count)
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -49,4 +49,11 @@ export function reflectionBatch(source: T.InstancedMesh) {
     }
     return mesh
   }
+  // Free only the per-face attributes. Bounds, materials and geometry are
+  // shared with the source or used again on the next visit to this cell.
+  collect.release = () => {
+    for (const mesh of faces) mesh?.dispose()
+    faces.length = 0
+  }
+  return collect
 }

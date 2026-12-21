@@ -1,6 +1,7 @@
 import { bankColor, bankLighting, gravelGLSL } from './riverSurface.ts'
 import { groundAmbient } from './ambientOcclusion.ts'
 import { roadLighting } from './roadShadow.ts'
+import { farmSurface, toolRack, workFloor } from './farmSurfaces.ts'
 import { facade, siding, surroundings } from './architecture.ts'
 import { tireField, tireWindow } from './tracks.ts'
 import { gravelRelief } from './gravel.ts'
@@ -379,6 +380,10 @@ function exterior(map: T.Texture, name: string) {
   }
   return siding(map, normal, name === 'tin')
 }
+export const farmBoards = farmSurface(paint('sugiita',1,8), surfaceTile('sugiita'))
+export const farmSteel = farmSurface(paint('totan',1,8), surfaceTile('totan'), true)
+export const farmFloor = workFloor(concrete,abutment.normalMap!)
+export const toolWall = toolRack(paint('naya',1,8))
 export const timber = exterior(cedar, 'cladding')
 export const slats = siding(paint('itakura'), surfaceTile('itakura'))
 export const riceLeaf = paint('ine')
@@ -1043,6 +1048,16 @@ function terrainMaterial(road: boolean, river = false) {
             vec3 dust = mix(grit*vec3(1.47,1.41,1.37), dirt*1.25, .48+.38*(millPatch-.5));
             diffuseColor.rgb = mix(diffuseColor.rgb, dust*(1.-.67*shade),
               .84*wear*(1.-smoothstep(0.,6.,border)));
+          }
+          if(lot.x>746. && lot.x<1345. && lot.y>343. && lot.y<851.){
+            float plot = yard(lot);
+            if(plot>.015){
+              vec3 grit = texture2D(beach,.012+.476*abs(fract(lot*.21)*2.-1.)).rgb;
+              vec3 earth = texture2D(fields,vec2(.508)+.484*abs(fract(lot*.102)*2.-1.)).rgb;
+              float wear = smoothstep(.19,.87,plot+.65*(clover-.48)+.22*(tussock-.5)+.47*(grit.g-.22));
+              vec3 swept = mix(earth*vec3(1.34,1.29,1.22),grit*1.18,.28+.26*clover);
+              diffuseColor.rgb = mix(diffuseColor.rgb,swept*(1.-.39*shade),wear);
+            }
           }
           if(village>0. && lot.y<917.){
             float plot=yard(lot);
