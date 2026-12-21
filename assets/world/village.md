@@ -15,7 +15,7 @@ The [village start](../../concept/photoreal/07-village-and-farms.webp) and [shop
 
 The [layout](../../src/gardens.ts) sets out 60 kitchen gardens and 43 footpaths, including [four growing tunnels and paths through the orchard and inn gardens](orchard-lane.md). The [yard builder](../../src/yards.ts) follows the slope with low stone walls, cedar screens, bamboo fences and clipped hedges. Positions for maples are checked against existing planting and road clearance before a tree is added. The [layout tests](../../test/village.test.ts) sample the paths and boundaries to check access through the openings.
 
-Run `node scripts/relief.mjs ishigaki` with ImageMagick 7 to regenerate the [stone wall normal map](ishigaki-normal.webp).
+See [dry stone walls](andesite.md) for the current model, texture sources and surface map rebuild instructions. The earlier [ishigaki normal map](ishigaki-normal.webp) remains available for comparison.
 
 ## Street details
 

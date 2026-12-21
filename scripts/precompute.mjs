@@ -3,7 +3,7 @@
 import { createRequire } from 'node:module'
 import assert from 'node:assert/strict'
 const { chromium } = createRequire(import.meta.url)('playwright')
-const budget = 1_000_000_000
+const budget = 1_100_000_000
 
 // Appended to the development entry point in this tab only.
 function inspect() {
@@ -51,7 +51,7 @@ function inspect() {
     roadShade: roadBytes,
     groundAO: pixels(ambient), // R8 base level, mips counted below
     dataTextures: sum(data),
-    pavementArray: window.pavementBytes,
+    surfaceArrays: window.surfaceBytes,
     mipmaps: window.mipBytes
   }
 }
@@ -65,13 +65,13 @@ try {
   await page.addInitScript(() => {
     // Count generated mips even on artwork that never enters the test
     // camera. Count the R8 masks at one byte per texel and colour at four.
-    window.mipBytes = window.pavementBytes = 0
+    window.mipBytes = window.surfaceBytes = 0
     const gl = WebGL2RenderingContext.prototype
     for (const name of ['texStorage2D', 'texStorage3D']) {
       const storage = gl[name]
       gl[name] = function (target, levels, format, w, h, depth = 1) {
         if (target === this.TEXTURE_2D_ARRAY && format === this.RGBA8)
-          window.pavementBytes += 4 * w * h * depth
+          window.surfaceBytes += 4 * w * h * depth
         if (target === this.TEXTURE_2D || format === this.RGBA8) {
           for (let i = 1; i < levels; i++)
             window.mipBytes += (format === this.R8 ? 1 : 4) * Math.max(1, w >> i) * Math.max(1, h >> i) * depth
@@ -138,7 +138,7 @@ try {
   console.table(usage)
   console.log('Replay growth in bytes', after - before)
   console.log('Estimated retained precomputation including reserve', total, 'of', budget, 'bytes')
-  assert.ok(total <= budget, 'Precomputation exceeds the 1 GB budget')
+  assert.ok(total <= budget, 'Precomputation exceeds the 1.1 GB budget')
 } finally {
   await browser.close()
 }

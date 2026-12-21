@@ -2,39 +2,10 @@ import { railings } from './guardrails.ts'
 import { ambientCaster } from './ambientOcclusion.ts'
 import { splitRibbon } from './visibility.ts'
 import * as T from 'three'
-import { Grid, Props, V, color } from './geometry.ts'
-import { artworkReady, retainingWall, terrain } from './materials.ts'
-import { frame, ground, nearby, rails, smooth } from './map.ts'
-
-// Give the cut stones real profiles in cross-light. Bake once after loading,
-// including in the shadow mesh. The colour and relief repeat at identical UVs.
-let relief: Uint8ClampedArray | undefined
-const resolution = 96
-function carve(mesh: T.Mesh, side: number, rows: number) {
-  if (!relief) {
-    const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = resolution
-    const ctx = canvas.getContext('2d')!
-    ctx.imageSmoothingQuality = 'high'
-    const reliefMap = retainingWall.normalMap!
-    if (!reliefMap.flipY) ctx.setTransform(1, 0, 0, -1, 0, resolution)
-    ctx.drawImage(reliefMap.image as CanvasImageSource, 0, 0, resolution, resolution)
-    relief = ctx.getImageData(0, 0, resolution, resolution).data
-  }
-  const g = mesh.geometry
-  const { position, uv, normal } = g.attributes
-  const point = new V(),
-    direction = new V()
-  const wrap = (u: number) => Math.floor((u - Math.floor(u)) * resolution) % resolution
-  for (let i = 0; i < position.count; i++) {
-    const h = relief[4 * (wrap(uv.getX(i)) + resolution * wrap(1 - uv.getY(i))) + 3] / 255
-    const edge = Math.min(1, (i % rows) * 0.62, (rows - 1 - (i % rows)) * 0.65)
-    const depth = (0.16 - 0.32 * h) * edge * side
-    point.fromBufferAttribute(position, i).addScaledVector(direction.fromBufferAttribute(normal, i), depth)
-    position.setXYZ(i, point.x, point.y, point.z)
-  }
-  g.computeVertexNormals()
-}
+import { Grid, Props, color } from './geometry.ts'
+import { stackStones } from './stonework.ts'
+import { fieldstone, retainingWall, terrain } from './materials.ts'
+import { frame, ground, nearby, rails } from './map.ts'
 
 export function roadsides(scene: T.Scene, props: Props) {
   railings(scene, props)
@@ -67,48 +38,44 @@ export function roadsides(scene: T.Scene, props: Props) {
     [966, 228, -1, 68, 2.7]
   ]) {
     const start = nearby(x, z).s
-    const rows = 25
-    const face = new Grid(rows),
-      cap = new Grid(4)
-    for (let n = 0; n <= 6 * run; n++) {
+    const face = new Grid(2), cap = new Grid(4)
+    function profile(i: number) {
+      const rise = height * Math.min(1, i / 12, (run - i) / 12) *
+        (.93 + .07 * Math.cos(i * .28) + .015 * Math.sin(i * 3.1) + .016 * Math.sin(i * 7.42))
+      return { rise, toe: 8.15 + .18 * Math.sin(i * .72) }
+    }
+    const setting = x === 316 ? 'cedar' : x < 740 ? 'grove' : 'meadow'
+    const meadow = setting === 'meadow'
+    stackStones(scene, fieldstone, {
+      seed: x, length: run, setting, plants: props,
+      section: i => {
+        const { rise, toe } = profile(i)
+        const { offset, right } = frame(start+i)
+        const foot = offset(side*(toe+.13))
+        foot.y -= .55
+        const crown = offset(side*(toe+rise*.36+.13))
+        crown.y += rise-.55+.08
+        return { foot, crown, outward: right.multiplyScalar(-side) }
+      }
+    })
+    for (let n = 0; n <= 6 * run; n += 2) {
       const i = n / 6
       const { offset, p } = frame(start + i)
-      const rise =
-        height *
-        Math.min(1, i / 12, (run - i) / 12) *
-        (0.93 + 0.07 * Math.cos(i * 0.28) + 0.015 * Math.sin(i * 3.1) + 0.016 * Math.sin(i * 7.42))
-      const toe = 8.15 + 0.18 * Math.sin(i * 0.72)
-      for (let j = 0; j < rows; j++) {
-        const t = j / (rows - 1)
-        const dy = rise * t
-        const ledge = 0.146 * Math.cos(i * 1.52 + dy * 1.1) * Math.sin(t * Math.PI)
-        const q = offset(side * (toe + dy * 0.36 + ledge))
-        const y = p.y - 0.55 + dy
-        const u = 0.255 * i + 0.105 * Math.sin(i * 0.65) + 0.039 * Math.cos(dy * 2.7 + i)
-        const v = 0.26 * dy + 0.074 * Math.sin(i * 0.92 + dy * 0.43) + 0.028 * Math.cos(i * 2.7)
-        const shade =
-          (0.72 + 0.16 * Math.cos(0.67 * i + dy * 0.91) + 0.15 * Math.sin(0.31 * i - dy * 1.2)) *
-          (0.42 + 0.67 * smooth(dy, 0, 1.3))
-        face.add(q.x, y, q.z, color(t > 0.88 ? 0xc3d89e : 0xfffcf8, shade), u, v)
-        if (dy < 0.48 || n % 2 || j % 2) continue
-        const angle = n * 12.761 + j * 75.17
-        const patch = Math.cos(angle * 5.27) + 0.56 * Math.cos(i * 0.79 + dy * 1.8)
-        if (patch > 1.08 || (j === 2 && patch > -0.32)) {
-          const r = 0.22 + 0.46 * Math.cos(angle * 0.81) ** 2
-          const base = offset(side * (toe + dy * 0.36 + ledge - 0.1))
-          props.place('woodFern', base.x, y + 0.23 * r, base.z, 1.34 * r, r, 1.2 * r, 0xcbdfaf, angle)
-          if (patch > 1.31) {
-            props.place('riverStone', q.x, y - 0.06, q.z, r * 0.94, r * 0.64, r * 1.29, 0x849161, angle)
-          }
-        }
+      const { rise, toe } = profile(i)
+      // Dark rubble behind open joints joins the underside of the cap.
+      for (const dy of [0,rise]) {
+        const q = offset(side * (toe + dy*.36 + .14))
+        face.add(q.x,p.y-.55+dy,q.z,color(0x64645b),i*.4,dy*.4)
       }
       if (n % 6) continue
       const base = offset(side * (toe - 0.31 - 0.26 * Math.cos(i * 2.52)))
       const foot = props.cover.terrain.elevation(base.x, base.z)
       const h = 0.46 + 0.39 * Math.cos(i * 4.2) ** 2
-      if (i % 3 === 0) props.place('swordFern', base.x, foot + 0.03, base.z, h, h, h, 0xc0c199, i * 0.61)
+      if (meadow && Math.cos(i*.72) > -.35)
+        props.place('fleabane', base.x, foot + .26*h, base.z, h, h*.81, h, 0xfff3cd, i*.61)
+      else if (!meadow && i % 3 === 0) props.place('swordFern', base.x, foot + 0.03, base.z, h, h, h, 0xc0c199, i * 0.61)
       props.place(
-        i % 5 ? 'woodFern' : 'buttercup',
+        i % 5 ? (meadow ? 'foxtail' : 'woodFern') : 'buttercup',
         base.x,
         foot + h * 0.32,
         base.z,
@@ -145,7 +112,7 @@ export function roadsides(scene: T.Scene, props: Props) {
         if (t === 0 && rise > 0.65) {
           const size = 0.64 + 0.26 * Math.sin(i * 3.63)
           props.place(
-            i % 4 ? 'woodFern' : 'foxtail',
+            meadow || !(i % 4) ? 'foxtail' : 'woodFern',
             q.x,
             y + 0.31 * size,
             q.z,
@@ -155,7 +122,6 @@ export function roadsides(scene: T.Scene, props: Props) {
             0xebefbe,
             i * 1.73
           )
-          if (i % 2) props.place('riverStone', q.x, y - 0.13, q.z, 1.42, 0.51, 1.37, 0x82934e, i)
         }
         // Let the understorey spill over the lip beneath the cedar trunks.
         if (t === 0 && x === 316 && rise > 1.5) {
@@ -187,10 +153,7 @@ export function roadsides(scene: T.Scene, props: Props) {
     const wall = face.mesh(scene, retainingWall)
     wall.castShadow = true
     wall.layers.enable(1)
-    artworkReady.then(() => {
-      carve(wall, side, rows)
-      splitRibbon(wall, rows, 128).forEach(ambientCaster)
-    })
+    splitRibbon(wall, 2, 64).forEach(ambientCaster)
     cap.mesh(scene, terrain)
   }
 }

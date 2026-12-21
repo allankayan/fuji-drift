@@ -1,22 +1,22 @@
 # Precomputation budget
 
-The target is **1,000,000,000 bytes** of retained precomputed data. The current estimate is **939 MB** including a 64 MB reserve, with all four replays loaded and every reflection face cache allocated. MB here means 1,000,000 bytes.
+The target is **1,100,000,000 bytes** of retained precomputed data. The current estimate is **1,077 MB** including a 64 MB reserve, with all four replays loaded and every reflection face cache allocated. MB here means 1,000,000 bytes.
 
 Run `node scripts/precompute.mjs` with the game running at `http://127.0.0.1:5173/`. This optional development check uses Chrome and the Playwright Node package. It runs in a fresh tab, fills the six instance caches for every eligible batch, exercises all four replay presets twice, collects garbage, checks replay reuse and fails above the budget. It adds no instrumentation to the shipped game.
 
 | Retained data | Estimated MB | Accounting |
 | --- | ---: | --- |
-| JavaScript, embedder heap and backing storage | 355 | Includes CPU geometry, terrain grids, route and visibility tables, recordings and unrelated live JS |
-| Geometry on the GPU | 118 | One copy per unique scene buffer, including instance attributes |
-| Reflection instance buffers on the GPU | 30 | Maximum of six sets of transforms and colours per eligible batch. Visible faces allocate these on demand. The CPU copies are in the heap total |
+| JavaScript, embedder heap and backing storage | 386 | Includes CPU geometry, terrain grids, route and visibility tables, recordings and unrelated live JS |
+| Geometry on the GPU | 145 | One copy per unique scene buffer, including instance attributes |
+| Reflection instance buffers on the GPU | 29 | Maximum of six sets of transforms and colours per eligible batch. Visible faces allocate these on demand. The CPU copies are in the heap total |
 | Landscape depth | 140 | Two 16-bit depth textures at full capability |
 | Road sunlight | 26 | 28 R8 layers with mip chains |
-| Generated data textures and pavement array | 16 | GPU copies of terrain, canopy, yard, depth lookup and other maps |
+| Generated data textures and material arrays | 57 | GPU copies of terrain, canopy, yard, depth lookup and wake maps, plus pavement and river gravel arrays |
 | Ground ambient occlusion | 9 | Base level of the 3840 × 2400 R8 mask |
-| Generated mipmaps | 181 | Includes uploaded artwork and ground ambient occlusion. R8 mips use one byte per texel and colour mips use four |
+| Generated mipmaps | 221 | Includes uploaded artwork and ground ambient occlusion. R8 mips use one byte per texel and colour mips use four |
 | Reserve | 64 | Alternate detail buffers, alignment and small unobserved allocations |
 
-The figures are rounded. The budget check estimates retained resources on the current browser and device. It excludes original image assets, transient bake targets, framebuffers for live effects, browser overhead and driver-private allocations. Total process memory can be higher. The check reports regressions without limiting browser memory at runtime. Rerun it after adding scenery or changing texture dimensions.
+The figures are rounded. The 1.1 GB target includes the individual [wall stones](src/stonework.ts) and their [material](assets/world/andesite.md). The budget check estimates retained resources on the current browser and device. It excludes original image assets, transient bake targets, framebuffers for live effects, browser overhead and driver-private allocations. Total process memory can be higher. The check reports regressions without limiting browser memory at runtime. Rerun it after adding scenery or changing texture dimensions.
 
 ## Work moved out of the frame loop
 
@@ -30,6 +30,7 @@ The figures are rounded. The budget check estimates retained resources on the cu
 | [Terrain occlusion](src/terrainOcclusion.ts) | 26.54 MB of terrain minima on the CPU. Four lookups bound any rectangle of 5-unit patches, including both levels of terrain detail. | Cache a visibility threshold for each tested batch as the camera enters a new cell. Check the actual eye height every frame. |
 | [Ground ambient occlusion](src/ambientOcclusion.ts) | Bake sky visibility in 16 directions, with nine distances per direction. The R8 map and its mipmaps use 12.29 MB together. | One filtered texture sample on terrain, roads, paths and the circuit reflection. The car keeps its own moving contact shadow. |
 | [Scenery](src/treeDetail.ts) | Candidate tree sockets per 32-unit cell, conservative fade limits and bounds computed from eight local clusters per section, terrain and wood detail indices, road sections and instancing | Visibility, detail transitions, gusts and animated petals |
+| [River](src/riverbar.ts) | Sample bed depth on the stream mesh and bake rock wakes into a 192 × 3600 R8 strip along the channel. Share rock geometry across batches. | Select detail by distance, refract the bed and advect ripples and foam |
 | [Materials](src/materials.ts) | Relief, normal maps, folded leaves, erosion, yard coverage, water wakes and mip chains | View-dependent filtering, highlights, wetness response, ripples and moving reflections |
 
 ## Evidence

@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { Grid, Props, V, color } from './geometry.ts'
 import { roadReflector } from './guardrails.ts'
-import { bridgeFinish, bridgeStone, masonry, railFittings, terrain } from './materials.ts'
+import { stackStones } from './stonework.ts'
+import { bridgeFinish, bridgeStone, fieldstone, masonry, railFittings, terrain } from './materials.ts'
 import { coping, riverStairs, westBank } from './riverbar.ts'
 import { bridgeClearance, bridges, frame, meters, smooth, water } from './map.ts'
 
@@ -125,14 +126,25 @@ export function crossing(props: Props) {
 function embankment(props: Props) {
   const face = new Grid(5)
   const grass = new Grid(6)
+  const bankTop = (z: number) =>
+    water(z) + (coping(z) - water(z) + .52) * smooth(z, 726, 735) - .52
+  stackStones(props.details, fieldstone, {
+    seed: 726, length: 41, setting: 'river', plants: props,
+    section: u => {
+      const z = 726+u, x = westBank(z)
+      return {
+        foot: new V(x+.06, water(z)-.73,z),
+        crown: new V(x-1.39, bankTop(z),z),
+        outward: new V(1,0,0)
+      }
+    }
+  })
   let length = 0
   for (let i = 0; i <= 82; i++) {
     const z = 726 + i * 0.5
     const x = westBank(z)
     const y = water(z)
-    const height = coping(z) - y
-    const apron = smooth(z, 726, 735)
-    const top = y + (height + 0.52) * apron - 0.52
+    const top = bankTop(z)
     length += Math.hypot(0.5, westBank(z - 0.5) - x)
     for (const [d, h, light] of [
       [0.06, -0.73, 0.34],
@@ -164,18 +176,16 @@ function embankment(props: Props) {
     const tread = point(0, ((j + 0.5) * run) / count - 0.07)
     const y = top - (j * rise) / count
     const h = y - end + 0.35
-    props.place('box', tread.x, y - h / 2, tread.z, 1.96, h, run / count + 0.012, 0x897e70, yaw)
-    props.place(
-      'box',
-      tread.x,
-      y - 0.04,
-      tread.z,
-      2.01,
-      0.094,
-      run / count + 0.055,
-      j % 4 ? 0xb8b3a5 : 0x958f80,
-      yaw
-    )
+    const wet = water(tread.z) + .28
+    const base = y - h
+    // A continuous tide mark follows the slope through the individual risers.
+    const line = Math.min(y,wet)
+    if (line > base)
+      props.place('stainedStone',tread.x,(base+line)/2,tread.z,1.96,line-base,run/count+.012,0x697260,yaw)
+    if (y > line)
+      props.place('stainedStone',tread.x,(line+y)/2,tread.z,1.96,y-line,run/count+.012,0xc0bfb4,yaw)
+    props.place('stainedStone',tread.x,y-.04,tread.z,2.01,.094,run/count+.055,
+      y < wet ? 0x888a7b : j % 4 ? 0xf6f3eb : 0xe9e6d9,yaw)
   }
   // Survey staff mounted just downstream where the wall meets the flow.
   const z = 759.34,

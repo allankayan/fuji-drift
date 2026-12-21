@@ -1,3 +1,5 @@
+import { stackStones } from './stonework.ts'
+import { fieldstone } from './materials.ts'
 import { onFootway } from './gardens.ts'
 import type { Vector3 } from 'three'
 import { aerial, condenser, cylinders } from './household.ts'
@@ -539,16 +541,32 @@ function build(props: Props, lot: Lot, variant: number, services: Vector3[]) {
     )
   }
   // Short stretches of fieldstone retain the garden without closing the gate.
+  const runs: {start: number; end: number}[] = []
+  const gardenEdge = (u: number) => point(u, 0, edge + (court ? 5.6 : 3.14) + .15*Math.sin((u+width/2)/1.1-.5))
   for (let j = 0; j < width / 1.1; j++) {
     const u = 0.55 + j * 1.1 - width / 2
     if (Math.abs(u - door - offset) < 2.14 || (workshop && u * facing > 0)) continue
-    const p = point(u, 0, edge + (court ? 5.6 : 3.14) + 0.15 * Math.sin(j))
+    const p = gardenEdge(u)
     if (nearby(p.x, p.z).d < 8.4 || onFootway(p.x,p.z)) continue
-    p.y = ground(p.x, p.z)
-    const size = 1.05 + 0.23 * Math.cos(variant + j * 3.73)
-    props.place('boulder', p.x, p.y + 0.21, p.z, 1.52, size, 1.12, 0xb1aa95, j * 1.86)
-    if ((j + variant) % 3 === 0)
-      props.place('branch', p.x - sin, p.y + 0.65, p.z - cos, 2.91, size * 1.63, 2.41, 0x9cb47d, j)
+    const last = runs.at(-1)
+    if (last && last.end === j) last.end++
+    else runs.push({ start: j, end: j+1 })
+    if ((j + variant) % 3 === 0) {
+      const size = 1.05 + 0.23 * Math.cos(variant + j * 3.73)
+      props.place('branch', p.x - sin, ground(p.x,p.z) + 0.65, p.z - cos, 2.91, size * 1.63, 2.41, 0x9cb47d, j)
+    }
+  }
+  for (const {start,end} of runs) {
+    stackStones(props.details, fieldstone, {
+      seed: 351*variant+start, length: (end-start)*1.1, setting: 'garden', freestanding: true, plants: props,
+      section: distance => {
+        const foot = gardenEdge(start*1.1-width/2+distance)
+        foot.y = ground(foot.x,foot.z)-.23
+        const crown = foot.clone()
+        crown.y += .98 + .08*Math.cos(variant+distance*2.35)
+        return { foot, crown, outward: new V(sin,0,cos) }
+      }
+    })
   }
   if (kind === 'cottage' || nearby(x, z).d > 34) return
   for (let j = 0; j < 4; j++) {

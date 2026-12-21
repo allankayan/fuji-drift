@@ -1,3 +1,4 @@
+import { bankColor, bankLighting, gravelGLSL } from './riverSurface.ts'
 import { groundAmbient } from './ambientOcclusion.ts'
 import { roadLighting } from './roadShadow.ts'
 import { facade, siding, surroundings } from './architecture.ts'
@@ -63,20 +64,27 @@ export const reeds = paint('susuki', 1, 2)
 const asphalt = paint('binder', 1, 12)
 const asphaltSurface = surfaceTile('binder')
 asphaltSurface.wrapS = asphaltSurface.wrapT = T.RepeatWrapping
-// Keep the road within the WebGL sampler budget. The two 2K layers
-// share the same UVs and storage format. Decode only the colour layer.
-const pavementLayers = [paint('bridge-deck'), surfaceTile('bridge-deck')]
-pavementLayers[0].colorSpace = T.NoColorSpace
-const hardSurfaces = new T.DataArrayTexture(null,2048,2048,pavementLayers.length)
-// Allocate the immutable storage without a CPU buffer. Both layers
-// are filled explicitly by copyTextureToTexture below.
-hardSurfaces.source.dataReady=false
-hardSurfaces.wrapS=hardSurfaces.wrapT=T.RepeatWrapping
-hardSurfaces.magFilter=T.LinearFilter
-hardSurfaces.minFilter=T.LinearMipmapLinearFilter
-hardSurfaces.generateMipmaps=true
-hardSurfaces.anisotropy=8
-hardSurfaces.name='Paving profiles'
+// Pair colour and packed relief to stay within the 16 fragment samplers.
+// Both layers share UVs. Shaders decode only the colour layer from sRGB.
+const pairs = new Map<T.DataArrayTexture,T.Texture[]>()
+function surfacePair(name: string, size: number, wrap: T.Wrapping) {
+  const layers = [paint(name), surfaceTile(name)]
+  layers[0].colorSpace = T.NoColorSpace
+  const pair = new T.DataArrayTexture(null,size,size,layers.length)
+  // Allocate immutable storage without a CPU buffer. Both layers are
+  // filled explicitly by copyTextureToTexture below.
+  pair.source.dataReady = false
+  pair.wrapS = pair.wrapT = wrap
+  pair.magFilter = T.LinearFilter
+  pair.minFilter = T.LinearMipmapLinearFilter
+  pair.generateMipmaps = true
+  pair.anisotropy = 8
+  pair.name = name
+  pairs.set(pair,layers)
+  return pair
+}
+const hardSurfaces = surfacePair('bridge-deck',2048,T.RepeatWrapping)
+export const riverGravel = surfacePair('river-gravel',1254,T.MirroredRepeatWrapping)
 const shoulder = paint('makiba', 1, 8)
 export const jointGravel = new T.MeshLambertMaterial({ map: shoulder, vertexColors: true, side: T.DoubleSide })
 export const concrete = paint('concrete', 1, 8)
@@ -509,13 +517,88 @@ export const canvasCloth = new T.MeshLambertMaterial({
 export const notices = new T.MeshLambertMaterial({ map: paint('keiji', 1, 8) })
 export const shrubs = paint('tsutsuji', 1, 4)
 export const hedgeShoots = paint('satsuki', 1, 4)
-export const fieldstone = new T.MeshPhongMaterial({
-  map: paint('ishigaki', 1, 8),
-  normalMap: normalTile('ishigaki'),
-  normalScale: new T.Vector2(0.85, 0.85),
-  specular: 0x191917,
-  shininess: 7
+// Moss cushions share the forest floor texture with the shaded patches
+// on the stone. Offset every clump to avoid a repeated bright spot.
+export const mossCushion = new T.MeshLambertMaterial({ map: duff })
+mossCushion.onBeforeCompile = shader => {
+  shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `
+    #include <uv_vertex>
+    vMapUv = vMapUv*vec2(.74,.4) + instanceMatrix[3].xz;
+  `)
+  shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+    vec3 mat = texture2D(map,vMapUv).rgb;
+    diffuseColor.rgb *= vec3(.79,1.,.26)*(.051+1.86*mat.g);
+  `)
+}
+// Each stone samples a separate patch of the mossy or exposed half.
+export const fieldstone = new T.MeshStandardMaterial({
+  map: paint('andesite', 1, 12), normalMap: surfaceTile('andesite'),
+  vertexColors: true, side: T.DoubleSide
 })
+fieldstone.onBeforeCompile = shader => {
+  shader.uniforms.cushion = { value: duff }
+  shader.uniforms.colonies = { value: bed }
+  shader.uniforms.canopyShade = { value: canopyShade }
+  const coords = 'varying vec3 rockCoord, rockPoint; varying vec4 exposure;\n'
+  shader.vertexShader = coords + 'attribute vec3 stoneCoord; attribute vec4 weather;\n' +
+    shader.vertexShader.replace('#include <uv_vertex>', `
+      #include <uv_vertex>
+      rockCoord = stoneCoord;
+      rockPoint = position;
+      exposure = weather;
+    `)
+  shader.fragmentShader = coords + shadeGLSL + 'uniform sampler2D cushion, colonies;\n' + shader.fragmentShader
+    .replace('#include <map_fragment>', `
+      // Blend on the unperturbed world normal. Each slope map supplies
+      // derivatives in its own two world axes, including across the coping.
+      vec3 axis = normalize(vNormal * mat3(viewMatrix));
+      vec3 weight = pow(abs(axis), vec3(6.));
+      weight /= dot(weight,vec3(1.));
+      float exposed = step(.5,rockCoord.x);
+      vec3 p = vec3(2.*rockCoord.x-exposed,rockCoord.yz);
+      vec2 sx = vec2((p.z+exposed)*.5,p.y);
+      vec2 sy = vec2(rockCoord.x,p.z);
+      vec2 sz = rockCoord.xy;
+      vec3 base = weight.x*texture2D(map,sx).rgb + weight.y*texture2D(map,sy).rgb
+                + weight.z*texture2D(map,sz).rgb;
+      vec4 xRock = texture2D(normalMap,sx);
+      vec4 yRock = texture2D(normalMap,sy);
+      vec4 zRock = texture2D(normalMap,sz);
+      vec4 stone = xRock*weight.x+yRock*weight.y+zRock*weight.z;
+      // Shade and moisture extend across joints. Lichen colonies break
+      // up on the exposed grain. Moss follows ledges and sheltered cracks.
+      vec2 bank = rockPoint.xz + rockPoint.y*vec2(.71,-.93);
+      float shade = shelter(rockPoint.xz);
+      float ledge = axis.y * (gl_FrontFacing ? 1. : -1.);
+      float pocket = texture2D(colonies,bank*.224).r;
+      vec3 mp = rockPoint*1.35;
+      vec3 velvet = weight.x*texture2D(cushion,mp.zy).rgb + weight.y*texture2D(cushion,mp.xz).rgb
+                  + weight.z*texture2D(cushion,mp.xy).rgb;
+      float tuft = velvet.g-.63*velvet.r;
+      float dew = exposure.r + .26*(shade-.4) + .64*(pocket-.5);
+      float growth = smoothstep(.79,1.13,dew + .32*ledge + .39*(1.-exposure.a)
+                       + 2.8*tuft + .61*(stone.b-.69));
+      vec3 moss = vec3(.62,.85,.11)*(.049+velvet.g*1.99+tuft*.84);
+      float crust = texture2D(colonies, (p.xy+p.z*vec2(.67,-.73))*1.56).r;
+      float fleck = smoothstep(.698,.755,crust + .42*(base.g-.14) + .23*(stone.a-.86));
+      vec3 lichen = vec3(.64,.69,.596)*(.65+base.g);
+      base = mix(base*.83+vec3(.018,.021,.024), lichen, fleck*exposure.g);
+      diffuseColor.rgb *= mix(base,moss,growth) * stone.a;
+    `).replace('#include <lights_fragment_end>', `
+      #include <lights_fragment_end>
+      // Lift diffuse skylight on open, lichen-covered shoulders without
+      // bleaching the sunlit faces or filling the recesses.
+      reflectedLight.indirectDiffuse *= 1. + exposure.a * exposure.b * (.82 + .68*shade + fleck);
+    `).replace('#include <roughnessmap_fragment>', `
+      float roughnessFactor = mix(max(.32,stone.b-.23*exposure.b),.93,growth);
+    `).replace('#include <normal_fragment_maps>', `
+      vec2 dx = xRock.rg*2.-1., dy = yRock.rg*2.-1., dz = zRock.rg*2.-1.;
+      vec3 slope = weight.x*vec3(0.,dx.yx) + weight.y*vec3(dy.x,0.,dy.y)
+                 + weight.z*vec3(dz,0.);
+      slope -= axis*dot(axis,slope);
+      normal = normalize(normal + mat3(viewMatrix)*slope*(1.17-.52*growth));
+    `)
+}
 const fields=paint('satoyama',1,4)
 export const film=paint('noubi')
 export const soil = new T.MeshLambertMaterial({ map: fields, vertexColors: true, side: T.DoubleSide })
@@ -596,24 +679,27 @@ export const artworkReady = Promise.all(pending)
 
 export async function uploadArtwork(renderer:T.WebGLRenderer, progress:(fraction:number)=>void){
   let uploaded=0
+  const sources = new Set([...pairs.values()].flat())
   await Promise.all(pending.map(async p => {
     const map=await p
-    if(!pavementLayers.includes(map))renderer.initTexture(map)
+    if(!sources.has(map))renderer.initTexture(map)
     progress(++uploaded/pending.length)
   }))
-  const fillPavement=()=>{
-    hardSurfaces.needsUpdate=true
-    renderer.initTexture(hardSurfaces)
-    pavementLayers.forEach((source,layer)=>{
-      // ImageBitmaps were flipped at decode. In the HTML image fallback,
-      // let Three flip on its regular 2D upload before the array copy.
-      if(source.flipY)renderer.initTexture(source)
-      renderer.copyTextureToTexture(source,hardSurfaces,null,new T.Vector3(0,0,layer))
-      if(source.flipY)source.dispose()
-    })
+  const fillPairs=()=>{
+    for (const [pair,layers] of pairs) {
+      pair.needsUpdate=true
+      renderer.initTexture(pair)
+      layers.forEach((source,layer)=>{
+        // ImageBitmaps were flipped at decode. In the HTML image fallback,
+        // let Three flip on its regular 2D upload before the array copy.
+        if(source.flipY)renderer.initTexture(source)
+        renderer.copyTextureToTexture(source,pair,null,new T.Vector3(0,0,layer))
+        if(source.flipY)source.dispose()
+      })
+    }
   }
-  fillPavement()
-  renderer.domElement.addEventListener('webglcontextrestored',fillPavement)
+  fillPairs()
+  renderer.domElement.addEventListener('webglcontextrestored',fillPairs)
 }
 
 // The static landscape excludes the moving vehicle. Project a
@@ -893,26 +979,14 @@ function terrainMaterial(road: boolean, river = false) {
         `)
     }
     if (river) {
-      // Only two terrain tiles use this variant. Their spare UV channel
-      // holds the bank offset and elevation above the local water level.
-      shader.uniforms.pebbles={value:kohan}
-      const margin='varying vec2 margin;\n'
-      shader.vertexShader=margin+shader.vertexShader.replace('slopeUV = position / 7.;',
+      shader.uniforms.riverGravel = { value: riverGravel }
+      shader.uniforms.skylight = skylight
+      const margin = 'varying vec2 margin;\n'
+      shader.vertexShader = margin + shader.vertexShader.replace('slopeUV = position / 7.;',
         'slopeUV = position / 7.; margin = uv; vMapUv = slopeUV.xz;')
-      shader.fragmentShader=margin+'uniform sampler2D pebbles;\n'+shader.fragmentShader.replace(
-        '#include <color_fragment>',`
-        #include <color_fragment>
-        vec3 world=slopeUV*7.;
-        if(margin.x<12. && world.z>637. && world.z<878.) {
-          vec2 stretch = world.xz + world.y * n.xz;
-          vec2 cell = abs(fract((stretch+floorTile.r*.182)*.235)*2.-1.);
-          vec3 riverbed = texture2D(pebbles,vec2(.509,.009)+cell*.482).rgb;
-          float wet = 1.-smoothstep(.0,.92,margin.y+.26*dirt.g);
-          float drift = margin.x + (floorTile.g-.09)*13. + 2.71*sin(world.z*.48+world.x*.29);
-          float blend = (1.-smoothstep(2.4,9.,drift))*smoothstep(637.,669.,world.z)*(1.-smoothstep(849.,878.,world.z));
-          riverbed *= mix(vec3(1.,.98,.92),vec3(.51,.52,.57),wet);
-          diffuseColor.rgb=mix(diffuseColor.rgb,riverbed*(1.-.77*shade),blend);
-        }`)
+      shader.fragmentShader = margin + gravelGLSL + 'uniform vec4 skylight;\n' + shader.fragmentShader
+        .replace('#include <alphamap_fragment>',bankColor + '#include <alphamap_fragment>')
+        .replace('#include <emissivemap_fragment>',bankLighting + '#include <emissivemap_fragment>')
     }
     groundLighting(shader)
   }

@@ -7,7 +7,8 @@ import { Grid, Props, V, color } from './geometry.ts'
 import { castShade } from './light.ts'
 import { at, ground, nearby, type Point } from './map.ts'
 import { enamel } from './utilities.ts'
-import { cartTrack, margins, soil } from './materials.ts'
+import { stackStones } from './stonework.ts'
+import { cartTrack, margins, soil, fieldstone } from './materials.ts'
 
 // Coordinate-based variation avoids changing the seeded landscape when a
 // gardener moves a pot or adds another course to a wall.
@@ -44,7 +45,8 @@ function bush(props: Props, x: number, z: number, w: number, bloom: boolean) {
 
 // Local X follows the boundary. All stakes, shrubs and wall footings
 // sample the grade independently, including on the uphill plots.
-function boundary(props: Props, kind: (typeof boundaries)[number][0], a: Point, b: Point, index: number) {
+function boundary(props: Props, kind: (typeof boundaries)[number][0], a: Point, b: Point, index: number,
+  before?: Point, after?: Point) {
   const dx = b[0] - a[0],
     dz = b[1] - a[1]
   const length = Math.hypot(dx, dz),
@@ -60,6 +62,35 @@ function boundary(props: Props, kind: (typeof boundaries)[number][0], a: Point, 
   const n = Math.max(1, Math.round(length / (stone ? 4.1 : 2.45)))
   const span = length / n
   const height = stone ? 1.06 + (index % 3) * 0.12 : bamboo ? 1.08 : 1.55
+  if (stone) {
+    stackStones(props.details, fieldstone, {
+      seed: Math.round(a[0]*171+a[1]*9), length, setting: a[1] < 700 ? 'orchard' : 'garden',
+      freestanding: true, plants: props,
+      section: u => {
+        // Each run traces half a quadratic bend. Its derivative gives
+        // both sides of the joint the same direction at the midpoint.
+        const foot = point(u)
+        const tangent = new V(dx / length, 0, dz / length)
+        const start = u < length / 2
+        const adjacent = start ? before : after
+        const reach = 1.12
+        const distance = start ? u : length - u
+        if (adjacent && distance < reach) {
+          const [x,z] = start ? a : b
+          const turn = new V(adjacent[0]-x,0,adjacent[1]-z).normalize()
+          turn.addScaledVector(tangent, start ? 1 : -1)
+          const t = 1 - distance / reach
+          foot.addScaledVector(turn, .25 * reach * t * t)
+          tangent.addScaledVector(turn, (start ? -.5 : .5) * t).normalize()
+          foot.y = ground(foot.x,foot.z)
+        }
+        foot.y -= .24
+        const crown = foot.clone()
+        crown.y += height + .34 + .051 * Math.sin(foot.x*3.1 + foot.z*2.7)
+        return { foot, crown, outward: new V(-tangent.z,0,tangent.x) }
+      }
+    })
+  }
   for (let j = 0; j < n; j++) {
     const start = j * span
     const p = point(start),
@@ -68,37 +99,7 @@ function boundary(props: Props, kind: (typeof boundaries)[number][0], a: Point, 
     const slope = Math.atan2(q.y - p.y, span)
     const rotation = new T.Quaternion().setFromEuler(new T.Euler(0, yaw, slope, 'YXZ'))
     castShade(m.x, m.z, span * 0.86, 0.6)
-    if (stone) {
-      props.place(
-        'fieldstone',
-        m.x,
-        m.y + height / 2 - 0.15,
-        m.z,
-        p.distanceTo(q) + 0.045,
-        height + 0.3,
-        0.62,
-        j % 3 ? 0xefe9dc : 0xd8d7ce,
-        rotation
-      )
-      // A broken coping line keeps the top stones visible in silhouette.
-      const count = Math.ceil(span / 0.94)
-      for (let i = 0; i < count; i++) {
-        const u = (i + 0.5) / count
-        const cap = p.clone().lerp(q, u)
-        const r = variation(cap.x, cap.z)
-        props.place(
-          'boulder',
-          cap.x,
-          cap.y + height - 0.046,
-          cap.z,
-          (span / count) * 1.49,
-          0.32 + r * 0.17,
-          0.95,
-          0xcecab6,
-          yaw + r * 0.35
-        )
-      }
-    } else if (kind !== 'hedge') {
+    if (!stone && kind !== 'hedge') {
       for (const root of j ? [q] : [p, q]) {
         props.place('box', root.x, root.y + height * 0.46, root.z, 0.15, height + 0.34, 0.15, 0x513f33, yaw)
         if (!bamboo) props.place('box', root.x, root.y + height + 0.13, root.z, 0.2, 0.08, 0.2, iron, yaw)
@@ -543,7 +544,7 @@ export function yards(props: Props) {
   for (const [x, z, yaw] of stands) farmStand(props, x, z, yaw)
   lines.forEach(([x, z, yaw], i) => laundry(props, x, z, yaw, i))
   boundaries.forEach(([kind, ...points], i) => {
-    for (let j = 1; j < points.length; j++) boundary(props, kind, points[j - 1], points[j], i)
+    for (let j = 1; j < points.length; j++) boundary(props, kind, points[j - 1], points[j], i, points[j - 2], points[j + 1])
   })
   const beds = gardens.map((g, i) => kitchenGarden(props, g, i))
   const planted = beds.flatMap((bed, i) => {

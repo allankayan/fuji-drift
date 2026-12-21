@@ -191,20 +191,20 @@ test('river stairs meet the water and every foaming outcrop leaves room for the 
   assert.ok(end < water(last.z))
   const stones = [...waterStones()]
   assert.ok(stones.length)
-  const [left, top, span] = wakeBounds
+  const [left, top, span, length] = wakeBounds
   const { texture, add } = riverWakes()
   for (const { x, z, r } of stones) {
     assert.ok(Math.abs(x - river(z)) + r <= width(z))
     assert.ok(nearby(x, z).d > 7 + r)
     assert.ok(!occupied(x, z, r))
-    assert.ok(x > left && x < left + span && z > top && z < top + span)
+    assert.ok(x-river(z) > left && x-river(z) < left + span && z > top && z < top + length)
     add(x, z, r)
   }
-  const { width: w, data } = texture.image
+  const { width: w, height: h, data } = texture.image
   for (const { x, z, r } of stones) {
     if (r < 1) continue
-    const i = Math.floor(((x - left) * w) / span),
-      j = Math.floor(((z - top) * w) / span)
+    const i = Math.floor(((x - river(z) - left) * w) / span),
+      j = Math.floor(((z - top) * h) / length)
     assert.ok(data![j * w + i] > 200)
   }
   texture.dispose()

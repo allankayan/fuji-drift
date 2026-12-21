@@ -1,0 +1,25 @@
+# Dry stone walls
+
+The [cedar hairpin](../../concept/targets/03-cedar-hairpin.png) and [roadside study](../../concept/photoreal/21-roadside-details.png) informed the wall profiles, moss and planting. Press **3** and look left for a shaded bank, or open [Orchard Lane](http://127.0.0.1:5173/#orchard-lane) and look right for a sunlit garden wall.
+
+[Stonework](../../src/stonework.ts) fits stones to a weighted Voronoi diagram drawn in courses. It rounds the outline of each stone with curved segments, varies the wear across the shoulders and fits smaller packing stones into selected joints. Garden walls have two finished sides. Retaining stones extend back into a continuous rubble core. Individual stones share a draw call within each short section and cast shadows into the landscape bake.
+
+The [orchard](../../concept/photoreal/14-orchard-lane.webp), [farm bend](../../concept/photoreal/22-farm-bend.png) and [bridge](../../concept/photoreal/16-village-bridge.webp) studies informed the local variations. Cedar banks and wooded groves take deeper, irregular courses with moss cushions and ferns rooted between rocks. Meadow cuts and rice terraces use wider courses, grasses and buttercups. River stones darken toward the waterline. Orchards have pale lichen, rounded stones and scattered wildflowers. Village gardens have smaller, more closely fitted rows. Garden bends and paddy corners turn the wall and its planting together.
+
+## Material
+
+The [sRGB base colour](andesite.webp) and [linear surface map](andesite-surface.webp) are each 2508 × 1254. The left square holds the mossy sample and the right holds exposed rock. The built-in image generator produced two original 1254 × 1254 samples. The artwork is synthetic. No Quixel assets were used.
+
+Each stone samples its own patch on three axes, using the same grain scale across the exposed face, edges and top. The [material](../../src/materials.ts) blends the projections by surface orientation. Canopy shade, stone orientation and the depth of each crevice control a second layer of moss from [the forest floor](duff.webp). The packed weather attribute stores moss, lichen, dampness and joint exposure in four normalized bytes per vertex.
+
+Run `node scripts/andesite.mjs` with ImageMagick 7 to rebuild the packed map from the colour atlas. The [conversion](../../scripts/andesite.mjs) estimates tangent normal X and Y in red and green, roughness in blue and cavity visibility in alpha. The two samples are filtered independently. Surface response is estimated from colour, grain and local contrast. Stone depth and joint shadows come from the geometry.
+
+## Generation prompts
+
+### Mossy andesite
+
+> Use case: photorealistic-natural. A 2048x2048 square, seamless, tileable PBR albedo texture for the surface of an individual ancient Japanese volcanic andesite boulder in a damp cedar forest in Yamanashi. Full bleed macro cross-polarized photogrammetry scan in perfectly flat diffuse daylight, looking dead square at a continuous rough stone surface, approximately 1.6 m across. Extremely sharp natural microdetail edge to edge. Charcoal and weathered warm medium-grey rock matrix, exquisitely craggy chipped facets, fine irregular pores, mineral flecks, some rusty umber iron oxidation, patches of pale grey-green crustose lichen in delicate layered circular colonies, scattered ragged islands of very detailed lush velvety olive-green cushion moss with individual wiry tips covering about 25 percent. A few larger moss patches and many fine ones, asymmetric and organic. Stone grain and fine uneven relief visible everywhere, realistic moderate contrast. ONE contiguous surface with no silhouette, no borders, no seams or large cracks, no blocks, no wall pattern, no gaps, no other rocks, no leaves or grass. No perspective, shadows, highlights, specular, lighting gradient, text or vignette. Production game texture, documentary color accuracy, no stylization.
+
+### Exposed andesite
+
+> Use case: photorealistic-natural. High resolution square PBR base color texture, orthographic cross-polarized macro photograph of the rough broken face of a single ancient charcoal-grey andesite boulder in rural Yamanashi, Japan. For use as a professional photogrammetric game material. Entire image filled edge to edge by ONE continuous surface, 1.6m across, full bleed. Distinct dark and medium-grey volcanic stone, lots of small irregular angular fracture planes and flaking ridges, subtle vesicles and tiny feldspar crystals, warm earth and muted brown mineral deposits, fine tiny hairline fissures. Scattered detailed ivory and pale sage-grey crustose lichen colonies, an occasional small island of green moss (<5 percent coverage). Real, tactile, weathered exposed rock with deeply pitted, sharp texture. Perfectly neutral overcast diffuse lighting, flat albedo, rich microcontrast without harsh shadows, highlights, light gradients or vignette. Seamless tileable. No silhouette, no large gaps, no separate stones, no wall pattern, no plants or grass, no horizon, typography or border.

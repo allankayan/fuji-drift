@@ -89,13 +89,13 @@ In [src/map.ts](src/map.ts), the road knots are `[x, z, height]` in the 1448 × 
 
 ## Precomputation
 
-The [memory budget and profiling notes](PRECOMPUTATION.md) cover the 1 GB target, how to check it, and which work remains live. The route stores double-precision spline coefficients and nearby road candidates. The game keeps each of the four built-in laps after its first simulation.
+The [memory budget and profiling notes](PRECOMPUTATION.md) cover the 1.1 GB target, how to check it, and which work remains live. The route stores double-precision spline coefficients and nearby road candidates. The game keeps each of the four built-in laps after its first simulation.
 
 ## Environment artwork
 
 The [environment library](assets/world/photoreal.md) includes the new route studies, local WebP textures, surface normals and prompts. The lake and sky share the same panoramas. Fuji’s bearing changes with camera position. The road and car reflect the surrounding scene through a 256-pixel-per-face cube map. The overhead view follows the trees reflected in the rear glass as the car moves. The other five views take turns updating. Each cube face [caches the visible props](src/reflectionBatches.ts) with enough margin for six units of travel. The harbour mirror keeps a separate list of objects. The car casts a separate moving shadow.
 
-The game [precomputes bounds](src/visibility.ts) for sections of road, guardrail and retaining wall after shaping their surfaces. The main camera and each reflection face skip sections outside their view. The sections share vertex and index buffers, so normals stay continuous and the original road remains available for map clicks and the sun bake.
+The game [precomputes bounds](src/visibility.ts) for sections of road, guardrail and retaining wall after shaping their surfaces. The main camera and each reflection face skip sections outside their view. The road and rail sections share vertex and index buffers, so normals stay continuous and the original road remains available for map clicks and the sun bake. The [dry stone walls](assets/world/andesite.md) use fitted meshes with separate weathered and mossy surfaces. Press **3** and look left at the hairpin, or open `#orchard-lane` and look right at the coping.
 
 [Terrain occlusion](src/terrainOcclusion.ts) skips a batch when a ridge hides its entire bounding box. The main view checks the current camera height, so rising above a ridge reveals the scenery again. The map and reflections use their own visibility checks.
 
@@ -106,6 +106,8 @@ At startup the game [bakes sunlight for the landscape](src/landscapeShadow.ts) b
 The current route uses about 134 MiB for both 16-bit depth maps and the tile index. Devices with a maximum texture size below 6860 use the wide map alone for scenery. The circuit and its reflection also share a 24 MiB single-channel texture array with overlapping strips, including across the finish line.
 
 [Nearby trees](src/treeCrowns.ts) have tapered branches and folded foliage with individual maple leaves, blossoms and pear leaves at exposed tips. The [tree renderer](src/treeDetail.ts) blends distant crowns into branches that stay in place as you approach. Fine shoots and petals fade in separately. [Trunks and maple limbs](src/treeWood.ts) gradually change shape before the renderer drops the extra triangles. The main camera batches visible branches using bounds computed at startup. The shader adds wind, backlighting and a soft sheen to the leaves. The sun bake and car reflections use the simpler models. Press **3** and look up at the cedars, press **8** for Cherry Lane or open `#orchard` for a close view of pear blossom.
+
+Open [River Steps](http://127.0.0.1:5173/#river-steps) to see the [gravel bed](assets/world/river-gravel.md) through the shallows. The river follows the grade under both bridges. Wet bands on the stones follow the waterline, and foam gathers downstream of the larger outcrops.
 
 The [meadow and cedar bank study](concept/photoreal/28-meadow-edge.png) guides the distribution of wildflowers, grasses, ferns and loose branches. The [ground cover](src/meadow.ts) uses precomputed planting masks and height bounds to skip bare cells in visible 8 × 8 blocks. The GPU places each root on a terrain triangle, using its world cell to keep the pattern stable when the camera moves. Dense curved blades give way to simpler grass and seed heads on the far slopes. Passing cars brush the nearest stems aside. The [skylight field](src/light.ts) softens the ground beneath tree crowns and around roots.
 

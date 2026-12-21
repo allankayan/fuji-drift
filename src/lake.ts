@@ -80,7 +80,7 @@ export const openWater = `
   uniform mat4 projectReflection;
   uniform float reflectivity;
 
-  vec3 openWater(vec2 p, vec3 ray, float dist, float shade) {
+  vec3 openWater(vec2 p, vec3 ray, float dist, float shade, vec3 baseTint) {
     vec2 wind=vec2(.014,-.029)*time;
     vec2 basin=vec2(.011*p.x+.002*p.y,.014*p.y);
     float pack=texture2D(current,basin*.144+wind*.18).r;
@@ -102,7 +102,7 @@ export const openWater = `
     vec3 bounced=normalize(vec3(ray.x+slope.x*.48,abs(-ray.y+.83*slope.y),ray.z+slope.x*.36));
     vec3 sky=skyColor(bounced);
     float offshore=smoothstep(1.,82.,depth);
-    vec3 body=mix(tint*vec3(.68,.75,.91),vec3(.009,.058,.168),offshore);
+    vec3 body=mix(baseTint*vec3(.68,.75,.91),vec3(.009,.058,.168),offshore);
     float haze=smoothstep(1700.,4300.,dist);
     body=mix(body,vec3(.039,.126,.237),haze);
     vec3 silver=vec3(.091,.209,.417)*(.72+.56*pack);

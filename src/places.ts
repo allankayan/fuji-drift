@@ -1,3 +1,5 @@
+import { stackStones } from './stonework.ts'
+import { fieldstone } from './materials.ts'
 import { buildLookout } from './lookout.ts'
 import { onFootway } from './gardens.ts'
 import { landing } from './landing.ts'
@@ -98,12 +100,18 @@ export function places(scene: T.Scene, props: Props) {
       storefront(5.8, 0.085 + row * 0.48 + i * 0.16, 7.21, 1.16, 0.13, 0.08, 0xffe6c6, 0, 'timber')
   }
   // A dry stone edge follows the road past the neighbouring kitchen garden.
-  for (let i = 0; i < 23; i++) {
-    const x = 183 + 1.25 * i,
-      z = 706 + 0.29 * (x - 183) + 0.45 * Math.sin(i * 0.4)
-    const y = ground(x, z)
-    props.place('boulder', x, y + 0.2, z, 1.65, 1.25 + 0.23 * Math.cos(i), 1.4, 0xc3bba4, i)
-    if (i % 3 === 0) props.place('branch', x, y + 0.85, z + 1, 3.4, 2.4, 3, 0xa2c49c, i)
+  stackStones(props.details, fieldstone, {
+    seed: 183, length: 28.75, setting: 'garden', freestanding: true, plants: props,
+    section: u => {
+      const x = 182.375+u, z = 706+.29*(x-183)+.45*Math.sin((x-183)*.32)
+      const y = ground(x,z)
+      return { foot: new V(x,y-.22,z), crown: new V(x,y+.83+.07*Math.cos(u),z),
+        outward: new V(-.29,0,1).normalize() }
+    }
+  })
+  for (let i = 0; i < 23; i+=3) {
+    const x = 183 + 1.25*i, z = 706+.29*(x-183)+.45*Math.sin(i*.4)
+    props.place('branch', x, ground(x,z)+.85, z+1, 3.4, 2.4, 3, 0xa2c49c, i)
   }
   drainage(props)
   landing(props)

@@ -42,8 +42,8 @@ import {
   hardware,
   margins,
   boulder,
+  mossCushion,
   notices,
-  fieldstone,
   shrubs,
   hedgeShoots,
   plaster,
@@ -704,6 +704,17 @@ function sawlog() {
   return g
 }
 
+function mossClump() {
+  const g = new T.IcosahedronGeometry(.5, 2)
+  const { position } = g.attributes
+  for (let i=0; i<position.count; i++) {
+    const x=position.getX(i), y=position.getY(i), z=position.getZ(i)
+    const lobe=1+.22*Math.sin(13*x+5*y)*Math.sin(11*z-7*x)+.12*Math.cos(23*y+11*z)
+    position.setXYZ(i,x*lobe,y*lobe,z*lobe)
+  }
+  return g
+}
+
 // Root both sprays in the same point, bowing the leaves away from the crown.
 // The second half of a clump is a little shorter and turned out of plane.
 function bankPlant(index: number) {
@@ -755,6 +766,7 @@ const shapes = {
   nodding:seedHead(392,652),
   bud:seedHead(770,973),
   spent:seedHead(1152,1261),
+  wallMoss: mossClump(),
   woodFern: bankPlant(1),
   swordFern: fernCrown(),
   satsuki: gardenAzalea(true),
@@ -834,7 +846,6 @@ const shapes = {
   powerMeter: panelAt(633,633,615,615,1254),
   condenser: panelAt(632,6,616,614,1254),
   towel,
-  fieldstone: box,
   azalea: sprays(2, 154, 875, 584, true, 1774, 887),
   boxwood: sprays(896, 154, 875, 584, true, 1774, 887),
   plaster: box,
@@ -896,6 +907,7 @@ const finishes: Partial<Record<Shape, T.Material>> = {
   nodding:fading,
   bud:fading,
   spent:fading,
+  wallMoss: mossCushion,
   woodFern: wild,
   swordFern: waxyLeaves(fronds,windTime),
   satsuki: waxyLeaves(hedgeShoots,windTime),
@@ -927,7 +939,6 @@ const finishes: Partial<Record<Shape, T.Material>> = {
   pearBloom: pearFoliage,
   pearLeaves: pearFoliage,
   plaster,
-  fieldstone,
   towel: fabric,
   azalea: hedge,
   boxwood: hedge,
@@ -1008,7 +1019,7 @@ function sunflowerField(parent: T.Object3D, { shape, matrices, colors }: Batch) 
 
 // Omit overhead branches, leaves, suspended cables and the moving car.
 const solidGroundCover = new Set<Shape>([
-  'trunk', 'distantTrunk', 'boulder', 'riverStone', 'stainedStone', 'fieldstone',
+  'trunk', 'distantTrunk', 'boulder', 'riverStone', 'stainedStone',
   'plaster', 'plasterGable', 'gable', 'hip', 'hipEnd', 'tile', 'tin', 'log', 'sawlog', 'lumber'
 ])
 
@@ -1019,7 +1030,6 @@ const reflected = new Set<Shape>([
   'trunk',
   'distantTrunk',
   'fork',
-  'fieldstone',
   'plaster',
   'plasterGable',
   'hip',
@@ -1046,7 +1056,7 @@ function batchWidth(shape: Shape) {
   if (shape === 'sapling' || shape === 'saplingStem') return 80
   if (shape === 'deadwood') return 54
   if (shape === 'scrub' || shape === 'thicket') return 108
-  if (shape==='swordFern'||shape==='buttress') return 41
+  if (shape==='wallMoss'||shape==='swordFern'||shape==='buttress') return 41
   if (shape === 'rice') return 26
   if (finishes[shape]===fading) return 46
   if (finishes[shape] === wild) return 46
@@ -1065,7 +1075,7 @@ function detailRange(shape: Shape) {
   if (shape === 'deadwood') return 69
   if (shape === 'scrub' || shape === 'thicket') return 257
   if (shape==='satsuki' || shape==='satsukiBuds') return 56
-  if (shape==='swordFern'||shape==='buttress') return 47
+  if (shape==='wallMoss'||shape==='swordFern'||shape==='buttress') return 47
   if (shape==='rice') return 126
   if (finishes[shape]===fading) return 91
   if (finishes[shape] === wild) return 60
