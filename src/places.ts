@@ -191,7 +191,7 @@ export function places(scene: T.Scene, props: Props) {
   sawmill(props)
   irrigation(scene,props)
 
-  powerLines(props, feeds)
+  powerLines(scene, props, feeds)
   fittings(scene, props)
   vergeGardens(props)
 }

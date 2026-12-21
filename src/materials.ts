@@ -149,6 +149,64 @@ const reflectedSteel = `
   radiance = textureLod(railSky, ray, 6.5 * material.roughness).rgb;
   #include <lights_fragment_end>
 `
+// One atlas and one draw per support, including the porcelain and rubber.
+// The probe gets the same albedo without sampling its own reflection.
+const poleSkin = paint('denchu', 1, 8)
+export const distributionPole = new T.MeshStandardMaterial({
+  map: poleSkin, normalMap: surfaceTile('denchu'), vertexColors: true
+})
+export const poleReflection = new T.MeshLambertMaterial({ map: poleSkin, vertexColors: true })
+for (const material of [distributionPole, poleReflection]) {
+  material.onBeforeCompile = shader => {
+    const surface = 'varying float vFinish;\n'
+    shader.vertexShader = surface + 'attribute float finish;\n' +
+      shader.vertexShader.replace('#include <uv_vertex>', `
+        #include <uv_vertex>
+        vFinish = finish;
+        // Different portions of the same stock on consecutive poles.
+        vMapUv += fract(modelMatrix[3].xz * vec2(.37,.19));
+      `)
+    shader.fragmentShader = surface + shader.fragmentShader.replace('#include <map_fragment>', `
+      float tile = floor(vFinish + .5);
+      vec2 origin = vec2(mod(tile,2.), 1. - step(2.,tile)) * .5;
+      vec2 flip = 1. - 2.*mod(floor(vMapUv),2.);
+      vec2 atlas = origin + .25 + .46 * (fract(vMapUv) - .5) * flip;
+      // Take gradients before folding the coordinates at the mirror seams.
+      vec2 dx = .46 * dFdx(vMapUv) * flip, dy = .46 * dFdy(vMapUv) * flip;
+      // Offset the fine grain around the shaft to break the symmetry of
+      // mirrored aggregate and timber checks at the cylinder seam.
+      vec2 grain = vMapUv * vec2(2., 1.71) + vec2(.43, .29);
+      vec2 turn = 1. - 2.*mod(floor(grain),2.);
+      vec2 detail = origin + .25 + .46 * (fract(grain) - .5) * turn;
+      vec2 gx = .46 * dFdx(grain) * turn, gy = .46 * dFdy(grain) * turn;
+      if (tile < 4.) {
+        vec3 base = textureGrad(map, atlas, dx, dy).rgb;
+        if (tile < 2.) base = mix(base, textureGrad(map, detail, gx, gy).rgb, .48);
+        if (tile == 0.) base *= vec3(1.,1.09,1.19);
+        diffuseColor.rgb *= base;
+      }
+    `)
+    if (material === poleReflection) return
+    shader.uniforms.railSky = surroundings
+    shader.fragmentShader = 'uniform samplerCube railSky;\n' + shader.fragmentShader
+      .replace('#include <roughnessmap_fragment>', `
+        vec4 skin = tile < 4. ? textureGrad(normalMap, atlas, dx, dy)
+          : vec4(vec2(128./255.), tile == 4. ? .21 : .62, 8./255.);
+        vec2 slope = flip * (skin.rg * 255. - 128.) / 124.;
+        if (tile < 2.) {
+          vec4 fine = textureGrad(normalMap, detail, gx, gy);
+          slope = mix(slope, turn * (fine.rg * 255. - 128.) / 124., .48);
+          skin.b = mix(skin.b, fine.b, .48);
+        }
+        float roughnessFactor = skin.b;
+      `).replace('#include <metalnessmap_fragment>', `
+        // A dull oxide film scatters some skylight on the zinc bands.
+        float metalnessFactor = .63 * saturate((skin.a * 255. - 8.) / 240.);
+      `).replace('#include <normal_fragment_maps>', `
+        normal = normalize(tbn * vec3(slope, sqrt(saturate(1.-dot(slope,slope)))));
+      `).replace('#include <lights_fragment_end>', reflectedSteel)
+  }
+}
 guardrail.onBeforeCompile = shader => {
   shader.uniforms.railSky = surroundings
   shader.uniforms.grime = { value: chips }
