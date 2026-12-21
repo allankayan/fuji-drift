@@ -1,23 +1,28 @@
 # Nissan Skyline GT-R · BNR34
 
-[Game model](r34.glb) · [Photorealistic study](../../concept/r34-model-sheet.png) · [Texture sources and prompts](textures.md)
+[Game model](r34.glb) · [Editable Blender scene](r34-studio.blend) · [Model sheet](../../concept/r34-model-sheet.png) · [Texture sources](textures.md)
 
-Open `#chase` to see the car in the game.
+[Rear quarter](../../concept/r34/rear-quarter.jpg) · [Lamp detail](../../concept/r34/lamps.jpg) · [Side](../../concept/r34/side.jpg) · [Studio render](../../concept/r34/studio.png)
 
-The Nissan mark in the concept is about 20 pixels wide. The [rear reference](../../references/r34-skyline/77408f-scaled.jpg) and [grille reference](../../references/r34-skyline/r34skylinegtr.webp) show additional detail. The model follows the concept's silver SKYLINE lettering.
+Open [the chase view](http://127.0.0.1:5173/#chase) to see the car. The three in-game captures use temporary exterior inspection angles. The game retains its normal driving and replay cameras.
 
-The [Three.js materials](../../src/skyline.ts) draw the windows as transparent tinted glass. The seats, dashboard, steering wheel, mirror and parcel shelf are 3D meshes. The cabin is designed for exterior views. The [driver](driver.glb) attaches to the chassis with a separate head pivot so the helmet can turn into a slide. The bodywork and windows reflect a local cube map of the sky, trees and buildings. The car starts clean. A [spray mask](spray.webp) determines where droplets collect as the car drives over dirt. The simulation tracks buildup separately on the left and right sides. The wheels pick up deposits faster than the body panels. The GLB embeds only the [lamp clusters](optics.webp) and [tire sidewalls](rubber.webp).
+The hand-shaped panels follow the model sheet, with [rear](https://jdm-expo.com/29145/nissan-skyline-sale.jpg), [wheel](https://toprankglobal.jp/picture/vehicle/15313_57.jpg) and [headlight](https://toprankglobal.jp/picture/vehicle/23844_576.jpg) photos guiding smaller details. The single left exhaust and silver SKYLINE lettering follow the project's sheet.
 
-## Rebuild the game model
+The [Three.js materials](../../src/skyline.ts) use a moving reflection probe and five generated surface maps. The GLB carries base PBR settings, clearcoat, contact shading and two embedded color atlases. The game loads the additional maps alongside it. The [spray mask](spray.webp) follows the panels and turning wheels as dirt collects. The [driver](driver.glb) attaches separately to the chassis.
 
-The [finishing script](finish.py) calls [coachwork.py](coachwork.py) to shape the fenders, roof, glazed openings, interior and bumper recesses. [details.py](details.py) builds the rims, calipers, wing, mirrors, hood duct and exhaust. [emblems.py](emblems.py) shapes the open Nissan ring, inlaid lettering, chrome and enamel GT-R badges, SKYLINE script and V·spec II mark. The finishing script projects the artwork and batches meshes by attachment. [occlusion.py](occlusion.py) bakes short-range contact shadows into vertex colors separately on each assembly so wheel rotation keeps the shading aligned.
+## Rebuild
 
-The curves follow the reference photos and model sheet by eye. Run from the repository root with Blender 5.2. The script writes `assets/r34/r34.glb` and leaves the [Blender source](r34-blockout.blend) unchanged. The plate uses Arial Unicode on macOS. Set `R34_FONT` to a Japanese-capable font file on other systems.
+Run from the repository root with Blender 5.2. The plate uses Arial Unicode on macOS. Set `R34_FONT` to a Japanese-capable font file elsewhere. The first command regenerates the checked-in material maps with ImageMagick. The next two write the game and studio files separately and leave the [blockout](r34-blockout.blend) unchanged.
 
 ```sh
+node scripts/r34-surfaces.mjs
 blender -b assets/r34/r34-blockout.blend --python-exit-code 1 -P assets/r34/finish.py
-blender -b --factory-startup --python-exit-code 1 -P assets/r34/driver.py
+blender -b assets/r34/r34-blockout.blend --python-exit-code 1 -P assets/r34/finish.py -- --studio
 ```
+
+[Coachwork](coachwork.py) shapes the body, arches, roof and openings. [Details](details.py) builds the wheels, brakes, mirrors, wipers, handles and wing. [Tail](tail.py), [headlamps](headlamps.py) and [emblems](emblems.py) build the remaining exterior fittings. The [exporter](finish.py) applies UVs, batches by attachment and [bakes local contact shadows](occlusion.py). Wheels on the same side share geometry and retain independent transforms.
+
+The [studio builder](studio.py) keeps the parts editable, packs the maps and sets up Cycles lighting. Open `r34-studio.blend` and press **F12** for the rear three-quarter view. The Cameras collection includes close-ups of the rear lamps, quarter panel, door and wheel. Rebuild the separate driver with `blender -b --factory-startup --python-exit-code 1 -P assets/r34/driver.py`.
 
 ## Dimensions
 

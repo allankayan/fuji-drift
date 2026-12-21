@@ -430,7 +430,12 @@ function sway(shader: T.WebGLProgramParametersWithUniforms) {
 function leafLight(shader: T.WebGLProgramParametersWithUniforms) {
   sway(shader)
   leafShadows(shader)
-  const varying = 'varying vec3 leafLight;\n'
+  const varying = `
+    varying vec3 leafLight;
+    #ifdef TREE_CROWN
+      varying vec3 crownNormal;
+    #endif
+  `
   shader.vertexShader =
     varying +
     shader.vertexShader.replace(
@@ -438,6 +443,10 @@ function leafLight(shader: T.WebGLProgramParametersWithUniforms) {
       `
     #include <project_vertex>
     vec3 reach = mat3(instanceMatrix)*position;
+    #ifdef TREE_CROWN
+      // Match the rounded lighting of the branches on the distant mesh.
+      crownNormal = mat3(viewMatrix)*normalize(vec3(reach.x,.85+abs(reach.y)*.87,reach.z));
+    #endif
     float seed = fract(dot(base.xz,vec2(.5347,.2961)));
     float high = clamp(position.y+.53,0.,1.);
     float lit = dot(normalize(reach+vec3(0.,.32,0.)),${sunVectorGLSL});
@@ -462,7 +471,11 @@ function leafLight(shader: T.WebGLProgramParametersWithUniforms) {
      // Keep a soft sky-facing component but let the folded sprays catch
      // light independently. Orient both faces toward the same hemisphere.
      vec3 up = mat3(viewMatrix) * vec3(0.,1.,0.);
-     normal = normalize(up + normal*(dot(normal,up) < 0. ? -.53 : .53));
+     normal = up + normal*(dot(normal,up) < 0. ? -.53 : .53);
+     #ifdef TREE_CROWN
+       normal += .61*crownNormal;
+     #endif
+     normal = normalize(normal);
      diffuseColor.rgb *= vec3(leafLight.y,.94+.06*leafLight.x,.94)*leafLight.x;
      float transmit = max(0.,-dot(directionalLights[0].direction,toEye));
      float through = transmit*transmit*transmit*leafLight.z;`
@@ -527,13 +540,15 @@ cedarLeaves.onBeforeCompile = shader => {
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <map_fragment>',
     `
-    vec4 spray = texture2D(map,vMapUv,-.55);
+    vec4 spray = texture2D(map,vMapUv);
     // Fine scale needle variation, registered in the same UVs as the
     // main branch. Fade before individual needles become subpixel.
-    float local = 1. - smoothstep(13.,55.,length(vViewPosition));
+    vec2 needleUV = vMapUv*vec2(4.1,5.3);
+    vec2 dx = dFdx(needleUV), dy = dFdy(needleUV);
+    float local = 1. - smoothstep(.008,.04,max(length(dx),length(dy)));
     if (local > 0.) {
-      vec2 uv = fract(vMapUv*vec2(4.1,5.3))*.37 + vec2(.076,.575);
-      vec4 needles = texture2D(map,uv);
+      vec2 uv = fract(needleUV)*.37 + vec2(.076,.575);
+      vec4 needles = textureGrad(map,uv,dx*.37,dy*.37);
       spray.rgb *= mix(vec3(1.),.61+5.9*needles.rgb,local);
       spray.a *= mix(1.,.51+.65*needles.a,local);
     }
@@ -1220,10 +1235,9 @@ function detailRange(shape: Shape) {
   if (shape === 'flowerpot' || shape === 'planter') return 82
   if (shape === 'tuft' || shape === 'cabbageHead' || shape === 'fruit' || shape === 'produce' || shape === 'fallenPetal' || shape === 'hose') return 46
   if (shape === 'snag') return 55
-  if (shape === 'cedarBough' || shape === 'cedarTip') return 136
   if (shape === 'daisies') return 90
   const material = finishes[shape]
-  if (material === tips || material === blooms || material === beds || shape === 'meadow' || shape === 'limb')
+  if (material === beds || shape === 'meadow' || shape === 'limb')
     return 140
   return 0
 }
@@ -1412,7 +1426,7 @@ export class Props {
       if (reflected.has(shape)) mesh.layers.enable(1)
       if (solidGroundCover.has(shape)) ambientCaster(mesh)
       const reach = detailRange(shape)
-      this.trees.add(shape, mesh)
+      const tree = this.trees.add(shape, mesh, reach)
       if (shape === 'totan') {
         this.roofs.push(mesh)
         reflectionGeometry.set(mesh, flatSheet)
@@ -1427,7 +1441,7 @@ export class Props {
       cullByBox(mesh, bounds)
       mesh.receiveShadow = true
       if (reach) {
-        mesh.material = transition(material, reach)
+        if (!tree) mesh.material = transition(material, reach)
         const levels = distanceModels[shape]
         const select = batch.street && mesh.count > 1 ? frontageBatches(mesh,reach) : undefined
         const detail = levels || select ? (model:T.Mesh, range:number)=>{
@@ -1441,8 +1455,9 @@ export class Props {
         continue
       }
       const wood = shape === 'trunk' || shape === 'forkArm' ? shape : undefined
-      if (wood || mesh.material === bark || mesh.material === crowns ||
-        mesh.material === leaves || mesh.material === cedarLeaves || mesh.material === stalks) {
+      // Low boughs and hanging blossoms define the outline just as much
+      // as the upper crowns. Keep their lightweight meshes through the fog.
+      if (wood || mesh.material === bark || mesh.material === stalks || tree) {
         this.groves.push({ mesh, wood })
       }
       parent.add(mesh)

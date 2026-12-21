@@ -43,23 +43,65 @@ const roadGrime = `
   }
 `
 
-// Sample the scene along the actual reflected eye ray. The clear coat
-// reflects more sky at grazing angles, with deep blue metallic flake below.
+// Feed Three's GGX lobes from the moving probe. A PMREM conversion
+// after every cube face would prefilter all six faces each frame.
 const reflectionGLSL = `
   uniform samplerCube surroundings;
   vec3 reflectedScene(vec3 eye, vec3 n, float blur) {
     vec3 ray = reflect(-eye,n) * mat3(viewMatrix);
     vec3 environment = textureCube(surroundings,ray,blur).rgb;
-    // Occlude the sky at rays under the sills. Beyond the diffuse road
-    // strip, the probe has no terrain at angles well below the horizon.
     float below = 1.-smoothstep(-.47,-.04,ray.y);
     vec3 ground = min(environment,vec3(.29,.239,.2));
     return mix(environment,ground*(1.-.72*below),below);
   }
+  vec3 radianceAt(vec3 eye, vec3 n, float rough) {
+    vec3 ray = reflect(-eye,n) * mat3(viewMatrix);
+    // Explicit LOD keeps fine reflected edges stable across curved
+    // triangles. The road and bright sky have different exposure.
+    float mip = clamp(log2(1.+185.*rough*rough*rough),0.,7.);
+    vec3 env = textureLod(surroundings,ray,mip).rgb;
+    float sky = smoothstep(-.06,.53,ray.y);
+    float bright = smoothstep(.44,.95,min(env.g,env.b));
+    float below = 1.-smoothstep(-.51,-.08,ray.y);
+    env = mix(env,min(env,vec3(.26,.205,.168))*(1.-.68*below),below);
+    return env*(1.07 + sky*(.47+bright*1.12));
+  }
 `
 
-function lacquer(reflection: T.Texture, spray: T.Texture, deposits: T.Vector2) {
-  const mat = new T.MeshLambertMaterial({ vertexColors: true })
+type Surfaces = { lacquer: T.Texture; metallic: T.Texture; prisms: T.Texture; twill: T.Texture; tread: T.Texture }
+
+export async function carSurfaces(): Promise<Surfaces> {
+  const loader = new T.TextureLoader()
+  const [lacquer, metallic, prisms, twill, tread] = await Promise.all([
+    loader.loadAsync(new URL('../assets/r34/lacquer.webp', import.meta.url).href),
+    loader.loadAsync(new URL('../assets/r34/metallic.webp', import.meta.url).href),
+    loader.loadAsync(new URL('../assets/r34/prisms.webp', import.meta.url).href),
+    loader.loadAsync(new URL('../assets/r34/twill.webp', import.meta.url).href),
+    loader.loadAsync(new URL('../assets/r34/tread.webp', import.meta.url).href)
+  ])
+  for (const tile of [lacquer, metallic, twill, tread]) {
+    tile.wrapS = tile.wrapT = T.RepeatWrapping
+    tile.anisotropy = 4
+  }
+  prisms.flipY = false
+  prisms.anisotropy = 4
+  return { lacquer, metallic, prisms, twill, tread }
+}
+
+function lacquer(reflection: T.Texture, spray: T.Texture, deposits: T.Vector2, maps?: Surfaces) {
+  const mat = new T.MeshPhysicalMaterial({
+    name: 'TV2 • Bayside blue',
+    vertexColors: true,
+    color: new T.Color(.002, .114, .75),
+    metalness: maps ? 1 : .72,
+    roughness: maps ? 1 : .33,
+    roughnessMap: maps?.metallic ?? null,
+    metalnessMap: maps?.metallic ?? null,
+    clearcoat: 1,
+    clearcoatRoughness: .094,
+    clearcoatNormalMap: maps?.lacquer ?? null,
+    clearcoatNormalScale: new T.Vector2(.007, .007)
+  })
   mat.customProgramCacheKey = () => 'bayside'
   mat.onBeforeCompile = shader => {
     bodyShadows(shader)
@@ -69,64 +111,42 @@ function lacquer(reflection: T.Texture, spray: T.Texture, deposits: T.Vector2) {
     shader.vertexShader =
       'varying vec3 panel;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n panel = position;')
-    shader.fragmentShader =
-      roadGrime +
-      reflectionGLSL +
-      shader.fragmentShader.replace(
-        '#include <opaque_fragment>',
-        `
-      vec3 eye = normalize(vViewPosition);
-      // The boot pressing and bumper are very gently convex. Residual
-      // variation below a millimetre breaks up long reflected edges.
-      float tail = smoothstep(2.21,2.26,panel.z);
-      vec2 orangePeel = texture2D(spray,fract(vec2(panel.x+panel.z,.73*panel.y)*1.62)).rg;
-      vec3 warp = vec3(.096*panel.x,.043*sin(22.*panel.y+panel.x),0.)*tail;
-      warp.xy += .009*(orangePeel-.5);
-      normal = normalize(normal + mat3(viewMatrix*modelMatrix)*warp);
-      float rim = 1. - saturate(dot(normal, eye));
-      vec3 ray = reflect(-eye,normal)*mat3(viewMatrix);
-      vec3 environment = reflectedScene(eye,normal,-.87);
-      vec3 broad = reflectedScene(eye,normal,2.05);
-      float openSky = visibility(panel);
-      float sun = min(1.12,reflectedLight.directDiffuse.r)*openSky;
-      float lit = smoothstep(.015,.66,sun);
-      float occlusion = (.59+.41*smoothstep(.10,.65,panel.y))*diffuseColor.r;
-      // Aluminium flakes under a blue pigment layer. The broad coloured
-      // reflection rolls off much sooner than the sharp dielectric lobe.
-      vec3 sky = vec3(.0014,.137,.93);
-      float up = smoothstep(-.16,.65,ray.y);
-      vec3 base = vec3(.0007,.006,.047) + sky*(sun*.17+.03*up);
-      base += sky*min(vec3(1.5),broad)*(.42+.24*up);
-      // Sub-millimetre flakes blend into the base coat at distance.
-      float footprint = max(length(dFdx(panel)),length(dFdy(panel)));
-      vec3 cell = fract(floor(panel*5600.)*vec3(.1031,.11369,.13787));
-      cell += dot(cell,cell.yzx+19.19);
-      float flake = fract((cell.x+cell.y)*cell.z);
-      base *= 1.+(flake-.5)*.38*(1.-smoothstep(.00012,.00048,footprint));
-      float shade = smoothstep(1.65,1.98,panel.z)*smoothstep(.88,.96,panel.y)*(1.-smoothstep(.98,1.02,panel.y));
-      // Millimetre contact at the back of the open trunk emblem is
-      // smaller than the boot lid's vertex spacing.
-      if (panel.z>2.24 && abs(panel.x)<.064) {
-        vec2 p = panel.xy - vec2(0.,.799);
-        float ring = abs(length(p)-.038);
-        float bridge = max(abs(p.x)-.048,abs(p.y)-.01);
-        occlusion *= .44+.56*smoothstep(.0,.009,min(ring,bridge));
-      }
-      float fresnel = .064 + .86*pow(rim,5.);
-      vec3 coat = base*(1.-fresnel)*(1.-.39*shade);
-      // The road probe is low dynamic range. Restore the energy of
-      // sunlit clouds in its upper hemisphere without lifting shadows.
-      float cloud = smoothstep(.48,.98,min(environment.b,environment.g));
-      coat += environment*fresnel*(1.42+up*(.63+cloud*1.7));
-      coat += sky*up*cloud*.13;
-      #if NUM_DIR_LIGHTS > 0
-        float spec = saturate(dot(normal,normalize(directionalLights[0].direction+eye)));
-        coat += lit * (sky*1.35*pow(spec,48.) + vec3(5.,4.7,4.4)*pow(spec,850.));
-      #endif
-      outgoingLight = weather(coat*occlusion,panel,.23+.56*lit);
-      #include <opaque_fragment>
-    `
-      )
+    shader.fragmentShader = roadGrime + reflectionGLSL + shader.fragmentShader
+      .replace('#include <color_fragment>', `
+        // Apply the baked contact term once, after integrating both lobes.
+        float contact = vColor.r * (.63+.37*smoothstep(.095,.49,panel.y));
+        float sun = visibility(panel);
+        vec3 eye = normalize(vViewPosition);
+      `)
+      .replace('#include <lights_physical_fragment>', `
+        #include <lights_physical_fragment>
+        #ifdef USE_CLEARCOAT_NORMALMAP
+          float flow = texture2D(clearcoatNormalMap,vClearcoatNormalMapUv).a;
+          material.clearcoatRoughness += (flow-.5)*.084;
+          // Real flakes are smaller than a pixel outside of close-up
+          // views. Fade the sparkle as the projected area shrinks.
+          vec4 plate = texture2D(metalnessMap,vMetalnessMapUv);
+          float pixel = max(length(dFdx(panel)), length(dFdy(panel)));
+          float glint = pow(saturate(1.-abs(plate.a-dot(eye,normal))),12.);
+          float flake = (plate.r-.25)*.46 + glint*plate.r*2.7;
+          material.diffuseColor *= 1.+flake*(1.-smoothstep(.00024,.0016,pixel));
+        #endif
+      `)
+      .replace('#include <lights_fragment_maps>', `
+        #include <lights_fragment_maps>
+        reflectedLight.directDiffuse *= sun;
+        reflectedLight.directSpecular *= sun;
+        clearcoatSpecularDirect *= sun;
+        radiance = 1.12*radianceAt(eye,normal,material.roughness);
+        clearcoatRadiance = 1.32*radianceAt(eye,clearcoatNormal,material.clearcoatRoughness);
+        // Keep the colour of the binder in the diffuse sky fill.
+        iblIrradiance = vec3(.18,.22,.33);
+      `)
+      .replace('#include <opaque_fragment>', `
+        float lit = saturate(reflectedLight.directDiffuse.b*3.2);
+        outgoingLight = weather(outgoingLight*contact,panel,.23+.56*lit);
+        #include <opaque_fragment>
+      `)
   }
   return mat
 }
@@ -135,6 +155,7 @@ function lacquer(reflection: T.Texture, spray: T.Texture, deposits: T.Vector2) {
 // have already written depth so the view through both panes is unobstructed.
 function glazing(reflection: T.Texture) {
   const glass = new T.MeshPhongMaterial({
+    name: 'Smoked glass',
     color: 0x20344a,
     emissive: 0x0c1622,
     specular: 0x49667c,
@@ -235,82 +256,193 @@ function dustyTrim(mat: T.MeshStandardMaterial, spray: T.Texture, wheel: boolean
   return finish
 }
 
-// Use the original moulded reflector pattern beneath a glossy cover.
-// The red ring and the amber indicator have separate electrical circuits.
-function optics(reflection: T.Texture) {
-  const lens = new T.MeshPhongMaterial({ specular: 0x888888, shininess: 160 })
-  lens.customProgramCacheKey = () => 'rear-lens'
+// The moulded facets are anchored to the lamp. Resolve their two slopes
+// in the local surface directions as the camera passes around the car.
+const prismGLSL = `
+  vec3 prismNormal(vec3 pos, vec3 n, vec2 uv, vec2 slope) {
+    vec3 u = cross(dFdy(pos),n), v = cross(n,dFdx(pos));
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    vec3 tangent = u*dx.x+v*dy.x;
+    vec3 bitangent = u*dx.y+v*dy.y;
+    float scale = max(dot(tangent,tangent),dot(bitangent,bitangent));
+    return normalize(n+(tangent*slope.x+bitangent*slope.y)*inversesqrt(max(scale,1e-20)));
+  }
+`
+
+// Internal prism sheet behind a polished polycarbonate cover. The
+// stop-light filament illuminates only the annulus, never the indicator.
+function optics(name: string, reflection: T.Texture, maps?: Surfaces) {
+  const lens = new T.MeshPhysicalMaterial({ name, roughness: .26, clearcoat: 1, clearcoatRoughness: .09 })
+  lens.customProgramCacheKey = () => maps ? 'rear-lens' : 'rear-lens-flat'
   lens.onBeforeCompile = shader => {
     shader.uniforms.surroundings = { value: reflection }
-    shader.fragmentShader = reflectionGLSL + shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `
-      vec2 uv = vMapUv*1254.;
-      float inner = step(620.,uv.x);
-      vec2 p = (uv-vec2(mix(310.,936.,inner),320.))/vec2(280.,286.);
-      float radius = length(p);
-      float amber = inner*(1.-smoothstep(.46,.51,radius));
-      float flutes = atan(p.y,p.x)*112.+radius*12.;
-      float facets = .65+.35*cos(flutes)*(1.-smoothstep(.5,3.,fwidth(flutes)));
-      vec3 ruby = diffuseColor.rgb*vec3(.28,.019,.042) + vec3(.033,.0001,.002);
-      vec3 indicator = vec3(.57,.109,.002)*(.31+.69*diffuseColor.r);
-      // Dark moulded borders between the concentric reflector bowls.
-      float ridge = abs(radius-.47);
-      float border = smoothstep(.009,.058+fwidth(radius),ridge);
-      float annulus = smoothstep(.5,.63,radius)*(1.-smoothstep(.82,.93,radius));
-      ruby += vec3(.062,.0007,.003)*annulus;
-      vec3 optic = mix(ruby,indicator,amber)*(.19+.81*border);
-      optic *= .86+.14*smoothstep(-.45,.07,p.y);
-      vec3 eye = normalize(vViewPosition);
-      vec3 glint = reflectedScene(eye,normal,-.3);
-      float edge = 1.-saturate(dot(eye,normal));
-      float power = saturate((diffuse.r-1.)/3.5);
-      float focus = exp(-85.*(radius-.69)*(radius-.69));
-      vec3 light = vec3(3.47,.042,.006)*power*annulus*(.27+focus*facets);
-      outgoingLight = optic*(.63+.26*facets+.28*reflectedLight.directDiffuse.r)
-        + glint*(.045+.31*pow(edge,4.)) + reflectedLight.directSpecular + light;
-      #include <opaque_fragment>
-      `
-    )
+    if (maps) shader.uniforms.prisms = { value: maps.prisms }
+    shader.fragmentShader = reflectionGLSL + prismGLSL + 'uniform sampler2D prisms;\n' + shader.fragmentShader
+      .replace('#include <map_fragment>', `
+        vec2 uv = vMapUv*1254.;
+        float inner = step(620.,uv.x);
+        vec2 p = (uv-vec2(mix(310.,936.,inner),320.))/vec2(280.,286.);
+        float radius = length(p);
+        float centre = 1.-smoothstep(.462,.487,radius);
+        float amber = inner*centre;
+        float power = saturate((diffuse.r-1.)/3.5);
+        vec4 cells = ${maps ? 'texture2D(prisms,.5+.48958*p)' : 'vec4(.5,.5,.74,.15)'};
+        float pigment = texture2D(map,vMapUv).r;
+        vec3 ruby = vec3(.32,.00046,.0024);
+        vec3 indicator = vec3(.86,.119,.001);
+        diffuseColor.rgb = mix(ruby,indicator,amber)*(.46+.54*pigment)*cells.b;
+      `)
+      .replace('#include <lights_fragment_maps>', `
+        #include <lights_fragment_maps>
+        vec3 eye = normalize(vViewPosition);
+        vec3 facet = prismNormal(-vViewPosition,normal,p,(cells.rg-.5)*.83);
+        vec3 bowl = radianceAt(eye,facet,.26);
+        float ring = smoothstep(.49,.54,radius)*(1.-smoothstep(.864,.94,radius));
+        float well = smoothstep(.002,.034,abs(radius-.479));
+        float focus = exp(-48.*(radius-.711)*(radius-.711));
+        vec3 backing = (.21+2.03*bowl.g+.9*cells.a)*diffuseColor.rgb;
+        totalEmissiveRadiance = backing*(.42+.58*well)*(.69+.44*focus+.41*centre+.21*amber);
+        totalEmissiveRadiance += vec3(3.8,.038,.006)*power*ring*(.28+focus*(cells.b+.48*cells.a));
+        clearcoatRadiance = 2.5*radianceAt(eye,normal,material.clearcoatRoughness);
+        radiance = .35*bowl;
+      `)
   }
   return lens
 }
 
-function castMetal(mat: T.MeshStandardMaterial, reflection: T.Texture) {
-  const chrome = mat.name === 'Badge chrome'
-  const polished = chrome || mat.name === 'Machined alloy'
-  mat.color.setHex(chrome ? 0xfffcf5 : polished ? 0xbfc4c9 : 0x94918b)
-  mat.metalness = polished ? .72 : .61
-  mat.roughness = chrome ? .14 : polished ? .19 : .31
-  mat.customProgramCacheKey = () => chrome ? 'badge-chrome' : 'cast-metal'
+// The clear cover is smooth. Fluting behind it redirects the return from
+// the reflector, with different tooling on the smaller side repeaters.
+function flutedLens(source: T.MeshStandardMaterial, reflection: T.Texture) {
+  const side = source.name === 'Indicator'
+  const lens = new T.MeshPhysicalMaterial({
+    name: source.name, map: side ? null : source.map, vertexColors: true,
+    roughness: .28, clearcoat: 1, clearcoatRoughness: .114
+  })
+  lens.customProgramCacheKey = () => 'fluted-' + source.name
+  lens.onBeforeCompile = shader => {
+    shader.uniforms.surroundings = { value: reflection }
+    shader.vertexShader = 'varying vec2 marker;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\n marker = (position.zy-vec2(-.89,.709))/vec2(.036,.015);'
+    )
+    shader.fragmentShader = reflectionGLSL + prismGLSL + 'varying vec2 marker;\n' + shader.fragmentShader
+      .replace('#include <map_fragment>', `
+        #ifdef USE_MAP
+          vec2 atlas = vMapUv*1254.;
+          float red = step(939.,atlas.y);
+          vec2 p = (atlas-vec2(939.,mix(817.,1060.,red)))/vec2(274.5,96.56);
+          vec2 grid = vec2(15.,5.)*p;
+          vec3 dye = mix(vec3(.63,.67,.71),vec3(.39,.001,.002),red);
+          float backing = .27+.59*texture2D(map,vMapUv).r;
+        #else
+          vec2 p = marker;
+          vec2 grid = vec2(9.,3.5)*p;
+          vec3 dye = vec3(.94,.135,.001);
+          float backing = .74;
+        #endif
+        vec2 pitch = fwidth(grid);
+        float detail = 1.-smoothstep(.21,.89,max(pitch.x,pitch.y));
+        vec2 cell = fract(grid+.5)-.5;
+        float edge = smoothstep(.395,.49,max(abs(cell.x),abs(cell.y)));
+        float rim = smoothstep(.76,1.,max(abs(p.x),abs(p.y)));
+        float ridges = cos(6.283185*cell.x);
+        diffuseColor.rgb = dye*backing*(1.-.56*rim)*(.87+detail*(.12+.17*ridges-.48*edge));
+      `)
+      .replace('#include <lights_fragment_maps>', `
+        #include <lights_fragment_maps>
+        vec3 eye = normalize(vViewPosition);
+        vec3 facet = prismNormal(-vViewPosition,normal,grid,vec2(.94,.54)*cell*detail);
+        vec3 returnLight = radianceAt(eye,facet,.29);
+        float focus = exp(-3.*dot(p,p));
+        totalEmissiveRadiance = diffuseColor.rgb*(.17+.28*focus+.79*returnLight.g);
+        radiance = .42*returnLight;
+        clearcoatRadiance = 1.7*radianceAt(eye,normal,material.clearcoatRoughness);
+      `)
+  }
+  return lens
+}
+
+// Feed the same incident light to paint, mouldings, metal and the mirror.
+// A brushed or oxidised surface samples a wider cone than a polished rim.
+function reflectedFinish(mat: T.MeshStandardMaterial, reflection: T.Texture, gain = 1) {
+  mat.customProgramCacheKey = () => 'bnr34-' + mat.name
   mat.onBeforeCompile = shader => {
     shader.uniforms.surroundings = { value: reflection }
-    shader.fragmentShader = reflectionGLSL + shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `
-      vec3 eye = normalize(vViewPosition);
-      vec3 env = reflectedScene(eye,normal,roughness*6.);
-      float edge = 1.-saturate(dot(eye,normal));
-      ${chrome ? `
-      // The polished chamfers pick up the sky, with a softer lobe
-      // from the brushed faces of the lettering.
-      float slope = (normal*mat3(viewMatrix)).y;
-      vec3 soft = reflectedScene(eye,normal,3.);
-      outgoingLight += diffuseColor.rgb*(vec3(.037)+.41*smoothstep(-.17,.17,slope)+.10*soft);
-      ` : 'outgoingLight += diffuseColor.rgb*metalness*.23;'}
-      outgoingLight += env*mix(diffuseColor.rgb,vec3(.92),pow(edge,4.))*metalness;
-      #include <opaque_fragment>
+    shader.uniforms.reflectance = { value: gain }
+    shader.fragmentShader = reflectionGLSL + 'uniform float reflectance;\n' + shader.fragmentShader.replace(
+      '#include <lights_fragment_maps>', `
+        #include <lights_fragment_maps>
+        radiance = reflectance*radianceAt(geometryViewDir,normal,material.roughness);
+        #ifdef USE_CLEARCOAT
+          clearcoatRadiance = radianceAt(geometryViewDir,clearcoatNormal,material.clearcoatRoughness);
+        #endif
       `
     )
   }
 }
 
-export function finishCar(car: T.Group, reflection: T.Texture, spray: T.Texture) {
+function castMetal(mat: T.MeshStandardMaterial, reflection: T.Texture, maps?: Surfaces) {
+  const chrome = mat.name === 'Badge chrome'
+  const exhaust = mat.name === 'Stainless exhaust'
+  const polished = chrome || mat.name === 'Machined alloy'
+  mat.color.setHex(chrome ? 0xf6f5f2 : exhaust ? 0xbfb8ab : polished ? 0xc3c6c8 : 0x999790)
+  mat.metalness = chrome ? .96 : polished || exhaust ? .88 : .74
+  mat.roughness = chrome ? .125 : polished ? .181 : exhaust ? .22 : .264
+  if (!chrome && maps) {
+    mat.normalMap = maps.lacquer
+    mat.normalScale.setScalar(polished ? .006 : .015)
+  }
+  reflectedFinish(mat, reflection, chrome ? 1.1 : 1.46)
+  const compile = mat.onBeforeCompile
+  mat.onBeforeCompile = (shader, renderer) => {
+    compile.call(mat, shader, renderer)
+    if (exhaust) {
+      // The heat stain fades towards the rolled, polished lip.
+      shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
+        #include <color_fragment>
+        float temper = 1.-smoothstep(2.16,2.29,panel.z);
+        diffuseColor.rgb *= mix(vec3(1.),vec3(.69,.49,.32),temper);
+        float bore = length(panel.xy-vec2(-.459,.211));
+        diffuseColor.rgb *= .12+.88*smoothstep(.063,.069,bore);
+      `)
+    }
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      // Broader sky fill on upward-facing bevels. These are smaller
+      // than the local probe's texels in a normal driving view.
+      float slope = (normal*mat3(viewMatrix)).y;
+      outgoingLight += diffuseColor.rgb*(.033 + ${chrome ? '.42' : '.19'}*smoothstep(-.26,.24,slope));
+      #include <opaque_fragment>
+    `)
+  }
+}
+
+function centreStop(reflection: T.Texture) {
+  const mat = new T.MeshStandardMaterial({ name: 'High stop', roughness: .153 })
+  reflectedFinish(mat, reflection, 1.4)
+  const compile = mat.onBeforeCompile
+  mat.onBeforeCompile = (shader, renderer) => {
+    compile.call(mat, shader, renderer)
+    shader.vertexShader = 'varying vec2 lamp;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\n lamp=position.xy-vec2(0.,.904);'
+    )
+    shader.fragmentShader = 'varying vec2 lamp;\n' + shader.fragmentShader.replace(
+      '#include <opaque_fragment>', `
+      float cell = lamp.x*105.;
+      float ribs = cos(6.283185*cell)*(1.-smoothstep(.2,.65,fwidth(cell)));
+      float border = 1.-smoothstep(.006,.011,abs(lamp.y));
+      outgoingLight += diffuse*(.34+.1*ribs+.62*saturate(diffuse.r-1.))*border;
+      #include <opaque_fragment>
+      `
+    )
+  }
+  return mat
+}
+
+export function finishCar(car: T.Group, reflection: T.Texture, spray: T.Texture, maps?: Surfaces) {
   const deposits = new T.Vector2()
-  const paint = lacquer(reflection, spray, deposits)
+  const paint = lacquer(reflection, spray, deposits, maps)
   const trim = new Map<string, T.MeshStandardMaterial>()
-  const brake = optics(reflection)
-  const high = new T.MeshBasicMaterial()
+  const brake = optics('Brake optics', reflection, maps)
+  const high = centreStop(reflection)
   car.traverse(mesh => {
     if (!(mesh instanceof T.Mesh && mesh.material instanceof T.MeshStandardMaterial)) return
     const mat = mesh.material
@@ -337,20 +469,42 @@ export function finishCar(car: T.Group, reflection: T.Texture, spray: T.Texture)
         mat.color.setScalar(0.59)
         mat.bumpMap = mat.map
         mat.bumpScale = 0.0015
-        mat.roughness = 0.78
+        mat.roughness = .71
+        reflectedFinish(mat, reflection, .38)
+        break
+      case 'Rubber • tread':
+        mat.roughness = .82
+        mat.color.setHex(0x282728)
+        mat.normalMap = maps?.tread ?? null
+        mat.normalScale.setScalar(.85)
+        mat.onBeforeCompile = shader => {
+          shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
+            #include <color_fragment>
+            #ifdef USE_NORMALMAP
+              float depth = texture2D(normalMap, vNormalMapUv).a;
+              diffuseColor.rgb *= .12+1.13*depth;
+            #endif
+          `)
+        }
         break
       case 'Brake disc':
-        mat.color.setHex(0x706f6b)
-        mat.roughness = 0.46
+        mat.color.setHex(0x898782)
+        mat.metalness = .78
+        mat.roughness = .435
         mat.onBeforeCompile = shader => {
           shader.vertexShader = 'varying vec2 disc;\n' + shader.vertexShader.replace(
             '#include <begin_vertex>', '#include <begin_vertex>\n disc = position.yz;'
           )
-          shader.fragmentShader = 'varying vec2 disc;\n' + shader.fragmentShader.replace(
+          shader.uniforms.surroundings = { value: reflection }
+          shader.fragmentShader = reflectionGLSL + 'varying vec2 disc;\n' + shader.fragmentShader.replace(
             '#include <opaque_fragment>',
             `
             float r = length(disc);
-            float wear = sin(r*2600.)*.065 + sin(r*980.)*.06;
+            vec2 tangent = vec2(disc.y,-disc.x)/max(.001,r);
+            vec3 env = radianceAt(normalize(vViewPosition),normal,.37);
+            float highlight = pow(abs(dot(tangent,vec2(.901,.434))),14.);
+            outgoingLight += diffuseColor.rgb*(.66*env+vec3(.049+.49*highlight));
+            float wear = sin(r*2600.)*.091 + sin(r*980.)*.075 + sin(r*7241.)*.038;
             outgoingLight *= .75+.27*abs(disc.x)/max(.001,r)
               + wear*(1.-smoothstep(.0004,.002,fwidth(r)));
             #include <opaque_fragment>
@@ -359,10 +513,84 @@ export function finishCar(car: T.Group, reflection: T.Texture, spray: T.Texture)
         }
         break
       case 'Brembo • gold':
-        mat.color.setHex(0xffad29)
-        mat.emissive.setHex(0x542900)
-        mat.metalness = 0.32
-        mat.roughness = 0.28
+        mat.color.setHex(0xe69725)
+        mat.emissive.setHex(0x321a00)
+        mat.metalness = .51
+        mat.roughness = .295
+        reflectedFinish(mat, reflection, 1.4)
+        break
+      case 'Headlamp glass': {
+        const cover = new T.MeshStandardMaterial({
+          name: mat.name, color: 0x18202d, roughness: .09,
+          transparent: true, depthWrite: false, opacity: .235
+        })
+        reflectedFinish(cover, reflection, 4.5)
+        finish = cover
+        break
+      }
+      case 'Reflector bowls':
+        mat.color.setHex(0xe4e9ef)
+        mat.metalness = .9
+        mat.roughness = .19
+        reflectedFinish(mat, reflection, 1.0)
+        break
+      case 'Mirror silver':
+        mat.color.setHex(0xd0dde2)
+        mat.metalness = .99
+        mat.roughness = .072
+        reflectedFinish(mat, reflection, .83)
+        break
+      case 'Window frames':
+        mat.color.setHex(0x11151c)
+        mat.roughness = .197
+        reflectedFinish(mat, reflection, 1.16)
+        break
+      case 'Carbon twill': {
+        const carbon = new T.MeshPhysicalMaterial({
+          name: mat.name, vertexColors: true, color: 0x353942, metalness: .51, roughness: .34,
+          normalMap: maps?.twill ?? null, normalScale: new T.Vector2(.29,.29),
+          clearcoat: .76, clearcoatRoughness: .17
+        })
+        reflectedFinish(carbon, reflection)
+        const compile = carbon.onBeforeCompile
+        carbon.onBeforeCompile = (shader, renderer) => {
+          compile.call(carbon, shader, renderer)
+          shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
+            #include <color_fragment>
+            #ifdef USE_NORMALMAP
+              float fibers = texture2D(normalMap,vNormalMapUv).a;
+              diffuseColor.rgb *= .21+1.28*fibers;
+            #endif
+          `)
+        }
+        finish = carbon
+        break
+      }
+      case 'Exhaust liner':
+        mat.color.setHex(0x28231e)
+        mat.metalness = .37
+        mat.roughness = .51
+        mat.onBeforeCompile = shader => {
+          shader.vertexShader = 'varying vec3 pipe;\n' + shader.vertexShader.replace(
+            '#include <begin_vertex>', '#include <begin_vertex>\n pipe = position;'
+          )
+          shader.fragmentShader = 'varying vec3 pipe;\n' + shader.fragmentShader.replace(
+            '#include <opaque_fragment>', `
+            vec2 radial = pipe.xy-vec2(-.459,.211);
+            float row = pipe.z*122.;
+            vec2 grid = vec2(atan(radial.y,radial.x)*7.6394+.5*mod(floor(row),2.),row);
+            float hole = length(fract(grid)-.5);
+            float lip = smoothstep(2.16,2.288,pipe.z);
+            float metal = smoothstep(.18,.31,hole);
+            outgoingLight = (outgoingLight+.035*lip*lip)*metal*lip;
+            #include <opaque_fragment>
+            `
+          )
+        }
+        break
+      case 'Stop • lens':
+        mat.roughness = .175
+        reflectedFinish(mat, reflection, .78)
         break
       case 'Graphite • aero':
         mat.color.setHex(0x28282a)
@@ -393,35 +621,24 @@ export function finishCar(car: T.Group, reflection: T.Texture, spray: T.Texture)
         brake.map = mat.map
         finish = brake
         break
-      case 'Ruby optics':
-        const ruby = optics(reflection)
+      case 'Ruby optics': {
+        const ruby = optics(mat.name, reflection, maps)
         ruby.map = mat.map
         finish = ruby
         break
+      }
+      case 'Indicator':
       case 'Clear optics':
-        mat.emissiveMap = mat.map
-        mat.emissive.setScalar(0.12)
-        mat.roughness = 0.18
-        mat.onBeforeCompile = shader => {
-          shader.uniforms.surroundings = { value: reflection }
-          shader.fragmentShader = reflectionGLSL + shader.fragmentShader.replace(
-            '#include <opaque_fragment>',
-            `
-            vec3 eye = normalize(vViewPosition);
-            float rim = 1.-saturate(dot(normal,eye));
-            outgoingLight += reflectedScene(eye,normal,0.)*(.055+.48*pow(rim,4.));
-            #include <opaque_fragment>
-            `
-          )
-        }
+        finish = flutedLens(mat, reflection)
         break
       case 'High stop':
         finish = high
         break
       case 'Badge chrome':
       case 'Machined alloy':
+      case 'Stainless exhaust':
       case 'Gunmetal':
-        castMetal(mat, reflection)
+        castMetal(mat, reflection, maps)
         break
     }
     const exposed = [
@@ -429,6 +646,7 @@ export function finishCar(car: T.Group, reflection: T.Texture, spray: T.Texture)
       'Badge chrome',
       'Machined alloy',
       'Gunmetal',
+      'Stainless exhaust',
       'Plate • porcelain',
       'Sidewalls',
       'Rubber • tread'
@@ -445,6 +663,6 @@ export function finishCar(car: T.Group, reflection: T.Texture, spray: T.Texture)
     rearLight.value = braking ? 1 : .045+.21*T.MathUtils.smoothstep(Math.abs(speed),.7,11)
     brake.color.setRGB(1+3.5*rearLight.value, braking ? 3 : 1, 1)
     if (braking) high.color.setRGB(3,.042,.014)
-    else high.color.setHex(0x9a0a15)
+    else high.color.setHex(0x94020c)
   }
 }

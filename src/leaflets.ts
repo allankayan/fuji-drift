@@ -58,7 +58,7 @@ export function foldedLeaves(shader: T.WebGLProgramParametersWithUniforms) {
     `)
   shader.fragmentShader = varying + 'uniform sampler2D folds;\n' + shader.fragmentShader.replace(
     '#include <map_fragment>', `
-      diffuseColor *= texture2D(map,vMapUv,-.55);
+      diffuseColor *= texture2D(map,vMapUv);
       // Measure the ratio between long and short axes of the pixel's
       // footprint in the atlas. Suppress slivers on steeply tilted leaves
       // even when a stretched instance faces the camera.

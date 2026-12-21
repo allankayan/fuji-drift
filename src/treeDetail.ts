@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { crownForms, crownGeometry, type CrownForm } from './treeCrowns.ts'
 import { leafShadows } from './light.ts'
 import { coverage } from './visibility.ts'
@@ -19,34 +20,45 @@ const reachGLSL = (band: typeof close) =>
 // Match the distant atlas to the projected spread, centre, brightness
 // and coverage of the branches, sampled around each crown. Lift a whole
 // crown at its centre, but tilt individual sprays around their socket.
-type Fit = { rgba: [number, number, number, number]; width: number; height: number; lift?: number; tilt?: number }
+type Fit = {
+  rgba: [number, number, number, number]
+  width: number
+  height: number
+  lift?: number
+  tilt?: number
+  cross?: [rise: number, offset: number, spread: number]
+  overlap: number
+}
 const atlas: Record<CrownForm, Fit> = {
-  cedar:     { rgba: [1.46, 1.4, .94, 1.19],   width: 1.09, height: 1.08, lift: .01 },
-  bough:     { rgba: [.87, .96, .65, 1.27],    width: 1.12, height: 1.06, tilt: -.48 },
-  maple:     { rgba: [1.25, 1.04, 1.42, 1.3],  width: 1.25, height: .98, lift: .056 },
-  shrub:     { rgba: [.59, .58, 1, .61],       width: 1.06, height: .75, lift: .03 },
-  sapling:   { rgba: [.97, .87, 1.08, .84],    width: 1.11, height: .96 },
-  shoot:     { rgba: [.8, .89, .73, 1.17],     width: 1.03, height: 1 },
-  blossom:   { rgba: [1.63, 1.45, 1.55, 1.14], width: 1.14, height: .97, lift: .053 },
-  pendant:   { rgba: [1.94, 1.69, 1.95, 1.39], width: 1.08, height: .86, tilt: -.48 },
-  fan:       { rgba: [1.62, 1.31, 1.5, .87],   width: .93, height: .78, tilt: .14 },
-  pear:      { rgba: [.32, .45, .28, .71],     width: 1, height: 1.1 },
-  pearBloom: { rgba: [.63, .73, .47, 1.09],    width: .98, height: .98, tilt: .3 }
+  cedar:     { rgba: [1.32, 1.44, .94, 1.19],  width: 1.09, height: 1.08, overlap: .02, lift: .01 },
+  bough:     { rgba: [.62, .83, .48, 1.21],    width: 1.12, height: .93,  overlap: -.04, tilt: -.52, cross: [.53, -.05, .49] },
+  maple:     { rgba: [1.42, 1.2, 2.4, 1.3],    width: 1.25, height: 1,    overlap: -.03, lift: .066 },
+  shrub:     { rgba: [.67, .69, 1.4, .61],     width: 1.01, height: .72,  overlap: .15, lift: .03 },
+  sapling:   { rgba: [.97, .87, 1.08, .84],    width: 1.02, height: .93,  overlap: .08 },
+  shoot:     { rgba: [1.37, 1.53, 1.1, 1.1],   width: 1,    height: .86,  overlap: -.01, cross: [.36, .12, .33] },
+  blossom:   { rgba: [1.5, 1.45, 1.39, 1.14],  width: 1.14, height: .97,  overlap: -.05, lift: .068 },
+  pendant:   { rgba: [1.5, 1.47, 1.68, 1.21],  width: 1.04, height: .78,  overlap: -.08, tilt: -.36, cross: [.12, .09, .59] },
+  fan:       { rgba: [1.25, 1.2, 1.43, .81],   width: .93,  height: .68,  overlap: .02, tilt: .14, cross: [.43, .12, .41] },
+  pear:      { rgba: [.25, .42, .24, .67],     width: .95,  height: .7,  overlap: -.08, cross: [.47, .08, .25] },
+  pearBloom: { rgba: [.44, .69, .35, 1.09],    width: 1,    height: 1.08, overlap: -.17, tilt: .17, cross: [.47, .09, .44] }
 }
 
-// A solid crown needs more overlap during the multisample handoff
-// than an open spray. Store it per template, independent of tint.
-function leafOverlap(geometry: T.BufferGeometry, form: CrownForm) {
-  const dense = form === 'cedar' || form === 'maple' || form === 'shrub' || form === 'blossom'
-  const weights = new Float32Array(geometry.attributes.position.count).fill(dense ? 0.74 : 0.25)
-  return new T.BufferAttribute(weights, 1)
+// Compensate for the overlap of the two silhouettes at mid-fade.
+// A dense crown needs less overlap than a collection of open sprays.
+// Only local undergrowth has an outer limit. Keep it on the template
+// since a roadside thicket and a distant crown can share a material.
+function treeLod(geometry: T.BufferGeometry, form: CrownForm, reach = 0) {
+  const count = geometry.attributes.position.count
+  const lod = new T.BufferAttribute(new Float32Array(count * 2), 2)
+  for (let i = 0; i < count; i++) lod.setXY(i, atlas[form].overlap, reach)
+  return lod
 }
 
 // Each template is shared by many stands. Fit it once, before computing
 // the batch bounds. The sun and reflection cameras get the same outline.
-function prepareAtlas(geometry: T.BufferGeometry, form: CrownForm) {
-  if (geometry.hasAttribute('leafOverlap')) return
-  const { rgba, width, height, lift = 0, tilt = 0 } = atlas[form]
+function prepareAtlas(geometry: T.BufferGeometry, form: CrownForm, reach: number) {
+  if (geometry.hasAttribute('treeLod')) return
+  const { rgba, width, height, lift = 0, tilt = 0, cross } = atlas[form]
   const { position } = geometry.attributes
   const tint = new T.BufferAttribute(new Float32Array(position.count * 4), 4)
   for (let i = 0; i < position.count; i++) {
@@ -54,61 +66,75 @@ function prepareAtlas(geometry: T.BufferGeometry, form: CrownForm) {
     position.setXYZ(i, width * x, height * position.getY(i) + lift + tilt * x, width * position.getZ(i))
     tint.set(rgba, i * 4)
   }
-  geometry.setAttribute('leafOverlap', leafOverlap(geometry, form))
   geometry.setAttribute('color', tint)
+  // A single painted limb vanishes edge-on. Wrap a second spray around
+  // its axis, using the rise and spread of the corresponding branch.
+  if (cross) {
+    const [rise, offset, spread] = cross
+    const side = geometry.clone()
+    const p = side.attributes.position
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i)
+      const axis = rise * x + offset * Math.min(1, x * 4)
+      p.setXYZ(i, x, axis - p.getZ(i), (p.getY(i) - axis) * spread)
+    }
+    geometry.copy(mergeGeometries([geometry, side]))
+  }
+  geometry.setAttribute('treeLod', treeLod(geometry, form, reach))
   geometry.computeVertexNormals()
   geometry.computeBoundingBox()
 }
 
 // The fine layer adds detail to the branches. Only the branches and
-// distant silhouette replace each other. A signed threshold selects
-// opposite sides of the very same noise sample during that handoff.
+// distant silhouette replace each other. Keep the dissolve fixed to the wood
+// and leaf textures. Screen-space noise punches moving holes through
+// every overlapping spray in a crown, especially against the sky.
 function fade(shader: T.WebGLProgramParametersWithUniforms, level: 0 | 1 | 2) {
   shader.uniforms.treeView = mainView
   shader.uniforms.treeCoverage = coverage
   shader.uniforms.treeLevel = { value: level }
-  const varying = 'flat varying vec3 treeFade;\n'
-  shader.vertexShader = varying + 'attribute float leafOverlap; uniform bool treeView; uniform float treeLevel;\n' + shader.vertexShader.replace(
+  const varying = (level === 2 ? '#define TREE_CROWN\n' : '') +
+    'flat varying float treeFade; varying float leafRank;\n'
+  shader.vertexShader = varying + 'attribute vec2 treeLod; uniform bool treeView; uniform float treeLevel;\n' + shader.vertexShader.replace(
     'void main() {', `void main() {
       float treeWidth = length(instanceMatrix[0].xyz);
       float branchSeed = fract(dot(instanceMatrix[3].xz,vec2(.7147,.371)) + dot(instanceMatrix[0].xz,vec2(.42,.56)));
       float nearEnd = ${reachGLSL(close)};
       float farEnd = ${reachGLSL(middle)} * (.91+.09*branchSeed);
       float rangeToTree = distance(cameraPosition,instanceMatrix[3].xyz);
-      float branches = smoothstep(max(nearEnd,.57*farEnd),farEnd,rangeToTree);
+      float start = max(nearEnd,.57*farEnd);
+      float branches = clamp((rangeToTree-start)/(farEnd-start),0.,1.);
       float tips = smoothstep(nearEnd*(.38+.11*branchSeed),nearEnd,rangeToTree);
-      float fade = treeLevel == 0. ? -tips : -branches;
+      float fade = treeLevel == 0. ? tips : branches;
       if (treeLevel == 2.) fade = treeView ? 1.-branches : 0.;
-      treeFade = vec3(fade,branchSeed,treeLevel == 0. ? 0. : leafOverlap);
-      if (abs(treeFade.x) >= 1.) {gl_Position=vec4(2.,2.,2.,1.); return;}
+      float overlap = treeLevel == 0. ? 0. : treeLod.x;
+      if (treeLod.y > 0.) {
+        float range = rangeToTree/treeLod.y;
+        float seed = fract(dot(instanceMatrix[3].xz,vec2(.7147,.371)));
+        float outer = smoothstep(.57+.11*seed,.9+.1*seed,range);
+        if (outer > fade) {fade = outer; overlap = 0.;}
+      }
+      if (fade >= 1.) {gl_Position=vec4(2.,2.,2.,1.); return;}
+      // Sweep a .36 wide ramp fully past both ends of the rank interval.
+      treeFade = 1.36*fade-min(fade,1.-fade)*overlap;
+      leafRank = fract(dot(position,vec3(19.37,37.71,23.41))+branchSeed);
     `)
-  // Adjacent levels use complementary samples. Vary the pattern between
-  // branches so a whole stand never reveals the same holes in the sky.
   shader.fragmentShader = varying + 'uniform vec2 treeCoverage;\n' + shader.fragmentShader.replace(
     '#include <alphatest_fragment>', `
-      // Centre multisample coverage on the same cutoff as the temporal
-      // pass. A one-sided ramp thins the whole forest on a quality change.
       #ifdef USE_ALPHATEST
+        float opacity = diffuseColor.a;
+        if (treeFade > 0.) {
+          // Thin the translucent edges first. Vary the order along each
+          // limb so solid petals and twigs don't all disappear at once.
+          float rank = clamp(.75*(leafRank-.5)+.5*min(opacity,1.)+.15,.02,.98);
+          opacity *= smoothstep(treeFade-.36,treeFade,rank);
+        }
         if (treeCoverage.x > 0.) {
-          float edge = clamp(.5*fwidth(diffuseColor.a),.0001,min(alphaTest,1.-alphaTest));
-          diffuseColor.a = smoothstep(alphaTest-edge,alphaTest+edge,diffuseColor.a);
+          float edge = clamp(.5*fwidth(opacity),.0001,min(alphaTest,1.-alphaTest));
+          diffuseColor.a = smoothstep(alphaTest-edge,alphaTest+edge,opacity);
           if (diffuseColor.a == 0.) discard;
-        } else if (diffuseColor.a < alphaTest) discard;
+        } else if (opacity < alphaTest) discard;
       #endif
-      if (treeFade.x != 0.) {
-        float noise=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837)))+treeCoverage.y+treeFade.y);
-        if (treeCoverage.x > 0.) {
-          float fade = abs(treeFade.x);
-          float rank = treeFade.x < 0. ? 1.-noise : noise;
-          // Fade individual samples to soften silhouettes against the sky.
-          // Hardware often reuses the same samples, so retain slightly
-          // more coverage where dense layers of leaves overlap.
-          float keep = 1.-fade;
-          float mask = clamp(keep+min(fade,keep)*(treeFade.z+2.7*(rank-.5)),0.,1.);
-          if (mask == 0.) discard;
-          diffuseColor.a *= mask;
-        } else if (noise < treeFade.x || noise >= 1.+treeFade.x) discard;
-      }
     `)
 }
 
@@ -144,7 +170,7 @@ function foliage(art: Artwork, windTime: {value: number}, level: 0 | 1) {
     shader.fragmentShader = varying + 'uniform sampler2D twigs,sugi,bark,pearLeaf;\n' +
       shader.fragmentShader.replace('#include <map_fragment>', `
         vec2 st = vMapUv;
-        vec2 dx = dFdx(st)*.78, dy = dFdy(st)*.78;
+        vec2 dx = dFdx(st), dy = dFdy(st);
         vec4 sampleColor;
         if (part < .5) {
           sampleColor = textureGrad(bark,st,dx,dy);
@@ -319,15 +345,15 @@ export class TreeDetail {
   private centre = new T.Vector3()
   private tint = new T.Color()
 
-  add(shape: string, mesh: T.InstancedMesh) {
-    if (!Object.hasOwn(crownForms, shape)) return
+  add(shape: string, mesh: T.InstancedMesh, reach = 0) {
+    if (!Object.hasOwn(crownForms, shape)) return false
     const form = crownForms[shape as keyof typeof crownForms]
     if (!this.sources.has(form)) this.sources.set(form, [])
     this.sources.get(form)!.push(mesh)
-    prepareAtlas(mesh.geometry, form)
+    prepareAtlas(mesh.geometry, form, reach)
     mesh.onBeforeRender = (_, __, camera) => { mainView.value = camera.layers.isEnabled(0) }
     const material = mesh.material as T.Material
-    if (coarseMaterials.has(material)) return
+    if (coarseMaterials.has(material)) return true
     coarseMaterials.add(material)
     material.vertexColors = true
     const prepare = material.onBeforeCompile.bind(material)
@@ -337,15 +363,16 @@ export class TreeDetail {
       prepare(shader, renderer)
       fade(shader, 2)
     }
+    return true
   }
 
   attach(parent: T.Object3D, art: Artwork, windTime: {value: number}) {
     const materials = [foliage(art, windTime, 0), foliage(art, windTime, 1)]
     for (const [form, sources] of this.sources) {
       const { branches, tips } = crownGeometry(form)
-      const overlap = leafOverlap(branches, form)
-      branches.setAttribute('leafOverlap', overlap)
-      tips.setAttribute('leafOverlap', overlap)
+      const lod = treeLod(branches, form)
+      branches.setAttribute('treeLod', lod)
+      tips.setAttribute('treeLod', lod)
       const split = (g: T.BufferGeometry) => form === 'cedar' ? cedarSections(g) : [g]
       const fine = split(tips), main = split(branches)
       const sections = fine.length

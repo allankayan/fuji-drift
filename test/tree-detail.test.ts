@@ -5,7 +5,7 @@ import { crownForms, crownGeometry } from '../src/treeCrowns.ts'
 import { branchClusters, cedarSections, TreeDetail } from '../src/treeDetail.ts'
 import { coarseWood } from '../src/treeWood.ts'
 import { installDetail } from '../src/landscapeShadow.ts'
-import { coverage, transition } from '../src/visibility.ts'
+import { coverage } from '../src/visibility.ts'
 
 test('all close tree forms have depth, tapered wood and non-degenerate foliage', () => {
   const a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3()
@@ -122,7 +122,6 @@ test('a moving camera selects individual branches and preserves the reflection a
     proxy.setColorAt(0, new T.Color(.2, .4, .8))
     proxy.computeBoundingBox()
     trees.add('cedarBough', proxy)
-    proxy.material = transition(material, 90)
     assert.ok(proxy.castShadow && proxy.visible && proxy.layers.isEnabled(1))
   }
   const map = new T.Texture()
@@ -161,18 +160,22 @@ test('shared trees keep one camera fade alongside the static shadow lookup', () 
   const trees = new TreeDetail()
   const source = new T.MeshLambertMaterial({ alphaTest: .39 })
   const root = new T.Scene()
-  const add = (kind: string, m: T.Material) => {
+  const add = (kind: string, m: T.Material, reach = 0) => {
     const mesh = new T.InstancedMesh(new T.BoxGeometry(), m, 1)
     mesh.setColorAt(0, new T.Color())
     mesh.computeBoundingBox()
     mesh.receiveShadow = true
-    trees.add(kind, mesh)
+    assert.ok(trees.add(kind, mesh, reach))
     root.add(mesh)
     return mesh
   }
   const whole = add('cedar', source)
   const branch = add('cedarBough', source)
-  branch.material = transition(source, 90)
+  const local = add('thicket', source, 257)
+  const distant = add('branch', source)
+  assert.equal(local.geometry.attributes.treeLod.getY(0), 257)
+  assert.equal(distant.geometry.attributes.treeLod.getY(0), 0)
+  assert.equal(branch.geometry.attributes.treeLod.getY(0), 0)
   const map = new T.Texture()
   trees.attach(root, { sprigs: map, branchArt: map, sugi: map, bark: map, pearLeaf: map }, { value: 0 })
   const lookup = new T.Texture()
@@ -182,8 +185,8 @@ test('shared trees keep one camera fade alongside the static shadow lookup', () 
     const shader = { ...T.ShaderLib.lambert, uniforms: {} } as T.WebGLProgramParametersWithUniforms
     const material = mesh.material as T.Material
     material.onBeforeCompile(shader, {} as T.WebGLRenderer)
-    assert.equal(shader.vertexShader.split('flat varying vec3 treeFade;').length, 2)
-    assert.equal(shader.fragmentShader.split('flat varying vec3 treeFade;').length, 2)
+    assert.equal(shader.vertexShader.split('flat varying float treeFade;').length, 2)
+    assert.equal(shader.fragmentShader.split('flat varying float treeFade;').length, 2)
     assert.equal(shader.uniforms.shadowTiles.value, lookup)
     assert.equal(shader.uniforms.treeCoverage, coverage)
     return shader
@@ -191,23 +194,52 @@ test('shared trees keep one camera fade alongside the static shadow lookup', () 
   assert.equal(compile(whole).uniforms.reach, undefined)
   const far = compile(branch)
   const near = compile(root.getObjectByName('Foliage · bough') as T.Mesh)
-  assert.equal(far.uniforms.reach.value, 90)
-  assert.match(far.fragmentShader, /threshold < detailWeight/)
+  assert.match(far.vertexShader, /#define TREE_CROWN/)
+  assert.match(compile(local).vertexShader, /rangeToTree\/treeLod.y/)
   assert.match(far.fragmentShader, /smoothstep\(alphaTest-edge,alphaTest\+edge/)
   const bough = root.getObjectByName('Branches · bough') as T.Mesh
   const middle = compile(bough)
   assert.deepEqual([near, middle, far].map(s => s.uniforms.treeLevel.value), [0, 1, 2])
   assert.notDeepEqual(whole.geometry.attributes.color.array, branch.geometry.attributes.color.array)
-  const overlap = (mesh: T.Mesh) => mesh.geometry.attributes.leafOverlap.getX(0)
+  const overlap = (mesh: T.Mesh) => mesh.geometry.attributes.treeLod.getX(0)
   assert.ok(overlap(whole) > overlap(branch))
   assert.equal(overlap(branch), overlap(bough))
   assert.match(far.vertexShader, /treeView \? 1.-branches : 0./)
-  for (const shader of [near, middle, far]) {
-    assert.match(shader.fragmentShader, /diffuseColor.a \*= mask/)
-    assert.match(shader.fragmentShader, /noise < treeFade.x \|\| noise >= 1.\+treeFade.x/)
+  for (const shader of [near, middle, far, compile(local)]) {
+    // The sample count can soften edges, but a new frame or a different
+    // pixel must not re-roll the visibility of a whole branch.
+    assert.match(shader.vertexShader, /leafRank = fract\(dot\(position,/)
+    assert.match(shader.fragmentShader, /opacity \*= smoothstep\(treeFade/)
+    assert.doesNotMatch(shader.fragmentShader, /gl_FragCoord|treeCoverage\.y/)
   }
   assert.match(near.vertexShader, /attribute vec3 growth/)
   assert.match(near.fragmentShader, /textureGrad\(pearLeaf/)
+})
+
+test('distant sprays keep depth around their socket and are fitted once per shared template', () => {
+  const trees = new TreeDetail()
+  const material = new T.MeshLambertMaterial()
+  for (const shape of ['sakuraTip', 'sakuraFan', 'sunLeaves', 'shadeLeaves', 'cedarBough', 'cedarTip']) {
+    const panel = new T.PlaneGeometry(1, 1, 3, 2).translate(.5, .5, 0)
+    const faces = panel.index!.count
+    for (let stand = 0; stand < 2; stand++) {
+      const mesh = new T.InstancedMesh(panel, material, 1)
+      assert.ok(trees.add(shape, mesh))
+      const { position, uv, treeLod } = panel.attributes
+      assert.equal(panel.index!.count, 2 * faces)
+      assert.equal(position.count, uv.count)
+      assert.equal(treeLod.count, position.count)
+      const span = panel.boundingBox!.getSize(new T.Vector3())
+      assert.ok(span.z > .2 && span.x > .8 && span.y > .5, shape)
+      let roots = 0
+      for (let i = 0; i < position.count; i++) {
+        const point = new T.Vector3().fromBufferAttribute(position, i)
+        assert.ok(panel.boundingBox!.containsPoint(point))
+        if (!point.lengthSq()) roots++
+      }
+      assert.equal(roots, 2, shape)
+    }
+  }
 })
 
 test('the middle branches stay in place across camera cells, in both directions', () => {

@@ -1,8 +1,10 @@
 """BNR34 lettering. Profiles in millimetres, read left-to-right from outside."""
 from math import cos, pi, sin
+import bmesh
 import bpy
 from coachwork import chassis, loft, materials, objects, seal, width_at
 from details import alloy, turned
+from tail import rail_depth
 
 chrome = alloy.copy()
 chrome.name = 'Badge chrome'
@@ -36,9 +38,31 @@ def stamp(name, outlines, pos, material, thickness, bevel, scale=1, angle=0, par
 
 
 def polish(part):
-    # Give the otherwise flat stamped faces a shallow crown. Preserve the
-    # actual bevel normals around every cut-out and exterior edge.
     mesh = part.data
+    # Blender may bridge collinear points along the tops of adjacent
+    # glyphs with empty triangles. Remove them before bending the stamping.
+    empty = {t.polygon_index for t in mesh.loop_triangles if t.area==0 and
+             len(mesh.polygons[t.polygon_index].vertices)==3}
+    if empty:
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        bmesh.ops.delete(bm,geom=[f for f in bm.faces if f.index in empty],context='FACES')
+        bm.to_mesh(mesh)
+        bm.free()
+    # Bend the back of each stroke onto the same pressing it is glued to.
+    if part.name.startswith(('V-spec','Grade','Skyline script')):
+        for v in mesh.vertices:
+            x = part.location.x+v.co.x
+            offset = .0032 if part.name.startswith('Grade enamel') else .0014
+            v.co.z += rail_depth(x)+part.location.y+offset
+        mesh.update()
+    if part.name.startswith('Fender'):
+        x,y,z = part.location
+        sign = 1 if x > 0 else -1
+        for v in mesh.vertices:
+            v.co.z += width_at(y+sign*v.co.x,z+v.co.y)-width_at(y,z)
+        mesh.update()
+    # Crown the flat faces and preserve bevel normals around cut-outs.
     height = max(abs(v.co.y) for v in mesh.vertices)
     normals = [(0.,0.,0.)]*len(mesh.loops)
     for face in mesh.polygons:
@@ -57,7 +81,7 @@ def shifted(path, x, y=0):
 def nissan():
     # A roll on each rim of the open casting leaves the lid visible
     # right through the ring. The bridge crowns above the flanges.
-    centre = (0,-2.253,.799)
+    centre = (0,-2.260,.799)
     turned('Ring bedding', [(0,.032),(.0018,.032),(.0018,.0435),(0,.0435)],
            seal,centre,count=96)
     turned('Nissan ring', [(.001,.033),(.004,.033),(.005,.0334),(.006,.0345),
@@ -65,7 +89,7 @@ def nissan():
                            (.005,.042),(.003,.0425),(.001,.0425)],chrome,centre,count=96)
     bar = [(-.048,.85),(-.0477,.94),(-.047,1),(-.039,1),(0,1.08),
            (.039,1),(.047,1),(.0477,.94),(.048,.85)]
-    loft('Nissan bridge', [[(x,-2.253-d,.799+k*z) for d,z in [
+    loft('Nissan bridge', [[(x,-2.260-d,.799+k*z) for d,z in [
         (.005,-.009),(.007,-.010),(.009,-.010),(.0102,-.0097),(.011,-.0088),
         (.0114,-.007),(.0114,.007),(.011,.0088),(.0102,.0097),(.009,.010),
         (.007,.010),(.005,.009)]] for x,k in bar],chrome)
@@ -77,7 +101,7 @@ def nissan():
     a = [(0,0),(4.9,12),(9.3,12),(14.3,0),(10.6,0),(9.8,2.2),(4.4,2.2),(3.5,0)]
     paths = [n,[(14.1,0),(14.1,12),(17.4,12),(17.4,0)],shifted(s,19.5),shifted(s,32.4),
              shifted(a,44.1),shifted([(5.3,4.9),(8.8,4.9),(7.1,9.2)],44.1),shifted(n,59.5)]
-    stamp('Nissan inlay',[shifted(path,-35.75,-6) for path in paths],(0,-2.2646,.799),seal,.4,.06)
+    stamp('Nissan inlay',[shifted(path,-35.75,-6) for path in paths],(0,-2.2716,.799),seal,.4,.06)
 
 
 def gtr(pos, scale=1, angle=0, parent=chassis):
@@ -119,7 +143,7 @@ def skyline():
          (55,-14),(0,-14),(0,19)]
     for glyph,x in zip([s,k,y,l,i,n,e],[-261,-178,-97,-14,61,97,181]):
         path = [((u+x+12)*.97,v*.88) for u,v in glyph]
-        stamp('Skyline script',[path],(0,-2.252,.654),chrome,1.8,1.2)
+        stamp('Skyline script',[path],(0,-2.256,.648),chrome,1.8,1.15)
 
 
 def vspec():
@@ -136,11 +160,11 @@ def vspec():
     c = [(144,6),(126,6),(123,5),(122,2),(122,-8),(123,-11),(126,-12),
          (144,-12),(144,-8),(128,-8),(128,2),(144,2)]
     paths = [[(u+.15*z,z) for u,z in path] for path in [v,dot,s,p,hole,e,counter,c]]
-    stamp('V-spec',paths,(.546,-2.246,.658),chrome,1.8,.4)
+    stamp('V-spec',paths,(.523,-2.243,.641),chrome,1.8,.4)
     numeral = [[(0,14),(23,14),(23,10),(20,10),(20,-8),(23,-8),(23,-12),
                 (0,-12),(0,-8),(3,-8),(3,10),(0,10)],[(9,10),(14,10),(14,-8),(9,-8)]]
-    stamp('Grade surround',numeral,(.698,-2.246,.658),chrome,1.8,1.1)
-    stamp('Grade enamel',numeral,(.698,-2.248,.658),red,.5,.13)
+    stamp('Grade surround',numeral,(.675,-2.243,.641),chrome,1.8,1.1)
+    stamp('Grade enamel',numeral,(.675,-2.245,.641),red,.5,.13)
 
 
 def badges():
@@ -150,10 +174,25 @@ def badges():
     nissan()
     vspec()
     skyline()
-    gtr((.296,-2.252,.769),1.04)
+    gtr((.296,-2.259,.769),1.02,.016)
     gtr((0,2.252,.642),1.14,pi)
     for side in (-1,1):
         for axle in ('F','R'):
             wheel = objects['Wheel.'+axle+('L' if side < 0 else 'R')]
-            gtr((side*.114,0,0),.321,side*pi/2,wheel)
-        gtr((side*(width_at(.888,.426)+.003),.888,.426),.61,side*pi/2)
+            gtr((side*.122,0,0),.384,side*pi/2,wheel)
+        fender_mark(side)
+
+
+def fender_mark(side):
+    # Separate chrome and enamel layers on each wing.
+    z,y = .376,.88
+    x = width_at(y,z)
+    def layer(name,paths,mat,depth,bevel):
+        stamp(name,paths,(side*(x+depth),y,z),mat,1,bevel,1,side*pi/2)
+    shield = [(-25,24),(25,24),(21,-12),(0,-26),(-21,-12)]
+    layer('Fender edge',[shield],chrome,.0028,.95)
+    layer('Fender enamel', [[(a*.9,b*.9) for a,b in shield]],red,.0041,.34)
+    g = [(-1,17),(-18,17),(-16,-9),(-1,-18),(-1,6),(-10,6),
+         (-10,1),(-6,1),(-6,-8),(-11,-5),(-13,12),(-1,12)]
+    t = [(1,17),(19,17),(18,11),(13,11),(11,-11),(5,-15),(7,11),(1,11)]
+    layer('Fender GT',[g,t],chrome,.0052,.45)

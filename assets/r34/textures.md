@@ -1,8 +1,20 @@
-# R34 texture prompts
+# R34 materials
 
-The model uses the lamp and tire maps plus a grayscale spray mask. The game draws transparent glass over a modeled interior.
+## Generated PBR maps
 
-Generated with the built-in image generation tool and encoded as WebP at quality 94 for the original maps and 93 for the spray mask. The delivered square maps measure 1254 × 1254 pixels and the wide maps measure 1774 × 887.
+Run `node scripts/r34-surfaces.mjs` from the repository root with ImageMagick and WebP support. The [generator](../../scripts/r34-surfaces.mjs) uses a fixed seed and writes lossless RGBA data. Keep these maps in linear space. Paint and carbon use 144 mm tiles. The tire tread repeats eight times around the axle. Each lamp has its own centered prism projection.
+
+| Map | Size | Channels |
+| --- | --- | --- |
+| [Lacquer](lacquer.webp) | 512² | RGB tangent normal, A clearcoat variation |
+| [Metallic](metallic.webp) | 512² | R flake mask, G roughness, B metalness, A flake orientation |
+| [Prisms](prisms.webp) | 768² | RG facet slopes, B transmission, A reflector intensity |
+| [Twill](twill.webp) | 512² | RGB carbon weave normal, A yarn relief |
+| [Tread](tread.webp) | 512² | RGB tread normal, A block depth |
+
+## Original texture prompts
+
+The GLB embeds the optics and tire atlases. The game loads the grayscale spray mask separately. The original maps were generated with the built-in image generation tool and encoded as WebP at quality 94 for the atlases and 93 for the spray mask. The square maps measure 1254 × 1254 pixels and the wide map measures 1774 × 887.
 
 ## [spray.webp](spray.webp)
 

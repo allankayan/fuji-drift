@@ -7,7 +7,9 @@ from mathutils.bvhtree import BVHTree
 def bake(mesh):
     # Keep glass transmissive. Don't let a stationary caliper or arch
     # leave a rotating shadow on the rim.
-    opaque = [m.name != 'Smoked glass' for m in mesh.materials]
+    # A two-millimetre door seam cannot cast a resolvable shadow onto
+    # a sparsely sampled door. Its bake otherwise forms triangular dents.
+    opaque = [m.name not in ('Smoked glass','Headlamp glass','Rubber • seals') for m in mesh.materials]
     faces = [f.vertices[:] for f in mesh.loop_triangles if opaque[f.material_index]]
     tree = BVHTree.FromPolygons([v.co for v in mesh.vertices], faces, all_triangles=True)
     # Cosine-weighted hemisphere, golden angle azimuth.

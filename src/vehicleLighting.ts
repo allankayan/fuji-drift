@@ -20,7 +20,7 @@ export function bodyShadows(shader: T.WebGLProgramParametersWithUniforms) {
   shader.uniforms.chassisToShadow = { value: chassisToShadow }
   shader.fragmentShader =
     `
-    uniform mat4 chassisToShadow, modelMatrix;
+    uniform mat4 chassisToShadow;
     uniform sampler2D shellDepth;
     float visibility(vec3 point) {
       vec3 p = .5+.5*(chassisToShadow*vec4(point,1.)).xyz;
@@ -29,7 +29,15 @@ export function bodyShadows(shader: T.WebGLProgramParametersWithUniforms) {
       vec4 depths = vec4(
         texelFetch(shellDepth,start,0).r, texelFetch(shellDepth,start+ivec2(1,0),0).r,
         texelFetch(shellDepth,start+ivec2(0,1),0).r, texelFetch(shellDepth,start+ivec2(1,1),0).r);
-      vec4 occlusion = smoothstep(.0012,.0027,p.z-depths);
+      // Compare on the receiving triangle's plane. A constant bias
+      // alone casts bands across the roof and hood at grazing sun.
+      vec3 dx = dFdx(p), dy = dFdy(p);
+      vec3 n = cross(dx,dy);
+      vec2 slope = -n.xy*sign(n.z)/(max(abs(n.z),1e-12)*${resolution}.);
+      vec2 t = fract(uv);
+      vec4 dz = slope.x*vec4(-t.x,1.-t.x,-t.x,1.-t.x)
+              + slope.y*vec4(-t.y,-t.y,1.-t.y,1.-t.y);
+      vec4 occlusion = smoothstep(.00065,.00165,p.z+clamp(dz,-.01,.01)-depths);
       vec2 row = mix(occlusion.xz,occlusion.yw,fract(uv.x));
       return 1.-mix(row.x,row.y,fract(uv.y));
     }

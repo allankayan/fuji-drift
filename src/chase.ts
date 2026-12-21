@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { at, frame, length, lerp, meters, nearby, roadProfile, shop, wrap } from './map.ts'
-import { finishCar } from './skyline.ts'
+import { carSurfaces, finishCar } from './skyline.ts'
 import { type Car, wheelbase } from './driving.ts'
 import { contacts, radius, wheelSteer } from './ride.ts'
 
@@ -214,15 +214,16 @@ export async function loadCar(reflection: T.Texture) {
   const driver = new URL('../assets/r34/driver.glb', import.meta.url)
   const mask = new URL('../assets/r34/spray.webp', import.meta.url)
   const loader = new GLTFLoader()
-  const [{ scene: car }, { scene: person }, spray] = await Promise.all([
+  const [{ scene: car }, { scene: person }, spray, surfaces] = await Promise.all([
     loader.loadAsync(url.href),
     loader.loadAsync(driver.href),
-    new T.TextureLoader().loadAsync(mask.href)
+    new T.TextureLoader().loadAsync(mask.href),
+    carSurfaces()
   ])
   spray.wrapS = T.RepeatWrapping
   spray.anisotropy = 4
   car.scale.setScalar(1 / meters)
-  const updateFinish = finishCar(car, reflection, spray)
+  const updateFinish = finishCar(car, reflection, spray, surfaces)
   const wheels = ['FL', 'FR', 'RL', 'RR'].map((id) => car.getObjectByName('Wheel' + id)!)
   const uprights = ['FL', 'FR', 'RL', 'RR'].map((id) => car.getObjectByName('Upright' + id)!)
   const chassis = car.getObjectByName('Chassis')!

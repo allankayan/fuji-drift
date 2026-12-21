@@ -1,5 +1,5 @@
 """Build the game model from r34-blockout.blend in a background Blender session."""
-from math import radians
+from math import atan2, radians, tau
 from os import environ
 from pathlib import Path
 
@@ -10,8 +10,10 @@ import bpy
 root = Path(bpy.data.filepath).parent
 sys.path.insert(0, str(root))
 sys.dont_write_bytecode = True
-from coachwork import reshape, flank_normals
+from coachwork import reshape, flank_normals, roof_normals
 from details import exterior
+from tail import rear
+from headlamps import headlamps
 from emblems import badges, polish
 from occlusion import bake
 
@@ -33,7 +35,6 @@ def select(group):
 
 def surface(name, image):
     mat = materials.new(name)
-    mat.use_nodes = True
     nodes = mat.node_tree.nodes
     texture = nodes.new('ShaderNodeTexImage')
     texture.image = bpy.data.images.load(str(root / (image + '.webp')), check_existing=True)
@@ -60,6 +61,7 @@ def line(points, radius=.003, material=seal):
 
 def label(text, pos, size, material):
     o = objects['Registration'].copy()
+    o.name = 'Registration • '+text
     o.data = o.data.copy()
     vehicle.objects.link(o)
     o.data.body = text
@@ -72,34 +74,29 @@ def label(text, pos, size, material):
 reshape(line)
 
 # Keep the registration and badges sharp at oblique angles.
-objects['Registration'].location.x = .016
 objects['Registration'].data.size *= 1.14
 objects['Registration'].data.resolution_u = 10
-objects['Registration'].scale.x *= .90
-objects['Registration'].location.z -= .006
+objects['Registration'].scale.x *= .86
 district = objects['District']
 district.data.body = '静岡 330'
 district.data.size = .055
-district.location.z = .458
 font = bpy.data.fonts.load(environ.get('R34_FONT', '/System/Library/Fonts/Supplemental/Arial Unicode.ttf'))
 district.data.font = font
-label('わ', (-.142, -2.264, .39), .048, green).data.font = font
+label('わ', (-.132, -2.258, .386), .048, green).data.font = font
 rotor = seal.copy()
 rotor.name = 'Brake disc'
 stop = red.copy()
 stop.name = 'High stop'
 objects['High stop'].data.materials[0] = stop
 exterior(line)
+rear(line)
+headlamps(line)
 badges()
 for o in list(vehicle.all_objects):
-    if o.name.startswith('Headlight •'):
-        o.location.y -= .006
-    if o.name.startswith('Rotor.'):
-        o.data.materials[0] = rotor
-    if o.name.startswith(('Projector •', 'Grille • rib', 'Side intake • lip')):
+    if o.name.startswith(('Headlight •', 'Projector •', 'Grille • rib', 'Side intake • lip')):
         objects.remove(o, do_unlink=True)
 
-# Inset grilles and windscreen wipers.
+# Inset grille mesh.
 mesh_wire = materials['Graphite • aero']
 for i in range(-23, 24):
     line([(i*.016, 2.255, .252), (i*.016, 2.255, .418)], .0024, mesh_wire)
@@ -112,10 +109,6 @@ for sign in (-1, 1):
         x = sign*(.503+.017*i)
         for slope in (-1, 1):
             line([(x-.032*slope, 2.235, .25), (x+.032*slope, 2.235, .373)], .002, mesh_wire)
-    line([(sign*.56, .796, .949), (sign*.36, .838, .945),
-          (sign*.06, .858, .95)], .007)
-    line([(sign*.55, .791, .951), (sign*.19, .824, .96),
-          (sign*.018, .834, .96)], .005)
 # More segments on small rolled edges, without subdividing the whole body.
 for o in vehicle.all_objects:
     for mod in o.modifiers:
@@ -133,9 +126,40 @@ glass.node_tree.nodes.get('Principled BSDF').inputs['Alpha'].default_value = .42
 tire = surface('Sidewalls', 'rubber')
 
 
+# Tune the base layers in the shared model so viewers without the game's
+# probe and microstructure shaders still get the correct material classes.
+for name, color, metallic, roughness in [
+    ('Brake disc', (.244,.235,.213), .78, .435),
+    ('Stainless exhaust', (.542,.484,.413), .88, .22),
+    ('Mirror silver', (.68,.736,.79), .99, .072),
+    ('Reflector bowls', (.83,.863,.92), .9, .19),
+    ('Seat cloth', (.046,.059,.085), 0., .83),
+    ('Window frames', (.006,.008,.012), 0., .197),
+    ('Carbon twill', (.034,.04,.055), .51, .34),
+    ('Rubber • tread', (.021,.02,.021), 0., .82),
+    ('Smoked glass', (.02,.04,.07), 0., .09),
+    ('Headlamp glass', (.08,.11,.14), 0., .067),
+]:
+    inputs = materials[name].node_tree.nodes.get('Principled BSDF').inputs
+    inputs['Base Color'].default_value = (*color,1)
+    inputs['Metallic'].default_value = metallic
+    inputs['Roughness'].default_value = roughness
+tire.node_tree.nodes.get('Principled BSDF').inputs['Roughness'].default_value = .71
+
+for name in ('TV2 • Bayside blue','TV2 • shoulder','Carbon twill','Ruby optics',
+             'Brake optics','Clear optics','Indicator','High stop'):
+    inputs = materials[name].node_tree.nodes.get('Principled BSDF').inputs
+    inputs['Coat Weight'].default_value = 1.
+    inputs['Coat Roughness'].default_value = .19 if name == 'Carbon twill' else .1
+    if name.startswith('TV2'):
+        inputs['Base Color'].default_value = (.002,.114,.75,1)
+        inputs['Metallic'].default_value = .72
+        inputs['Roughness'].default_value = .33
+
+
 def project(o, material, uv):
     mesh = o.data
-    layer = mesh.uv_layers.active or mesh.uv_layers.new()
+    layer = mesh.uv_layers.active
     mesh.materials[0] = material
     for loop in mesh.loops:
         p = mesh.vertices[loop.vertex_index].co
@@ -152,11 +176,34 @@ for o in list(vehicle.all_objects):
         continue
     mesh = o.data
     name = o.name
-    if name.startswith(('GT-R brightwork', 'R enamel', 'Skyline script', 'V-spec')):
+    # Keep one named UV set when Blender joins the mixed primitives.
+    layer = mesh.uv_layers.active or mesh.uv_layers.new()
+    layer.name = 'UVMap'
+    # Blender initialises each new quad to a separate unit square.
+    # Untextured parts should share vertices across those boundaries.
+    layer.data.foreach_set('uv',[0.]*(2*len(mesh.loops)))
+    # Object-space box projection with a uniform physical texel size.
+    # Work in the parent attachment's coordinates even on rotated fittings.
+    if mesh.materials[0].name in ('TV2 • Bayside blue','TV2 • shoulder','Graphite • aero',
+                                   'Gunmetal','Machined alloy','Stainless exhaust','Carbon twill'):
+        transform = o.matrix_local
+        orient = transform.to_3x3().inverted_safe().transposed()
+        vertices = [transform @ v.co for v in mesh.vertices]
+        for f in mesh.polygons:
+            normal = orient @ f.normal
+            axis = max(range(3),key=lambda i: abs(normal[i]))
+            for index in f.loop_indices:
+                x,y,z = vertices[mesh.loops[index].vertex_index]
+                u,v = ((y,z),(x,z),(x,y))[axis]
+                layer.data[index].uv = (u/.144,v/.144)
+    if name.startswith(('GT-R brightwork', 'R enamel', 'Skyline script', 'V-spec',
+                        'Grade', 'Fender', 'Nissan inlay')):
         polish(o)
     if name.startswith(('Body •', 'Greenhouse')):
         mesh.shade_smooth()
         mesh.set_sharp_from_angle(angle=radians(28))
+    if name.startswith('Greenhouse'):
+        roof_normals(mesh)
     if name.startswith('Body •'):
         flank_normals(mesh)
     if name.startswith(('Tail • ruby', 'Tail • light ring', 'Tail • center')):
@@ -164,30 +211,57 @@ for o in list(vehicle.all_objects):
         cx, radius = (310, .10) if outer else (936, .078)
         material = rings if name.startswith('Tail • light ring') else tail
         project(o, material, lambda x, y, z: lens(cx + 280*x/radius, 320 - 286*z/radius))
-    elif name.startswith('Headlight • reflector'):
-        project(o, head, lambda x, y, z: lens(12 + 1530*(abs(x)/.987-.388), 1063 - 1630*(z-.589)))
     elif name.startswith(('Tail • inset', 'Marker • lens')):
         fog = o.location.y < 0 and o.location.x > 0
-        project(o, head, lambda x, y, z: lens(939 + x*4130, (1060 if fog else 817) - 3300*z))
+        project(o, head, lambda x, y, z: lens(939 + x*3660, (1060 if fog else 817) - 2720*z))
     elif name.startswith('245/40'):
         sign = -1 if name.endswith('L') else 1
-        project(o, tire, lambda x, y, z: lens(626 + sign*y*1860, 627 - z*1860))
-# Batch within each attachment so suspension, steering and spin stay independent.
-groups = {}
-for o in vehicle.all_objects:
-    if o.type == 'MESH':
-        groups.setdefault(o.parent, []).append(o)
-for parent, parts in groups.items():
-    parts.sort(key=lambda o: not o.name.startswith(("Body •", "245/40")))
-    select(parts)
-    if len(parts) > 1:
-        bpy.ops.object.join()
-    part = bpy.context.object
-    part.name = 'Bodywork' if parent == chassis else parent.name + '.Parts'
-    bpy.ops.object.material_slot_remove_unused()
-    bake(part.data)
+        project(o, tire, lambda x, y, z: lens(626 + sign*y*1895, 627 - z*1895))
+        for face in mesh.polygons:
+            if face.material_index != 1:
+                continue
+            # Unwrap the tread around X with an unbroken UV seam at pi.
+            centre = atan2(face.center.z,face.center.y)/tau
+            for index in face.loop_indices:
+                x,y,z = mesh.vertices[mesh.loops[index].vertex_index].co
+                angle = atan2(z,y)/tau
+                layer.data[index].uv = (.5+x/.216,8*(angle+round(centre-angle)))
 
-select(list(vehicle.all_objects))
-bpy.ops.export_scene.gltf(filepath=str(root / 'r34.glb'), export_format='GLB',
-                          use_selection=True, export_yup=True, export_extras=True,
-                          export_vertex_color='ACTIVE', export_image_format='WEBP', export_image_quality=94)
+
+def export_game():
+    # These are closed solids. Skip the inward-facing surfaces in the
+    # rasterizer, while leaving the glazing and thin trim double sided.
+    for name in ('Sidewalls','Rubber • tread','Gunmetal','Machined alloy','Brake disc',
+                 'Brembo • gold','Stainless exhaust','Exhaust liner','Badge chrome'):
+        materials[name].use_backface_culling = True
+    # Batch within each attachment so suspension, steering and spin stay independent.
+    groups = {}
+    for o in vehicle.all_objects:
+        if o.type == 'MESH':
+            groups.setdefault(o.parent, []).append(o)
+    for parent, parts in sorted(groups.items(),key=lambda g:g[0].name):
+        parts.sort(key=lambda o: not o.name.startswith(("Body •", "245/40")))
+        select(parts)
+        if len(parts) > 1:
+            bpy.ops.object.join()
+        part = bpy.context.object
+        part.name = 'Bodywork' if parent == chassis else parent.name + '.Parts'
+        bpy.ops.object.material_slot_remove_unused()
+        if parent.name.startswith('Wheel.R'):
+            # The wheels on the same side are identical. Share the buffers
+            # while leaving each axle's transform and upright independent.
+            part.data = objects[parent.name.replace('Wheel.R','Wheel.F')+'.Parts'].data
+        else:
+            bake(part.data)
+
+    select(list(vehicle.all_objects))
+    bpy.ops.export_scene.gltf(filepath=str(root / 'r34.glb'), export_format='GLB',
+                              use_selection=True, export_yup=True, export_extras=True,
+                              export_vertex_color='ACTIVE', export_image_format='WEBP', export_image_quality=94)
+
+
+if '--studio' in sys.argv:
+    from studio import save_studio
+    save_studio(root, vehicle)
+else:
+    export_game()
