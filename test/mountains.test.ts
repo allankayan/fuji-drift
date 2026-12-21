@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import * as T from 'three'
+import { farShore } from '../src/farShore.ts'
 
 const bytes = readFileSync(new URL('../assets/world/massif.bin', import.meta.url))
 const [count, ...sizes] = new Uint32Array(bytes.buffer, bytes.byteOffset, 33)
@@ -70,4 +72,38 @@ test('the foothills shift at least twice as far as the summit across the lakesid
   assert.ok(spur && y(spur) > 100)
   const shift = (i: number) => Math.atan2(x(i) - 400, z(i) - 800) - Math.atan2(x(i) - 800, z(i) - 800)
   assert.ok(shift(spur) > 2 * shift(peak))
+})
+
+test('shoreline homes share one batch of lake-facing cutouts with separate plots', () => {
+  const vertices = new T.Float32BufferAttribute(position, 3)
+  for (let i = 0; i < count; i++) vertices.setY(i, y(i))
+  const homes = new T.ShaderMaterial()
+  const group = farShore(vertices, new T.BufferAttribute(index, 1), split, new T.ShaderMaterial(), homes)
+  const batches = group.children.filter((m): m is T.Mesh => m instanceof T.Mesh && m.material === homes)
+  assert.equal(batches.length, 1)
+  const mesh = batches[0].geometry
+  const p = mesh.getAttribute('position')
+  const uv = mesh.getAttribute('uv')
+  assert.equal(p.count, uv.count)
+  assert.equal(mesh.index!.count, 6 * (p.count / 4))
+  const cells = new Set<number>()
+  const plots: { center: T.Vector3; radius: number }[] = []
+  for (let i = 0; i < p.count; i += 4) {
+    const column = Math.round(uv.getX(i) * 3)
+    const row = Math.round(uv.getY(i) * 4)
+    for (let j = 0; j < 4; j++) {
+      assert.ok(Math.abs(uv.getX(i + j) * 3 - column - (j % 2)) < 0.00001)
+      assert.equal(uv.getY(i + j) * 4, row + Math.floor(j / 2))
+    }
+    cells.add(row * 3 + column)
+    const left = new T.Vector3().fromBufferAttribute(p, i)
+    const right = new T.Vector3().fromBufferAttribute(p, i + 1)
+    const radius = left.distanceTo(right) / 2
+    const center = left.clone().lerp(right, 0.5).setY(0)
+    const normal = new T.Vector3().subVectors(right, left).cross(new T.Vector3(0, 1, 0))
+    assert.ok(normal.dot(new T.Vector3(600, 0, 770).sub(center)) > 0)
+    for (const plot of plots) assert.ok(center.distanceTo(plot.center) + 0.001 >= radius + plot.radius)
+    plots.push({ center, radius })
+  }
+  assert.equal(cells.size, 12)
 })

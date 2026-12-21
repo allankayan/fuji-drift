@@ -50,6 +50,8 @@ function normalTile(name: string) {
 }
 
 export const daySky = paint('day-sky', 1, 1)
+export const shoreHomes = paint('shore-homes', 1, 1)
+shoreHomes.wrapS = shoreHomes.wrapT = T.ClampToEdgeWrapping
 export const mountainLight = paint('mountain-light', 1, 4)
 export const mountainDetail = paint('mountain-detail', 1, 4)
 mountainDetail.colorSpace = mountainLight.colorSpace = T.NoColorSpace

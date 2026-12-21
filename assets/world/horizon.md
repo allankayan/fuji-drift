@@ -21,6 +21,14 @@ node scripts/mountains.mjs /path/to/N35E138.hgt.gz
 node scripts/sky.mjs /path/to/kloofendal_48d_partly_cloudy_puresky_16k.hdr
 ```
 
+## Shoreline homes
+
+The distant homes share [one transparent WebP](shore-homes.webp) and one draw call. Each lake-facing plane occupies its own plot on the mesh. The shader tests alpha and writes depth so trees can obscure the rooftops. The texture has three columns and four rows with 128 × 64 pixels per cell. Keep those cells aligned through mip level 3.
+
+The built-in imagegen tool generated the cutouts with this prompt. The source was resized to 384 × 256 and encoded with ImageMagick at WebP quality 96.
+
+> Create a photorealistic transparent game texture atlas of Japanese rural lakeside houses. Landscape 1536 by 1024, exactly 3 columns by 4 rows, twelve evenly spaced rectangular cells, no visible grid. Each 512 by 256 cell contains one complete different isolated little grouping of two or three modest one- and two-story Japanese homes nestled among shrubs and one or two trees. Fill most of each cell's width with the group, leaving transparent margins on all sides. Absolutely separate all twelve groups. Ultra realistic sharp telephoto photographic cutouts as viewed from the opposite bank of Lake Kawaguchi with a level camera, straight across at roofline height, visible pitched roofs, no aerial or isometric views. Give each cluster a natural irregular silhouette with varying heights, some projecting eaves, overlapping gables, off-white plaster in warm low sunlight from the right, dark timber, slate gray ceramic tile roofs, occasional muted rusty red or blue-gray metal roof, dark bands of windows, shaded balconies, deep green bushes covering the foundations. Vary the angles and spacing within each group. Neutral clear contrast without haze. No ground plane, no water, no background, no sky, no large forest, no drop shadows, no people, no text, no labels, no outline. Genuine transparent alpha between buildings, around foliage and between groups.
+
 ## Sky
 
 [day-sky.webp](day-sky.webp) derives from [Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) by Greg Zaal and Jarod Guest, released under CC0 by Poly Haven. The [16K Radiance HDR](https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/16k%2B/kloofendal_48d_partly_cloudy_puresky_16k.hdr) has SHA-256 `8d19cc94c96d796e050230b1b6c745355ffcadf8fa5c32c1a649dca20e0fb88d`. The bake compresses the solar highlights so the game can light the sun separately. It preserves horizontal detail in the lowest 18° and progressively reduces vertical resolution toward the zenith. Three 4,080 × 1,344 strips with eight pixels of padding fit in a 4,096 × 4,080 texture.

@@ -7,7 +7,8 @@ export function farShore(
   positions: T.BufferAttribute,
   indices: T.BufferAttribute,
   count: number,
-  material: T.ShaderMaterial
+  trees: T.ShaderMaterial,
+  homes: T.ShaderMaterial
 ) {
   let seed = 127
   function random() {
@@ -18,6 +19,9 @@ export function farShore(
     return { points: [] as number[], colors: [] as number[], triangles: [] as number[] }
   }
   const sectors = Array.from({ length: 6 }, batch)
+  const village = batch()
+  const uvs: number[] = []
+  const plots: { x: number; z: number; width: number }[] = []
   let { points, colors, triangles } = sectors[0]
   const a = new T.Vector3(),
     b = new T.Vector3(),
@@ -29,30 +33,29 @@ export function farShore(
     points.push(p.x + x * cos - z * sin, p.y + y, p.z + x * sin + z * cos)
     colors.push(r, g, b)
   }
+  // Each pair of homes occupies one cell of a 3 x 4 cutout sheet.
+  // Sink the hedges into the bank and keep the roofline level. The
+  // planes face the lake and never turn with the camera.
   function house() {
-    const w = 2.7 + random() * 4,
-      d = 2.5 + random() * 1.5,
-      h = 2.7 + random() ** 3 * 6
-    const plaster = 30 + random() ** 1.5 * 105,
-      tile = 6 + random() * 27
     const start = points.length / 3
-    for (const z of [-d, d]) {
-      const light = z < 0 ? plaster : plaster * 0.7
-      for (const x of [-w, w]) {
-        point(x, -3, z, 18, 19, 21)
-        point(x, h, z, light, light * 0.95, light * 0.82)
+    const width = 17 + 9 * random()
+    const height = width * (0.45 + 0.08 * random())
+    const column = Math.floor(random() * 3)
+    const row = Math.floor(random() * 4)
+    const light = 158 + 93 * random()
+    // Reserve room for both halves of each cutout, including when
+    // adjacent groups face the lake at different angles.
+    for (const plot of plots) {
+      if ((plot.x - p.x) ** 2 + (plot.z - p.z) ** 2 < ((plot.width + width) / 2) ** 2) return
+    }
+    plots.push({ x: p.x, z: p.z, width })
+    for (const v of [0, 1]) {
+      for (const u of [0, 1]) {
+        point((0.5 - u) * width, height * (v - 0.13), 0, light, light, light)
+        uvs.push((column + u) / 3, (row + v) / 4)
       }
     }
-    for (const x of [-w, w]) point(x, h + 1.6, 0, tile, tile * 0.92, tile * 0.81)
-    for (const x of [-w * 0.8, w * 0.8]) {
-      point(x, h * 0.38, -d - 0.6, 9, 16, 24)
-      point(x, h * 0.73, -d - 0.6, 12, 22, 32)
-    }
-    for (const i of [
-      10, 11, 12, 12, 11, 13, 0, 1, 2, 2, 1, 3, 0, 4, 1, 4, 5, 1, 2, 3, 6, 6, 3, 7, 1, 5, 8, 3, 9, 7, 1, 8, 3, 8, 9, 3,
-      5, 7, 8, 7, 9, 8
-    ])
-      triangles.push(start + i)
+    for (const i of [0, 1, 2, 2, 1, 3]) triangles.push(start + i)
   }
   function crown() {
     const start = points.length / 3
@@ -90,10 +93,10 @@ export function farShore(
       if (p.y < 1.4 || p.y > 290 || p.z < 1100) continue
       const angle = Math.atan2(600 - p.x, p.z - 770)
       const sector = Math.floor((angle / Math.PI + 0.5) * sectors.length)
-      ;({ points, colors, triangles } = sectors[sector])
-      const village = Math.sin(23 * angle) + 0.69 * Math.sin(52 * angle)
-      const building = p.y < 13 + village * 8 && village > 0.08 && random() < 0.48
-      const yaw = angle + (building ? random() - 0.5 : 0)
+      const density = Math.sin(23 * angle) + 0.69 * Math.sin(52 * angle)
+      const building = p.y < 13 + density * 8 && density > 0.08 && random() < 0.48
+      ;({ points, colors, triangles } = building ? village : sectors[sector])
+      const yaw = angle + (building ? 0.6 * (random() - 0.5) : 0)
       cos = Math.cos(yaw)
       sin = Math.sin(yaw)
       if (building) house()
@@ -101,14 +104,16 @@ export function farShore(
     }
   }
   const group = new T.Group()
-  for (const { points, colors, triangles } of sectors) {
+  for (const buffer of [...sectors, village]) {
+    const { points, colors, triangles } = buffer
     if (!points.length) continue
     const geometry = new T.BufferGeometry()
     geometry.setAttribute('position', new T.Float32BufferAttribute(points, 3))
     geometry.setAttribute('color', new T.Uint8BufferAttribute(colors, 3, true))
+    if (buffer === village) geometry.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2))
     geometry.setIndex(triangles)
     geometry.computeBoundingBox()
-    const mesh = new T.Mesh(geometry, material)
+    const mesh = new T.Mesh(geometry, buffer === village ? homes : trees)
     mesh.renderOrder = 4
     cullByBox(mesh, geometry.boundingBox!)
     group.add(mesh)

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { mountainDetail, mountainLight } from './materials.ts'
+import { mountainDetail, mountainLight, shoreHomes } from './materials.ts'
 import { goldenHour, skylight } from './daylight.ts'
 import { farShore } from './farShore.ts'
 import { cullByBox } from './visibility.ts'
@@ -18,8 +18,14 @@ const vertexShader = `
   #ifdef USE_COLOR
     varying vec3 tint;
   #endif
+  #ifdef SHORE_HOMES
+    varying vec2 houseUV;
+  #endif
   void main() {
     point = position;
+    #ifdef SHORE_HOMES
+      houseUV=uv;
+    #endif
     #ifdef USE_COLOR
       tint=color;
     #endif
@@ -33,6 +39,10 @@ const fragmentShader = `
 
   #ifdef USE_COLOR
     varying vec3 tint;
+  #endif
+  #ifdef SHORE_HOMES
+    uniform sampler2D homes;
+    varying vec2 houseUV;
   #endif
   // Integrate an exponential density profile along the eye ray. The
   // denser aerosol layer stays in the valleys below the snowline.
@@ -61,6 +71,20 @@ const fragmentShader = `
     vec3 field = texture2D(ridgeRelief,uv,-.55).rgb;
     #ifdef USE_COLOR
     vec3 surface = tint*(.51+1.83*field.r);
+    #ifdef SHORE_HOMES
+      // At driving distance a dwelling covers only a few pixels. Bound
+      // the filter to its own cell, including the coarsest sampled mip.
+      vec2 cell = vec2(3.,4.);
+      vec2 size = vec2(textureSize(homes,0));
+      vec2 texels = houseUV*size;
+      float lod = clamp(log2(max(length(dFdx(texels)),length(dFdy(texels))))-.45,0.,3.);
+      vec2 margin = .5*exp2(ceil(lod))*cell/size;
+      vec2 local = houseUV*cell;
+      vec2 coord = (floor(local)+clamp(fract(local),margin,1.-margin))/cell;
+      vec4 home = textureLod(homes,coord,lod);
+      if (home.a < .4) discard;
+      surface *= home.rgb*1.35;
+    #endif
     #else
     // Project the crown texture obliquely to retain texture density
     // on steep faces and use a separate scale for forest compartments.
@@ -144,8 +168,15 @@ export async function mountains(scene: T.Scene) {
     vertexColors: true,
     side: T.DoubleSide
   })
+  const homeMaterial = new T.ShaderMaterial({
+    uniforms: { ...material.uniforms, homes: { value: shoreHomes } },
+    vertexShader,
+    fragmentShader,
+    vertexColors: true,
+    defines: { SHORE_HOMES: 1 }
+  })
   const mainCount = sizes.slice(0, 16).reduce((a, b) => a + b)
-  scene.add(farShore(positions, indices, mainCount, shoreMaterial))
+  scene.add(farShore(positions, indices, mainCount, shoreMaterial, homeMaterial))
 
   // The car's short-range probe can't reach the mountains. Share this
   // small transparent terrain pass with the lake, moving only after the
