@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  route,
+  wrap,
   at,
   bridges,
   frame,
@@ -142,5 +144,31 @@ test('guardrails keep the full driving surface open through bends', () => {
       const mid = a.lerp(b, 0.5)
       assert.ok(nearby(mid.x, mid.z).d >= offset - 0.2)
     }
+  }
+})
+
+test('cached route coefficients match the original spline through every segment and lap seam', () => {
+  for (const s of [...route.getLengths(), ...Array.from({ length: 12000 }, (_, i) => (i - 6000) * .783)]) {
+    assert.deepEqual(at(s), route.getPointAt(wrap(s) / length))
+  }
+})
+
+test('shortlists preserve the nearest segment on both sides of the road', () => {
+  const n = Math.ceil(length / 4)
+  const samples = route.getSpacedPoints(n)
+  for (let s = 0; s < length; s += 3.17) {
+    const { x, z } = frame(s).offset(Math.sin(s * .57) * 29)
+    let best = Infinity, station = 0
+    for (let i = 0; i < n; i++) {
+      const a = samples[i], b = samples[i + 1], dx = b.x - a.x, dz = b.z - a.z
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)))
+      const d = Math.hypot(a.x + t * dx - x, a.z + t * dz - z)
+      if (d >= best) continue
+      best = d
+      station = (i + t) * length / n
+    }
+    const p = nearby(x, z)
+    assert.ok(Math.abs(p.d - best) < 1e-10)
+    assert.ok(Math.abs(p.s - station) < 1e-9)
   }
 })

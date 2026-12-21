@@ -1,11 +1,11 @@
 import { bladeFan, bladeMaterial, curvedReach, straightIndex, type Ring } from './blades.ts'
 import { vergeFlowers } from './wildflowers.ts'
 import { fallenSpray, litterMaterial } from './litter.ts'
-import { canopyShade, shadeGLSL, leafShadows, forestGLSL, forestShadow, localShadows } from './light.ts'
+import { canopyShade, shadeGLSL, leafShadows } from './light.ts'
 import { skylight } from './daylight.ts'
 import * as T from 'three'
 import { bed, reeds, springArt, vergeArt, weeds } from './materials.ts'
-import { GrassMap, blockSize, brushVerge, grassBlocks, grassUniforms, grassVertex, landStep } from './grass.ts'
+import { type PlantingArea, bakePlanting, GrassMap, brushVerge, grassBlocks, grassUniforms, grassVertex, landStep } from './grass.ts'
 import { type Cover } from './planting.ts'
 import { NearbyBatches } from './visibility.ts'
 
@@ -24,10 +24,8 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
   material.onBeforeCompile = shader => {
     leafShadows(shader)
     shader.uniforms.canopyShade = { value: canopyShade }
-    shader.uniforms.forestShadow = { value: forestShadow }
     shader.uniforms.sunVector = skylight
     shader.uniforms.patchMap = { value: bed }
-    shader.uniforms.fadeSun = localShadows
     shader.uniforms.windTime = time
     shader.uniforms.reach = { value: reach }
     if (ring) {
@@ -42,8 +40,7 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
     shader.vertexShader =
       `
       ${shadeGLSL}
-      ${forestGLSL}
-      uniform float windTime, reach, fadeSun;
+      uniform float windTime, reach;
       uniform vec4 sunVector;
       uniform sampler2D patchMap;
       ${ring ? grassUniforms : 'attribute vec4 root, span;'}
@@ -153,7 +150,7 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
       tint = mix(tint,vec3(1.27,1.35,1.29),flower*t);
       tint *= (1.-.58*shade);
       float back = max(0.,dot(normalize(root.xyz-cameraPosition),sunVector.xyz));
-      sunlit = (1.-.86*fadeSun*smoothstep(37.,57.,eyeDistance)*crownShadow(root.xyz))*(1.+.82*t*back*back);
+      sunlit = 1.+.82*t*back*back;
       ${ring ? `
         vec3 tilt = normalize(vec3(-slope.x,1.75,-slope.y));
         vNormal = normalMatrix * tilt;
@@ -222,16 +219,17 @@ function meadowMaterial(time: { value: number }, reach: number, ring?: Ring) {
 
 type Tile = { roots: number[]; spans: number[]; bounds: T.Box3 }
 
-// Only the visible block addresses change. All planting stays on the GPU.
+// Only send candidate cells. The GPU still places and animates each root.
 function grassRings(scene: T.Scene, time: { value: number }, map: GrassMap, outer: boolean) {
   const { grid, origin } = map
+  const layers: PlantingArea[] = []
   const plane = new T.PlaneGeometry()
   for (let i = 0; i < 4; i++) plane.attributes.normal.setXYZ(i, 0, 1, 0)
   const meshes: ((eye: T.Vector3, frustum: T.Frustum, edge: number) => void)[] = []
   function layer(spacing: number, previous: number, reach: number, fan: T.BufferGeometry,
     material: (reach: number, ring: Ring) => T.Material) {
-    const { blocks, collect } = grassBlocks(map, spacing, reach, fan === plane ? 4 : 2, previous)
-    const offsets = new T.InstancedBufferAttribute(blocks, 2, false, blockSize ** 2)
+    const { roots, populate } = grassBlocks(map, spacing, reach, fan === plane ? 4 : 2, previous, layers)
+    const offsets = new T.InstancedBufferAttribute(roots, 2)
     offsets.setUsage(T.DynamicDrawUsage)
     const geometry = new T.InstancedBufferGeometry()
     geometry.index = fan.index
@@ -246,8 +244,8 @@ function grassRings(scene: T.Scene, time: { value: number }, map: GrassMap, oute
     meshes.push((eye, frustum, edge) => {
       mesh.visible = eye.y < reach + map.highest && (!outer || edge < reach)
       if (!mesh.visible) return
-      const count = collect(eye, frustum)
-      geometry.instanceCount = count * offsets.meshPerAttribute
+      const count = populate(eye, frustum)
+      geometry.instanceCount = count
       mesh.visible = count > 0
       if (!count) return
       offsets.clearUpdateRanges()
@@ -265,6 +263,7 @@ function grassRings(scene: T.Scene, time: { value: number }, map: GrassMap, oute
   layer(.87, 25, 82, plane, flowers)
   layer(1.62, 82, 169, plane, flowers)
   if (!outer) layer(1.24, 0, 26, fallenSpray(), litterMaterial)
+  bakePlanting(map, layers)
   return (eye: T.Vector3, frustum: T.Frustum) => {
     const edge = Math.min(eye.x + 240, 1680 - eye.x, eye.z + 240, 960 - eye.z)
     for (const update of meshes) update(eye, frustum, edge)

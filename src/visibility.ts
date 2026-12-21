@@ -1,5 +1,81 @@
 import * as T from 'three'
 
+// All vertices of these static meshes are already in world space. A
+// sphere around a long rail or a stand of trees can fill a whole probe
+// face even when every vertex lies below it.
+const staticBoxes = new WeakMap<T.Mesh, T.Box3>()
+export function cullByBox(mesh: T.Mesh, bounds: T.Box3) {
+  staticBoxes.set(mesh, bounds)
+  mesh.intersectsFrustum = frustum => frustum.intersectsBox(bounds)
+}
+
+// Build after scene assembly, on the first reflection. Keep whole subtrees
+// so group visibility, live materials and animated transforms still apply.
+// The views borrow references only. Reparenting would break the main pass.
+export function reflectionView(scene: T.Scene, layer: number, far?: number) {
+  const view = new T.Scene()
+  view.matrixAutoUpdate = false
+  const shared: T.Object3D[] = []
+  const regions = new Map<number, T.Object3D[]>()
+  const cell = (x: number) => Math.floor(x / 64)
+  for (const root of scene.children) {
+    let included = false
+    root.traverse(node => { if (node.layers.isEnabled(layer)) included = true })
+    if (!included) continue
+    const box = root instanceof T.Mesh && !root.children.length && staticBoxes.get(root)
+    if (!far || !box) {
+      shared.push(root)
+      continue
+    }
+    // A world-aligned 90° cube face extends at most 'far' along either
+    // horizontal axis, including its diagonal corners. Round outwards.
+    for (let z = cell(box.min.z - far); z <= cell(box.max.z + far); z++)
+      for (let x = cell(box.min.x - far); x <= cell(box.max.x + far); x++) {
+        const key = x + 1024 * z
+        if (!regions.has(key)) regions.set(key, [])
+        regions.get(key)!.push(root)
+      }
+  }
+  for (const list of regions.values()) list.push(...shared)
+  return (eye: T.Vector3) => {
+    view.fog = scene.fog
+    view.children = regions.get(cell(eye.x) + 1024 * cell(eye.z)) ?? shared
+    return view
+  }
+}
+
+// Split an indexed Grid after computing normals and any displacement.
+// Only the draw ranges and bounds are new. Adjacent runs share the same
+// vertices and index buffer, and the original stays intact for picking.
+export function splitRibbon(source: T.Mesh, columns: number, rows: number) {
+  const parent = source.parent!
+  const index = source.geometry.index!
+  const attributes = source.geometry.attributes
+  const point = new T.Vector3()
+  const step = rows * (columns - 1) * 6
+  const parts: T.Mesh[] = []
+  parent.remove(source)
+  for (let start = 0; start < index.count; start += step) {
+    const end = Math.min(start + step, index.count)
+    const bounds = new T.Box3()
+    for (let i = start; i < end; i++)
+      bounds.expandByPoint(point.fromBufferAttribute(attributes.position, index.getX(i)))
+
+    const section = new T.BufferGeometry()
+    section.attributes = { ...attributes }
+    section.setIndex(index)
+    section.setDrawRange(start, end - start)
+    section.boundingBox = bounds
+    section.boundingSphere = bounds.getBoundingSphere(new T.Sphere())
+    const part = source.clone(false)
+    part.geometry = section
+    cullByBox(part, bounds)
+    parent.add(part)
+    parts.push(part)
+  }
+  return parts
+}
+
 type Batch = {
   mesh: T.Mesh
   bounds: T.Box3

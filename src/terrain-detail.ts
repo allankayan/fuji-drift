@@ -1,3 +1,4 @@
+import { cullByBox } from './visibility.ts'
 import type * as T from 'three'
 
 // Collapse flat 2x2 patches seen across the valley. Keep every tile edge
@@ -46,6 +47,7 @@ export function terrainDetail(tile: T.Mesh, stride: number) {
   const fineCount = fine.count, coarseCount = coarse.length
   g.setIndex([...fine.array, ...coarse])
   g.computeBoundingBox()
+  cullByBox(tile, g.boundingBox!)
   tile.onBeforeRender = (_, scene, camera) => {
     const far = scene.fog && g.boundingBox!.distanceToPoint(camera.position) > 420
     g.setDrawRange(far ? fineCount : 0, far ? coarseCount : fineCount)

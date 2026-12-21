@@ -15,7 +15,10 @@ const roadShade = new T.WebGLArrayRenderTarget(256, height, strips, {
   minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter
 })
 
-export function bakeRoadShadow(renderer: T.WebGLRenderer, scene: T.Scene, sun: T.DirectionalLight, geometry: T.BufferGeometry) {
+export function bakeRoadShadow(
+  renderer: T.WebGLRenderer, scene: T.Scene, sun: T.DirectionalLight, geometry: T.BufferGeometry,
+  capture?: () => void
+) {
   // Only the unwrapped road is visible to the bake camera. The shadow
   // camera still draws the ordinary layer, with the original depth masks.
   const layer = 3
@@ -51,6 +54,7 @@ export function bakeRoadShadow(renderer: T.WebGLRenderer, scene: T.Scene, sun: T
     roadShade.texture.mipmapsAutoUpdate = i === strips - 1
     renderer.setRenderTarget(roadShade, i)
     renderer.render(scene, camera)
+    capture?.()
   }
   renderer.setRenderTarget(null)
   sun.shadow.camera.layers.disable(layer)

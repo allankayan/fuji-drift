@@ -89,6 +89,7 @@ test('roadside flowers switch independently and keep their colour and transform 
   const colors = transforms.map((_, i) => new Color(i / 4, .5, 1))
   const update = flowerLevels(scene, plant, new MeshLambertMaterial(), transforms, colors, 58)
   const levels = scene.children as InstancedMesh[]
+  assert.deepEqual(levels.map(m => m.count), [0, transforms.length, 0], 'all flowers cast before camera culling')
   const state = () => levels.map(mesh => {
     assert.equal(mesh.visible, mesh.count > 0)
     return Array.from({ length: mesh.count }, (_, i) => {

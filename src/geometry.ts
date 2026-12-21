@@ -1,7 +1,7 @@
 import { seedlings, cabbage, harvested, greenOnions, vine, fruit, fruitSkin } from './crops.ts'
 import { gableCrest,rolledCaps,tileCourses, tilesAcross } from './kawara.ts'
-import { NearbyBatches, transition } from './visibility.ts'
-import { leafShadows, woodlandLight } from './light.ts'
+import { cullByBox, NearbyBatches, transition } from './visibility.ts'
+import { leafShadows } from './light.ts'
 import { foldedLeaves } from './leaflets.ts'
 import { TreeDetail } from './treeDetail.ts'
 import { coarseWood, woodMaterial, woodRange } from './treeWood.ts'
@@ -394,7 +394,6 @@ function sway(shader: T.WebGLProgramParametersWithUniforms) {
 function leafLight(shader: T.WebGLProgramParametersWithUniforms) {
   sway(shader)
   leafShadows(shader)
-  woodlandLight(shader, true)
   const varying = 'varying vec3 leafLight;\n'
   shader.vertexShader =
     varying +
@@ -725,7 +724,6 @@ const shoots = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSid
 shoots.onBeforeCompile = shader => {
   sway(shader)
   leafShadows(shader)
-  woodlandLight(shader)
   shader.vertexShader = 'attribute vec3 bend;\n' + shader.vertexShader.replace(
     '#include <begin_vertex>', `
       #include <begin_vertex>
@@ -1103,7 +1101,7 @@ export class Props {
   private object = new T.Object3D()
   private contacts = new Grid(9)
 
-  // The moving sun map cannot resolve the foot of a post or a plant pot.
+  // The landscape shadow map cannot resolve the foot of a post or a plant pot.
   // Bake their soft contact patches onto the same triangles as the ground,
   // then multiply the patches into the lit surface in a single draw.
   contact(x: number, z: number, rx: number, rz: number, yaw = 0, opacity = 0.87) {
@@ -1230,7 +1228,9 @@ export class Props {
       // once, then use a tight sphere around the entire stand.
       mesh.computeBoundingBox()
       const padding = shape === 'loosePetal' || shape === 'buttress' ? 4 : .24
-      mesh.boundingSphere = mesh.boundingBox!.expandByScalar(padding).getBoundingSphere(new T.Sphere())
+      const bounds = mesh.boundingBox!.expandByScalar(padding)
+      mesh.boundingSphere = bounds.getBoundingSphere(new T.Sphere())
+      cullByBox(mesh, bounds)
       mesh.receiveShadow = true
       if (reach) {
         mesh.material = transition(material, reach)

@@ -1,7 +1,7 @@
 import { renderScale } from './resolution.ts'
 import { filmFormat, lens } from './lens.ts'
-import { reflectRoad, reflections } from './reflections.ts'
-import { valley, softenBoundary, localShadows, aimSun, drivingSpan, shadowCovers } from './light.ts'
+import { reflections } from './reflections.ts'
+import { valley } from './light.ts'
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { uploadArtwork, carShadow, roadReflection } from './materials.ts'
@@ -30,7 +30,7 @@ import { sound } from './sound.ts'
 import { moorings } from './boats.ts'
 import { harbourMirror } from './lake.ts'
 import { reflectionLayer } from './jetty.ts'
-import { bakeRoadShadow } from './roadShadow.ts'
+import { bakeSunlight } from './landscapeShadow.ts'
 import { daylight, sunDirection } from './daylight.ts'
 
 const canvas = document.querySelector('canvas')!
@@ -42,7 +42,6 @@ renderer.shadowMap.autoUpdate = false
 const scene = new T.Scene()
 const sun = new T.DirectionalLight(0xfff0d7, 3.55)
 sun.castShadow = true
-sun.shadow.mapSize.set(3072, 3072)
 sun.shadow.radius = .94
 sun.shadow.bias = -0.00015
 sun.shadow.normalBias = 0.065
@@ -59,7 +58,6 @@ T.MathUtils.seededRandom(34)
 const props = new Props()
 const time = landscape(scene, props)
 const roadMesh = roads(scene, props)
-reflectRoad(scene, roadMesh)
 places(scene, props)
 plant(props)
 const flutter = petals(scene,roadMesh.geometry)
@@ -78,13 +76,13 @@ const [vehicle, floatBoats] = await Promise.all([
   loading.textContent = 'Could not load the scene. Reload to try again.'
   throw error
 })
-bakeRoadShadow(renderer, scene, sun, roadMesh.geometry)
 scene.add(vehicle.car)
 const dust = gravelDust(scene,roadMesh.geometry)
 const audio = sound()
 const gear = document.querySelector('#gear')!
 const drawShadow = carShadow(vehicle.car, sunDirection)
-softenBoundary(scene)
+floatBoats(0, new V())
+bakeSunlight(renderer, scene, sun, roadMesh.geometry)
 
 const camera = new T.PerspectiveCamera(28, 1, 0.25, 11000)
 const controls = new OrbitControls(camera, canvas)
@@ -126,17 +124,6 @@ let mode: 'map' | 'route' | 'view' | 'drive' | 'replay' = 'map',
   playing = false,
   heading = 0,
   pitch = 0
-let shadowSize = 0
-function lights() {
-  localShadows.value = mode === 'map' ? 0 : 1
-  const big = mode === 'map' && controls.getDistance() > 660
-  const p = mode === 'map' ? controls.target : camera.position
-  const span = big ? 1010 : mode === 'view' && lookoutDistance(p) < 10 ? 32 : drivingSpan
-  if (span === shadowSize && shadowCovers(sun.target.position, p, span)) return
-  shadowSize = span
-  aimSun(sun, p, span)
-  renderer.shadowMap.needsUpdate = true
-}
 let baseFov = camera.fov
 function fit() {
   camera.aspect = innerWidth / innerHeight
@@ -282,8 +269,15 @@ function seekReplay(seconds: number) {
   playback(false)
   showReplay(seconds)
 }
+// One recording per built-in driver profile. Keep the 120 Hz snapshots
+// on first use so switching back to a lap never reruns its simulation.
+const recordings = new Map<typeof replays[number], ReturnType<typeof recordLap>>()
 function watchLap(profile = replays[0], start = 0) {
-  replay = recordLap(profile)
+  replay = recordings.get(profile)
+  if (!replay) {
+    replay = recordLap(profile)
+    recordings.set(profile, replay)
+  }
   change('replay')
   title.textContent = profile.name
   rate = 1
@@ -551,7 +545,6 @@ function positionCamera() {
   skyLight.intensity = 1.36 - 0.38 * shade + 0.24 * ridge
   scene.fog = mode === 'map' ? null : fog
   daylight(camera.position,mode!=='map')
-  lights()
 }
 
 function launch() {

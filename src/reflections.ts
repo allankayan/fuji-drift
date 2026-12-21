@@ -1,10 +1,11 @@
+import { cullByBox, reflectionView, splitRibbon } from './visibility.ts'
 import { roadLighting } from './roadShadow.ts'
 import * as T from 'three'
 
 // The real road samples the probe. Draw a diffuse copy into it so downward
 // rays pick up the local pavement and dappled sun, without
 // ever binding the active colour attachment as a shader input.
-export function reflectRoad(scene: T.Scene, surface: T.Mesh) {
+export function renderRoad(scene: T.Scene, surface: T.Mesh, columns: number) {
   const diffuse = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
   diffuse.onBeforeCompile = shader => {
     roadLighting(shader)
@@ -16,9 +17,14 @@ export function reflectRoad(scene: T.Scene, surface: T.Mesh) {
         vColor.rgb *= .82 + .18*smoothstep(1.,5.,abs(uv.x));
       `)
   }
-  const strip = new T.Mesh(surface.geometry, diffuse)
-  strip.layers.set(1)
-  scene.add(strip)
+
+  // The main view and the probe cull each section independently.
+  for (const part of splitRibbon(surface, columns, 128)) {
+    const reflection = new T.Mesh(part.geometry, diffuse)
+    reflection.layers.set(1)
+    cullByBox(reflection, part.geometry.boundingBox!)
+    scene.add(reflection)
+  }
 }
 
 // Layer 1 excludes the car, spray, grass and the water pass.
@@ -26,7 +32,9 @@ export function reflections(renderer: T.WebGLRenderer, scene: T.Scene, sky: T.Me
   const target = new T.WebGLCubeRenderTarget(256, {
     colorSpace: T.SRGBColorSpace, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter
   })
-  const probe = new T.CubeCamera(0.35, 115, target)
+  const far = 115
+  const probe = new T.CubeCamera(0.35, far, target)
+  let select: ReturnType<typeof reflectionView> | undefined
   probe.layers.set(1)
   probe.coordinateSystem = renderer.coordinateSystem
   probe.updateCoordinateSystem()
@@ -36,9 +44,9 @@ export function reflections(renderer: T.WebGLRenderer, scene: T.Scene, sky: T.Me
   const sides = [0, 4, 1, 5, 3]
   let next = 0
   let remaining = 0
-  function draw(face: number) {
+  function draw(view: T.Scene, face: number) {
     renderer.setRenderTarget(target, face)
-    renderer.render(scene, probe.children[face] as T.Camera)
+    renderer.render(view, probe.children[face] as T.Camera)
   }
   return {
     texture: target.texture,
@@ -51,25 +59,24 @@ export function reflections(renderer: T.WebGLRenderer, scene: T.Scene, sky: T.Me
       if (!(anchor instanceof T.Camera)) probe.position.y += 1.4
       probe.updateMatrixWorld()
       sky.position.copy(probe.position)
-      const pending = renderer.shadowMap.needsUpdate
-      renderer.shadowMap.needsUpdate = false
+      select ??= reflectionView(scene, 1, far)
+      const view = select(probe.position)
       if (distance > 14 ** 2) {
-        probe.update(renderer, scene)
+        probe.update(renderer, view)
         remaining = 0
       } else {
         if (moved) {
           // Generate the mip chain once, after both faces are complete.
           target.texture.mipmapsAutoUpdate = false
-          draw(2)
+          draw(view, 2)
           target.texture.mipmapsAutoUpdate = true
           remaining = sides.length
         }
-        draw(sides[next])
+        draw(view, sides[next])
         next = (next + 1) % sides.length
         remaining--
         renderer.setRenderTarget(null)
       }
-      renderer.shadowMap.needsUpdate = pending
     }
   }
 }

@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { brushVerge, grassRoot, grassUniforms } from './grass.ts'
-import { canopyShade, forestGLSL, forestShadow, localShadows, leafShadows, shadeGLSL } from './light.ts'
+import { canopyShade, leafShadows, shadeGLSL } from './light.ts'
 import { skylight } from './daylight.ts'
 
 export type Ring = { grid: T.DataTexture; origin: T.Vector3; layout: T.Vector2 }
@@ -64,12 +64,9 @@ export function bladeMaterial(time: { value: number }, reach: number, ring?: Rin
       shader.uniforms.groundGrid = { value: ring.grid }
       shader.uniforms.gridOrigin = { value: ring.origin }
       shader.uniforms.ring = { value: ring.layout }
-      shader.uniforms.forestShadow = { value: forestShadow }
-      shader.uniforms.fadeSun = localShadows
     }
-    const varyings = 'varying vec3 pigment; varying float transmission, sunlight;\n'
+    const varyings = 'varying vec3 pigment; varying float transmission;\n'
     shader.vertexShader = varyings + shadeGLSL + `
-      ${ring ? forestGLSL + 'uniform float fadeSun;' : ''}
       uniform float windTime, reach;
       uniform vec4 sunVector;
       attribute vec4 blade;
@@ -131,13 +128,6 @@ export function bladeMaterial(time: { value: number }, reach: number, ring?: Rin
       transmission *= 1.-.57*far;
       pigment = mix(straw,tip,t*(1.46-.46*t))
                 * (.76+.23*blade.w+.12*gust+.27*tone)*(1.-.48*shade);
-      sunlight = 1.;
-      ${ring ? `
-        if (dist>37.) {
-          float dim = fadeSun*smoothstep(37.,57.,dist)*crownShadow(root.xyz);
-          sunlight -= .88*dim;
-        }
-      ` : ''}
     `)
     brushVerge(shader)
     shader.fragmentShader = varyings + shader.fragmentShader
@@ -145,7 +135,7 @@ export function bladeMaterial(time: { value: number }, reach: number, ring?: Rin
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);')
       .replace('#include <lights_fragment_end>', `
         #include <lights_fragment_end>
-        reflectedLight.directDiffuse *= sunlight*(1.+vec3(1.65,1.32,.54)*transmission);
+        reflectedLight.directDiffuse *= (1.+vec3(1.65,1.32,.54)*transmission);
       `)
   }
   return mat

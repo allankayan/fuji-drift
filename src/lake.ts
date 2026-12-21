@@ -1,3 +1,4 @@
+import { reflectionView } from './visibility.ts'
 import * as T from 'three'
 import { piers } from './map.ts'
 import { reflectionLayer } from './jetty.ts'
@@ -18,6 +19,7 @@ export const waterLight = {
 }
 
 export function harbourMirror(renderer: T.WebGLRenderer, scene: T.Scene) {
+  let select: ReturnType<typeof reflectionView> | undefined
   const mirror = new T.PerspectiveCamera()
   mirror.layers.set(reflectionLayer)
   const plane = new T.Plane()
@@ -61,15 +63,13 @@ export function harbourMirror(renderer: T.WebGLRenderer, scene: T.Scene) {
     e[14] = clip.w
     mirror.projectionMatrixInverse.copy(projection).invert()
     waterLight.projectReflection.value.multiplyMatrices(projection, mirror.matrixWorldInverse)
-    const alpha = renderer.getClearAlpha(),
-      pending = renderer.shadowMap.needsUpdate
-    renderer.shadowMap.needsUpdate = false
+    const alpha = renderer.getClearAlpha()
     renderer.setClearAlpha(0)
     renderer.setRenderTarget(reflection)
-    renderer.render(scene, mirror)
+    select ??= reflectionView(scene, reflectionLayer)
+    renderer.render(select(point), mirror)
     renderer.setRenderTarget(null)
     renderer.setClearAlpha(alpha)
-    renderer.shadowMap.needsUpdate = pending
   }
 }
 

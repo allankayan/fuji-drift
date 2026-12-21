@@ -1,3 +1,4 @@
+import { renderRoad } from './reflections.ts'
 import { expansionJoint, viaduct } from './viaduct.ts'
 import { roadsides } from './roadsides.ts'
 import { relief } from './ride.ts'
@@ -219,5 +220,6 @@ export function roads(scene: T.Scene, props: Props) {
     for (const end of [-half,half]) expansionJoint(props,s+end)
   }
   roadsides(scene, props)
+  renderRoad(scene, roadMesh, road.columns)
   return roadMesh
 }

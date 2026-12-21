@@ -1,7 +1,6 @@
 import { orchards } from './orchard.ts'
-import {treeShade} from './homesteads.ts'
 import { yardTrees } from './gardens.ts'
-import { castShade, projectCrown } from './light.ts'
+import { castShade } from './light.ts'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { cherryWood } from './materials.ts'
@@ -234,8 +233,6 @@ function grow(props: Props, tree: Tree) {
   const { x, y, z, h, species, angle, detail } = tree
   const cedar = species === 'cedar',
     cherry = species === 'cherry'
-  treeShade(x,z,h,cedar)
-  projectCrown(x, y, z, h, cedar)
   castShade(x, z, h * 0.63, 0.46)
   castShade(x, z, h * 0.145, 0.84)
   const diameter = h * (cedar ? (detail ? 0.044 : 0.046) : cherry ? 0.095 + 0.02 * random() : 0.068)

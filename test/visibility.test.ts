@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { transition } from '../src/visibility.ts'
-import { localShadows, softenBoundary } from '../src/light.ts'
+import { installDetail } from '../src/landscapeShadow.ts'
 import { facade, surroundings } from '../src/architecture.ts'
 
 // Check the installed Three.js shader chunks so that an upstream rename
@@ -33,7 +33,7 @@ test('near and far plants share an instance-based fade with complementary covera
   assert.equal(compile(base).uniforms.reach, undefined)
 })
 
-test('shared leaf materials apply the shadow boundary once, without losing the detail fade', () => {
+test('shared leaf materials install static shadows once without losing the detail fade', () => {
   const root = new T.Scene()
   const source = new T.MeshLambertMaterial()
   const leaf = transition(source, 90)
@@ -42,13 +42,15 @@ test('shared leaf materials apply the shadow boundary once, without losing the d
     mesh.receiveShadow = true
     root.add(mesh)
   }
-  softenBoundary(root)
+  const lookup = new T.Texture()
+  const depth = new T.DepthTexture(32, 32)
+  installDetail(root, lookup, depth)
   const shader = compile(leaf)
   assert.equal(shader.uniforms.reach.value, 90)
-  assert.equal(shader.uniforms.localShadows, localShadows)
-  assert.equal(shader.fragmentShader.split('uniform float localShadows;').length, 2)
-  assert.match(shader.fragmentShader, /if \(directionalLightShadow.shadowIntensity > 0.\)\s+directLight.color/)
-  assert.match(shader.fragmentShader, /shadowIntensity \*= 1.-localShadows/)
+  assert.equal(shader.uniforms.shadowTiles.value, lookup)
+  assert.equal(shader.uniforms.fineDepth.value, depth)
+  assert.equal(shader.fragmentShader.split('float landscapeShadow(').length, 2)
+  assert.match(shader.fragmentShader, /#define getShadow landscapeShadow/)
 })
 
 test('each facade uses its own pane mask and shares the existing reflection probe', () => {

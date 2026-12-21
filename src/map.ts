@@ -170,7 +170,46 @@ export const route = new CatmullRomCurve3(
 route.arcLengthDivisions = 6000
 export const length = route.getLength()
 export const wrap = (s: number) => MathUtils.euclideanModulo(s, length)
-export const at = (s: number) => route.getPointAt(wrap(s) / length)
+
+// The closed centripetal spline never moves. Retain the cubic for each
+// knot interval in double precision. Keep Three's parameterization and
+// evaluation order so the 120 Hz physics and recorded laps agree exactly.
+const spans = route.points.map((p, i, points) => {
+  const n = points.length
+  const a = points[(i + n - 1) % n], q = points[(i + 1) % n], b = points[(i + 2) % n]
+  const before = a.distanceToSquared(p) ** .25
+  const dt = p.distanceToSquared(q) ** .25
+  const after = q.distanceToSquared(b) ** .25
+  function cubic(axis: 'x' | 'y' | 'z') {
+    const start = p[axis], end = q[axis], delta = (end - start) / dt
+    const m = ((start - a[axis]) / before - (end - a[axis]) / (before + dt) + delta) * dt
+    const k = (delta - (b[axis] - start) / (dt + after) + (b[axis] - end) / after) * dt
+    return [start, m, -3 * start + 3 * end - 2 * m - k, 2 * start - 2 * end + m + k]
+  }
+  return { x: cubic('x'), y: cubic('y'), z: cubic('z') }
+})
+
+// Start at the arc sample just before each whole unit of distance.
+// Interpolate within the original arc table, including across the seam.
+const arcs = route.getLengths()
+const firstArc = new Uint16Array(Math.ceil(length))
+for (let s = 0, i = 0; s < firstArc.length; s++) {
+  while (arcs[i + 1] <= s) i++
+  firstArc[s] = i
+}
+export function at(s: number) {
+  const distance = (wrap(s) / length) * length
+  if (distance === length) return route.points[0].clone()
+  let i = firstArc[Math.floor(distance)]
+  while (arcs[i + 1] <= distance) i++
+  const f = (distance - arcs[i]) / (arcs[i + 1] - arcs[i])
+  const p = spans.length * ((i + f) / (arcs.length - 1))
+  const j = Math.floor(p)
+  const span = spans[j % spans.length]
+  const t = p - j, t2 = t * t, t3 = t2 * t
+  const value = (c: number[]) => c[0] + c[1] * t + c[2] * t2 + c[3] * t3
+  return new Vector3(value(span.x), value(span.y), value(span.z))
+}
 export function frame(s: number) {
   const p = at(s),
     dir = at(s + 0.5)
@@ -197,18 +236,38 @@ for (let n = 0; n < count; n++) {
       cells.get(k)!.push(n)
     }
 }
+// Narrow the original 48-unit bins. Distance to a segment changes by at
+// most the displacement of the query, so a lead of one tile diagonal at
+// its centre cannot be overturned anywhere inside. Preserve ties in order.
+const tile = cell / 8
+const segments = samples.slice(0, count).map((a, n) => {
+  const b = samples[n + 1], dx = b.x - a.x, dz = b.z - a.z
+  return { a, b, dx, dz, square: dx * dx + dz * dz, n }
+})
+const candidates = new Map<number, typeof segments>()
+for (const [id, indices] of cells) {
+  const z = Math.round(id / 1024), x = id - 1024 * z
+  const group = indices.map(n => segments[n])
+  for (let j = z * 8; j < z * 8 + 8; j++)
+    for (let i = x * 8; i < x * 8 + 8; i++) {
+      const px = (i + .5) * tile, pz = (j + .5) * tile
+      const distances = group.map(({ a, dx, dz, square }) => {
+        const t = clamp(((px - a.x) * dx + (pz - a.z) * dz) / square, 0, 1)
+        return Math.hypot(a.x + t * dx - px, a.z + t * dz - pz)
+      })
+      const limit = Math.min(...distances) + Math.SQRT2 * tile + 1e-8
+      candidates.set(key(i, j), group.filter((_, n) => distances[n] <= limit))
+    }
+}
+cells.clear()
 export function nearby(x: number, z: number) {
   let best = Infinity,
     s = 0,
     y = 0
-  const indices = cells.get(key(Math.floor(x / cell), Math.floor(z / cell)))
-  if (indices)
-    for (const n of indices) {
-      const a = samples[n],
-        b = samples[n + 1],
-        dx = b.x - a.x,
-        dz = b.z - a.z
-      const t = clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1)
+  const group = candidates.get(key(Math.floor(x / tile), Math.floor(z / tile)))
+  if (group)
+    for (const { a, b, dx, dz, square, n } of group) {
+      const t = clamp(((x - a.x) * dx + (z - a.z) * dz) / square, 0, 1)
       const d = (a.x + t * dx - x) ** 2 + (a.z + t * dz - z) ** 2
       if (d < best) {
         best = d

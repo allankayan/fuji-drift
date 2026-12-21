@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { crownForms, crownGeometry, type CrownForm } from './treeCrowns.ts'
-import { woodlandLight, leafShadows } from './light.ts'
+import { leafShadows } from './light.ts'
 import { coverage } from './visibility.ts'
 
 // The existing, lighter meshes still supply the cached sun mask and the
@@ -124,7 +124,6 @@ function foliage(art: Artwork, windTime: {value: number}, level: 0 | 1) {
     shader.uniforms.bark = {value: art.bark}
     shader.uniforms.pearLeaf = {value: art.pearLeaf}
     leafShadows(shader)
-    woodlandLight(shader, true)
     const varying = 'varying float part; varying vec3 crownNormal;\n'
     shader.vertexShader = varying + 'attribute vec3 growth; uniform float windTime;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', `

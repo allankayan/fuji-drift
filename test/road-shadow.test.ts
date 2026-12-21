@@ -1,8 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import { chaseCamera, chasePose } from '../src/chase.ts'
-import { aimSun, drivingSpan, shadowCovers } from '../src/light.ts'
 import { frame, length } from '../src/map.ts'
 import { bakeRoadShadow, roadLighting } from '../src/roadShadow.ts'
 
@@ -12,25 +10,6 @@ function project(sun: T.DirectionalLight) {
   sun.shadow.updateMatrices(sun)
   return sun.shadow.matrix
 }
-
-test('reusing the local sun map still covers the full shadow fade around the chase camera', () => {
-  const camera = new T.PerspectiveCamera(47.5, 16 / 9, .24, 11000)
-  const sun = new T.DirectionalLight()
-  sun.shadow.mapSize.set(3072, 3072)
-  let redraws = 0
-  for (let s = 0; s < length; s += .5) {
-    chaseCamera(camera, chasePose(s), 0, 0, .84)
-    if (!shadowCovers(sun.target.position, camera.position, drivingSpan)) {
-      aimSun(sun, camera.position, drivingSpan)
-      project(sun)
-      redraws++
-    }
-    const p = camera.position.clone().applyMatrix4(sun.shadow.matrix)
-    const clearance = Math.min(p.x, p.y, 1 - p.x, 1 - p.y) * 2 * drivingSpan
-    assert.ok(clearance > 57, 'the entire near shadow must fit at station ' + s)
-  }
-  assert.ok(redraws < 130, 'the old radial threshold needed 147 redraws')
-})
 
 test('the bake covers both road edges and filters across strip boundaries, including the lap join', () => {
   const scene = new T.Scene()

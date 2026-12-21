@@ -98,8 +98,8 @@ export function landscape(scene: T.Scene, props: Props) {
       const tint = color(Math.abs(j) > 2 ? 0x4d8177 : 0x275659, 0.85 + random() * 0.3)
       stream.add(x, water(z) + 0.04, z, tint.lerp(color(0x688d85), smooth(z, 917, 945)), width(z) - Math.abs(x-river(z)), x-river(z))
     }
-  // The main shadow camera doesn't reach the landings from the road.
-  // Keep the hulls and decking grounded even in the distant chase views.
+  // Water has its own shader. Keep the hulls and decking grounded even
+  // in the distant chase views.
   const contacts = piers.flatMap(({ x, z, end, boats }) => [
     new T.Vector4(x, (z + end) / 2, halfWidth, (end - z) / 2),
     new T.Vector4(x + 3.82, end + 2, 3*halfWidth, 2),
@@ -350,7 +350,7 @@ export function landscape(scene: T.Scene, props: Props) {
     const inStream = !lakeSide && Math.abs(x - river(z)) < width(z) + 1
     const y = inStream ? Math.max(water(z) - 0.4, terrainY) : terrainY
     // Bed the river stones into the bank. Stamp the contact into the
-    // skylight field too, beyond the range of the cached sun shadow.
+    // skylight field too, so it remains visible under the canopy.
     if (village) {
       castShade(x, z, 1.65 * r, .96)
       castShade(x - .29 * r, z - .33 * r, 1.14 * r, .9)

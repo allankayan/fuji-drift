@@ -149,3 +149,41 @@ test('each grass blade tapers from a rooted pair to a single tip at both detail 
     }
   }
 })
+
+test('planting masks retain narrow gaps and signed cell addresses in every quadrant', () => {
+  for (const step of [2.5, 20]) {
+    const grid = new GrassMap(-2 * step, -2 * step, step, 5, 5)
+    for (let x = -2; x <= 2; x++)
+      for (let z = -2; z <= 2; z++)
+        grid.set(x * step, z * step, 4 + .4 * x + z, z === -2 ? dirt : lawn, (x + .4) * step)
+    grid.clear(step * .75, 0, step * .33, step * 2, .14, true)
+    const spacing = step / 9
+    const { roots, populate } = grassBlocks(grid, spacing, 4 * step, 2)
+    const eye = new Vector3(0, 4, 0)
+    const count = populate(eye, new Frustum().setFromProjectionMatrix(new Matrix4().makeScale(.01, .01, .01)))
+    const kept = new Set<string>()
+    for (let i = 0; i < count * 2; i += 2) kept.add(roots[i] + ',' + roots[i + 1])
+    assert.equal(kept.size, count)
+    let valid = 0
+    for (let i = -18; i < 18; i++)
+      for (let j = -18; j < 18; j++) {
+        for (const [a, b] of [[.07, .93], [.93, .07], [.5, .5]]) {
+          if (!grid.canPlant((i + a) * spacing, (j + b) * spacing, .12)) continue
+          assert.ok(kept.has(i + ',' + j), 'missing cell ' + [i, j, step])
+          valid++
+        }
+      }
+    assert.ok(valid > 100)
+  }
+})
+
+test('the terrain and hill planting tables together stay below 21 MB', () => {
+  const maps = [new GrassMap(-240, -240, 2.5, 769, 481), new GrassMap(-1196, -1140, 20, 193, 105)]
+  let total = 0
+  for (const map of maps) {
+    const spacings = [.218, .41, .59, 1.02, 1.78, .87, 1.62]
+    if (map === maps[0]) spacings.push(1.24)
+    for (const spacing of spacings) total += grassBlocks(map, spacing, 1, 2, 0, []).bytes
+  }
+  assert.ok(total < 21_000_000)
+})

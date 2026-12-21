@@ -152,7 +152,7 @@ export function sunflower(tilt: number, phase: number) {
 
 // A field uses three compact instance lists and one static billboard batch.
 // Only repack when the eye moves. Frustum culling still applies on rotation,
-// and flowers behind the car can cast into the road's cached sun map.
+// Before the first cull, use the medium geometry for the static sun bake.
 export function flowerLevels(parent: T.Object3D, plant: ReturnType<typeof sunflower>, material: T.Material,
                              matrices: T.Matrix4[], colors: T.Color[], reach: number) {
   const bounds = new T.Box3()
@@ -169,6 +169,11 @@ export function flowerLevels(parent: T.Object3D, plant: ReturnType<typeof sunflo
     parent.add(mesh)
     return { mesh, box: new T.Box3() }
   })
+  const caster = levels[1].mesh
+  matrices.forEach((m, i) => caster.setMatrixAt(i, m))
+  caster.count = matrices.length
+  bounds.getBoundingSphere(caster.boundingSphere!)
+  caster.boundingSphere!.radius += 3
   const last = new T.Vector3(Infinity, Infinity, Infinity)
   return (eye: T.Vector3) => {
     if (last.distanceToSquared(eye) < .25) return

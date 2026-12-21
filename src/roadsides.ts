@@ -1,3 +1,4 @@
+import { splitRibbon } from './visibility.ts'
 import * as T from 'three'
 import { Grid, Props, V, color } from './geometry.ts'
 import { artworkReady, guardrail, retainingWall, terrain } from './materials.ts'
@@ -117,6 +118,7 @@ function railings(scene: T.Scene, props: Props) {
     const rail = sheet.mesh(scene, guardrail)
     rail.castShadow = true
     rail.layers.enable(1)
+    splitRibbon(rail, sheet.columns, 64)
   }
 }
 
@@ -253,7 +255,10 @@ export function roadsides(scene: T.Scene, props: Props) {
     const wall = face.mesh(scene, retainingWall)
     wall.castShadow = true
     wall.layers.enable(1)
-    artworkReady.then(() => carve(wall, side, rows))
+    artworkReady.then(() => {
+      carve(wall, side, rows)
+      splitRibbon(wall, rows, 128)
+    })
     cap.mesh(scene, terrain)
   }
 }

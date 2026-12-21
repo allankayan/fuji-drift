@@ -3,7 +3,7 @@ import { facade, siding, surroundings } from './architecture.ts'
 import { erosion } from './erosion.ts'
 import { skylight } from './daylight.ts'
 import { carSpace, chassisToShadow, rearLight, shadowProjection, silhouette } from './vehicleLighting.ts'
-import { canopyShade, forestGLSL, forestShadow, localShadows, shadeGLSL, woodlandLight } from './light.ts'
+import { canopyShade, shadeGLSL } from './light.ts'
 import {yardMap,surveyUV} from './homesteads.ts'
 import * as T from 'three'
 
@@ -209,7 +209,6 @@ export const store = facade(paint('shouten', 1, 8), 'shop')
 export const bark = new T.MeshLambertMaterial({ map: paint('sugiBark') })
 bark.map!.wrapS = bark.map!.wrapT = T.RepeatWrapping
 bark.onBeforeCompile = shader => {
-  woodlandLight(shader)
   shader.vertexShader = 'varying vec3 woodTint;\n' + shader.vertexShader.replace('#include <uv_vertex>', `
     #include <uv_vertex>
     vec2 shift = fract(instanceMatrix[3].xz * vec2(.337,.671));
@@ -266,7 +265,6 @@ cherryWood.onBeforeCompile = shader => {
 // The flare at the base is a separate, terrain-conforming mesh. Project
 // moss in world space so the patches cross from the trunk onto its roots.
 forestBark.onBeforeCompile = shader => {
-  woodlandLight(shader)
   shader.uniforms.moss = { value: duff }
   shader.uniforms.dampness = { value: bed }
   const varyings = 'varying vec2 mossUV; varying float rootHeight;\n'
@@ -479,7 +477,7 @@ export async function uploadArtwork(renderer:T.WebGLRenderer, progress:(fraction
   renderer.domElement.addEventListener('webglcontextrestored',fillPavement)
 }
 
-// The landscape shadow map only updates every few dozen metres. Project a
+// The static landscape excludes the moving vehicle. Project a
 // separate small mask from the actual car, reusing its wheel and body meshes.
 export function carShadow(car: T.Object3D, sun: T.Vector3) {
   const scene = new T.Scene()
@@ -588,13 +586,8 @@ const shoreGLSL = `
 
 const yardGLSL=`
   uniform sampler2D yards;
-  uniform float fadeSun;
-  vec2 yard(vec2 xz){
-    return texture2D(yards,${surveyUV}).rg;
-  }
-  vec3 gardenLight(float shade) {
-    float far=fadeSun*smoothstep(37.,57.,length(vViewPosition));
-    return vec3(1.)-vec3(.69,.64,.53)*far*shade;
+  float yard(vec2 xz){
+    return texture2D(yards,${surveyUV}).r;
   }
 `
 
@@ -613,16 +606,13 @@ function terrainMaterial(road: boolean, river = false) {
     // The path UVs follow the ribbon, so sample litter in world space.
     shader.uniforms.patchMap = { value: bed }
     shader.uniforms.humus = { value: humus }
-    shader.uniforms.fadeSun = localShadows
-    shader.uniforms.forestShadow = { value: forestShadow }
     shader.uniforms.canopyShade = { value: canopyShade }
     shader.vertexShader = 'varying vec3 slopeUV;\n' + shader.vertexShader.replace(
       '#include <uv_vertex>', `
         #include <uv_vertex>
         slopeUV = position / 7.;`)
-    shader.fragmentShader = shadeGLSL + forestGLSL +
+    shader.fragmentShader = shadeGLSL +
       'varying vec3 slopeUV; uniform sampler2D humus, patchMap;\n' + shader.fragmentShader
-    if (road) shader.fragmentShader = 'uniform float fadeSun;\n' + shader.fragmentShader
     if (!road) {
       shader.uniforms.yards={value:yardMap}
       shader.uniforms.fields={value:fields}
@@ -707,10 +697,6 @@ function terrainMaterial(road: boolean, river = false) {
       )
     shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `
       #include <lights_fragment_end>
-      float canopy = crownShadow(slopeUV*7.);
-      float beyond = fadeSun*smoothstep(37.,57.,length(vViewPosition));
-      float gaps = smoothstep(.23,.87,clover+.38*(tussock-.5));
-      reflectedLight.directDiffuse *= 1.-beyond*canopy*(.98-.31*gaps);
       reflectedLight.indirectDiffuse *= 1.-.07*shade;
     `)
     if(!road) {
@@ -750,19 +736,19 @@ function terrainMaterial(road: boolean, river = false) {
               .84*wear*(1.-smoothstep(0.,6.,border)));
           }
           if(village>0. && lot.y<917.){
-            vec2 plot=yard(lot);
+            float plot=yard(lot);
             float rough=texture2D(patchMap,lot*.042).r;
             float tuftNoise=texture2D(patchMap,lot*.213).r;
             vec2 f=abs(fract((lot+2.7*rough)*.066)*2.-1.);
             vec3 grassland=texture2D(fields,vec2(.008,.508)+.484*f).rgb;
             vec3 apron=texture2D(fields,vec2(.508)+.484*abs(fract(lot*.102)*2.-1.)).rgb;
-            float wear = smoothstep(.16,.88,plot.r+.75*(tuftNoise-.5)+.46*(dirt.g-.21));
+            float wear = smoothstep(.16,.88,plot+.75*(tuftNoise-.5)+.46*(dirt.g-.21));
             float lush=smoothstep(.15,.83,rough*.63+tuftNoise*.47)*lawn;
             float confidence=village*(1.-smoothstep(893.,917.,lot.y));
             vec3 varied=mix(diffuseColor.rgb,grassland*vec3(.87,.86,.92)*(1.-.49*shade),
               .27+.44*lush);
             vec3 yardColor=mix(varied,apron*vec3(1.18,1.19,1.16)*(1.-.53*shade),wear);
-            diffuseColor.rgb=mix(diffuseColor.rgb,yardColor*gardenLight(plot.g),confidence);
+            diffuseColor.rgb=mix(diffuseColor.rgb,yardColor,confidence);
           }
         `)
     }
@@ -804,8 +790,6 @@ export const cartTrack = new T.MeshLambertMaterial({
   side: T.DoubleSide, vertexColors: true
 })
 cartTrack.onBeforeCompile = shader => {
-  shader.uniforms.yards={value:yardMap}
-  shader.uniforms.fadeSun=localShadows
   shader.uniforms.beach = { value: margins }
   shader.uniforms.aggregate = { value: shoulder }
   shader.uniforms.greenery = { value: grass }
@@ -818,7 +802,7 @@ cartTrack.onBeforeCompile = shader => {
     vNormalMapUv = vMapUv*vec2(.21,1.);
   `)
   shader.fragmentShader = pos + shadeGLSL + shoreGLSL + 'uniform sampler2D aggregate, greenery, noiseMap;\n' +
-    shader.fragmentShader.replace('void main() {',yardGLSL+'void main() {').replace('#include <map_fragment>', `
+    shader.fragmentShader.replace('#include <map_fragment>', `
       vec2 worldXZ = lanePos.xz;
       float patchValue = texture2D(noiseMap,worldXZ*.13).r;
       vec3 stone = texture2D(aggregate, worldXZ*.57).rgb*.8;
@@ -844,7 +828,7 @@ cartTrack.onBeforeCompile = shader => {
       vec3 growth = weeds*vec3(.65,1.02,.52);
       float grassMask = 1.-smoothstep(893.,907.,worldXZ.y);
       float shade = shelter(worldXZ);
-      diffuseColor.rgb *= mix(grit,growth,roots*grassMask)*(.99-.46*shade)*gardenLight(yard(worldXZ).g);
+      diffuseColor.rgb *= mix(grit,growth,roots*grassMask)*(.99-.46*shade);
       if (lanePos.y<.98 && worldXZ.y>875.) {
         diffuseColor.rgb = shoreline(diffuseColor.rgb,lanePos,shade,stone.r);
       }

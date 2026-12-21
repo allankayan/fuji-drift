@@ -160,59 +160,136 @@ export function grassCells(spacing: number, reach: number) {
   return new Int16Array(cells)
 }
 
-// One instance attribute addresses an entire 8x8 block. Test the bounds
-// of the terrain samples that can contribute to it, including both ends
-// of the interpolation. A block can span the edge of a road or a cliff.
+// Each block has two 32-bit words. Clip the two ground triangles against
+// the planting thresholds, then mark every cell touched by their bounds.
+// The exact jittered root, species and clearance test stay in the shader.
 export const blockSize = 8
-export function grassBlocks(map: GrassMap, spacing: number, reach: number, padding: number, previous = 0) {
+export type PlantingArea = (x0: number, x1: number, z0: number, z1: number, low: number, high: number) => void
+
+// Clip once per terrain triangle, sharing the result across all rings.
+export function bakePlanting(map: GrassMap, layers: PlantingArea[]) {
+  const { x, z, width, height, step, data } = map
+  // Coordinates within a triangle are barycentric weights of b and c.
+  // Leave a margin for float interpolation at the clearance boundaries.
+  const limits = [.029, .0049, .1199, .1199]
+  const polygon = new Float64Array(16), scratch = new Float64Array(16)
+  function mark(a: number, b: number, c: number, u: number, v: number) {
+    let count = 3, source = polygon, target = scratch
+    source[0] = source[1] = source[3] = source[4] = 0
+    source[2] = source[5] = 1
+    for (let channel = 0; channel < 4; channel++) {
+      const p = data[a + channel], q = data[b + channel], r = data[c + channel]
+      const limit = limits[channel]
+      if (Math.min(p, q, r) >= limit) continue
+      if (Math.max(p, q, r) < limit) return
+      let n = 0
+      let i = source[2 * count - 2], j = source[2 * count - 1]
+      let d = p + i * (q - p) + j * (r - p) - limit
+      for (let k = 0; k < count; k++) {
+        const s = source[2 * k], t = source[2 * k + 1]
+        const e = p + s * (q - p) + t * (r - p) - limit
+        if ((e >= 0) !== (d >= 0)) {
+          target[n++] = i + (s - i) * (d / (d - e))
+          target[n++] = j + (t - j) * (d / (d - e))
+        }
+        if (e >= 0) {
+          target[n++] = s
+          target[n++] = t
+        }
+        i = s
+        j = t
+        d = e
+      }
+      if (!n) return
+      count = n / 2
+      const swap = source
+      source = target
+      target = swap
+    }
+    const east = c === a + 4
+    let x0 = Infinity, z0 = Infinity, y0 = Infinity, x1 = -Infinity, z1 = -Infinity, y1 = -Infinity
+    for (let k = 0; k < count; k++) {
+      const s = source[2 * k], t = source[2 * k + 1]
+      const px = u + step * (east ? s + t : s)
+      const pz = v + step * (east ? s : s + t)
+      const y = data[a] + s * (data[b] - data[a]) + t * (data[c] - data[a])
+      x0 = Math.min(x0, px)
+      x1 = Math.max(x1, px)
+      z0 = Math.min(z0, pz)
+      z1 = Math.max(z1, pz)
+      y0 = Math.min(y0, y)
+      y1 = Math.max(y1, y)
+    }
+    for (const layer of layers) layer(x0, x1, z0, z1, y0, y1)
+  }
+  for (let j = 0; j < height - 1; j++)
+    for (let i = 0; i < width - 1; i++) {
+      const a = 4 * (j * width + i), b = a + 4 * (width + 1)
+      mark(a, b, a + 4, x + i * step, z + j * step)
+      mark(a, b, a + 4 * width, x + i * step, z + j * step)
+    }
+}
+
+// On the 20-unit hill grid one bit covers an entire block. It still
+// generates the same individual plants, with a coarser early rejection.
+function plantingGrid(map: GrassMap, spacing: number, coarse: boolean) {
+  const { x, z, width, height, step } = map
+  const inset = coarse ? .05 / blockSize : .05
+  const stride = spacing * blockSize
+  const left = Math.floor(x / stride), top = Math.floor(z / stride)
+  const cols = Math.ceil((x + step * (width - 1)) / stride) - left
+  const rows = Math.ceil((z + step * (height - 1)) / stride) - top
+  const mask = new Uint32Array(2 * cols * rows)
+  const levels = new Float32Array(mask.length)
+  for (let k = 0; k < levels.length; k += 2) {
+    levels[k] = Infinity
+    levels[k + 1] = -Infinity
+  }
+  const mark: PlantingArea = (x0, x1, z0, z1, y0, y1) => {
+    // Roots are inset by at least .07 of a cell at both ends.
+    const first = Math.floor(x0 / spacing + inset), last = Math.floor(x1 / spacing - inset)
+    if (last < first) return
+    const end = Math.floor(z1 / spacing - inset)
+    for (let j = Math.floor(z0 / spacing + inset); j <= end; j++) {
+      const row = ((j >> 3) - top) * cols - left
+      for (let i = first >> 3; i <= last >> 3; i++) {
+        const begin = Math.max(0, first - i * 8), stop = Math.min(8, last + 1 - i * 8)
+        const bits = (1 << stop) - (1 << begin)
+        const k = 2 * (row + i)
+        mask[k + ((j & 4) >> 2)] |= bits << ((j & 3) * 8)
+        levels[k] = Math.min(levels[k], y0 - .01)
+        levels[k + 1] = Math.max(levels[k + 1], y1 + .01)
+      }
+    }
+  }
+  return { mask, levels, cols, rows, left, top, mark }
+}
+
+export function grassBlocks(map: GrassMap, spacing: number, reach: number, padding: number,
+  previous = 0, layers?: PlantingArea[]) {
   const stride = spacing * blockSize
   const offsets = grassCells(stride, reach)
   const blocks = new Int16Array(offsets.length)
+  const roots = new Int16Array(offsets.length * blockSize ** 2)
   const box = new Box3()
-  // The terrain is static after planting. Reuse its height intervals
-  // until the camera crosses a block boundary, including during an orbit.
-  const intervals = new Float32Array(offsets.length * 2)
-  let ox = Infinity, oz = Infinity, size = 0
-  function scan() {
-    const { data, step, width, height } = map
-    size = 0
-    for (let k = 0; k < offsets.length; k += 2) {
-      const u = ox + offsets[k], v = oz + offsets[k + 1]
-      const x = u * stride, z = v * stride
-      const left = Math.max(0, Math.floor((x - map.x) / step))
-      const top = Math.max(0, Math.floor((z - map.z) / step))
-      const right = Math.min(width - 1, Math.ceil((x + stride - map.x) / step))
-      const bottom = Math.min(height - 1, Math.ceil((z + stride - map.z) / step))
-      let low = Infinity, high = -Infinity, green = -Infinity, path = -Infinity, building = -Infinity
-      for (let j = top; j <= bottom; j++) {
-        for (let i = left; i <= right; i++) {
-          const a = 4 * (j * width + i)
-          low = Math.min(low, data[a])
-          high = Math.max(high, data[a])
-          green = Math.max(green, data[a + 1])
-          path = Math.max(path, data[a + 2])
-          building = Math.max(building, data[a + 3])
-        }
-      }
-      if (green <= .005 || path <= .12 || building <= .12 || high < .03) continue
-      intervals[size++] = u
-      intervals[size++] = v
-      intervals[size++] = low
-      intervals[size++] = high
-    }
-  }
+  const coarse = map.step > landStep
+  const { mask, levels, cols, rows, left, top, mark } = plantingGrid(map, coarse ? stride : spacing, coarse)
+  if (layers) layers.push(mark)
+  else bakePlanting(map, [mark])
   function collect(eye: Vector3, frustum: Frustum) {
     const cx = Math.floor(eye.x / stride), cz = Math.floor(eye.z / stride)
-    if (cx !== ox || cz !== oz) {
-      ox = cx
-      oz = cz
-      scan()
-    }
     let count = 0
-    for (let k = 0; k < size; k += 4) {
-      const u = intervals[k], v = intervals[k + 1]
+    for (let k = 0; k < offsets.length; k += 2) {
+      const u = cx + offsets[k], v = cz + offsets[k + 1]
+      const col = (coarse ? u >> 3 : u) - left, row = (coarse ? v >> 3 : v) - top
+      if (col < 0 || row < 0 || col >= cols || row >= rows) continue
+      const index = 2 * (row * cols + col)
+      if (coarse) {
+        const bit = (v & 7) * 8 + (u & 7)
+        if (!(mask[index + (bit >> 5)] & (1 << (bit & 31)))) continue
+      } else if (!(mask[index] | mask[index + 1])) continue
       const x = u * stride, z = v * stride
-      const low = intervals[k + 2], high = intervals[k + 3]
+      const low = levels[index], high = levels[index + 1]
       if (previous > 0) {
         const dx = Math.max(eye.x - x, x + stride - eye.x)
         const dz = Math.max(eye.z - z, z + stride - eye.z)
@@ -227,7 +304,25 @@ export function grassBlocks(map: GrassMap, spacing: number, reach: number, paddi
     }
     return count / 2
   }
-  return { blocks, collect }
+  function populate(eye: Vector3, frustum: Frustum) {
+    const count = collect(eye, frustum)
+    let n = 0
+    for (let k = 0; k < count * 2; k += 2) {
+      const x = blocks[k], z = blocks[k + 1]
+      const index = 2 * (((z >> 3) - top) * cols + (x >> 3) - left)
+      for (let half = 0; half < 2; half++) {
+        let bits = coarse ? -1 : mask[index + half]
+        while (bits) {
+          const bit = 31 - Math.clz32(bits & -bits)
+          roots[n++] = x + (bit & 7)
+          roots[n++] = z + 4 * half + (bit >> 3)
+          bits &= bits - 1
+        }
+      }
+    }
+    return n / 2
+  }
+  return { blocks, collect, roots, populate, bytes: mask.byteLength + levels.byteLength }
 }
 
 export const groundGLSL = `
@@ -246,7 +341,7 @@ export const groundGLSL = `
 `
 
 // Jitter and species depend only on the world cell, never its position
-// in the compacted list. The GPU expands each block into individual roots.
+// in the compacted list.
 export const grassUniforms = groundGLSL + `
   uniform vec2 ring;
   attribute vec2 cellOffset;
@@ -258,7 +353,7 @@ export const grassUniforms = groundGLSL + `
 `
 export const grassRoot = `
   float spacing = ring.x;
-  vec2 id = cellOffset + vec2(gl_InstanceID % ${blockSize}, gl_InstanceID / ${blockSize} % ${blockSize});
+  vec2 id = cellOffset;
   vec2 relative = (id+.5)*spacing-cameraPosition.xz;
   if (length(relative) > reach+spacing) {
     gl_Position=vec4(2.,2.,2.,1.); return;

@@ -4,7 +4,7 @@ import * as T from 'three'
 import { crownForms, crownGeometry } from '../src/treeCrowns.ts'
 import { cedarSections, TreeDetail } from '../src/treeDetail.ts'
 import { coarseWood } from '../src/treeWood.ts'
-import { localShadows, softenBoundary } from '../src/light.ts'
+import { installDetail } from '../src/landscapeShadow.ts'
 import { coverage, transition } from '../src/visibility.ts'
 
 test('all close tree forms have depth, tapered wood and non-degenerate foliage', () => {
@@ -157,7 +157,7 @@ test('a moving camera selects individual branches and preserves the reflection a
   assert.ok(Math.abs(tint.g - .4) < 1e-6)
 })
 
-test('shared tree materials keep one camera fade alongside the existing branch and shadow fades', () => {
+test('shared trees keep one camera fade alongside the static shadow lookup', () => {
   const trees = new TreeDetail()
   const source = new T.MeshLambertMaterial({ alphaTest: .39 })
   const root = new T.Scene()
@@ -175,14 +175,16 @@ test('shared tree materials keep one camera fade alongside the existing branch a
   branch.material = transition(source, 90)
   const map = new T.Texture()
   trees.attach(root, { sprigs: map, branchArt: map, sugi: map, bark: map, pearLeaf: map }, { value: 0 })
-  softenBoundary(root)
+  const lookup = new T.Texture()
+  const depth = new T.DepthTexture(32, 32)
+  installDetail(root, lookup, depth)
   const compile = (mesh: T.Mesh) => {
     const shader = { ...T.ShaderLib.lambert, uniforms: {} } as T.WebGLProgramParametersWithUniforms
     const material = mesh.material as T.Material
     material.onBeforeCompile(shader, {} as T.WebGLRenderer)
     assert.equal(shader.vertexShader.split('flat varying vec3 treeFade;').length, 2)
     assert.equal(shader.fragmentShader.split('flat varying vec3 treeFade;').length, 2)
-    assert.equal(shader.uniforms.localShadows, localShadows)
+    assert.equal(shader.uniforms.shadowTiles.value, lookup)
     assert.equal(shader.uniforms.treeCoverage, coverage)
     return shader
   }
