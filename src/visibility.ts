@@ -1,3 +1,6 @@
+import { reflectionBatch } from './reflectionBatches.ts'
+import type { GrassMap } from './grass.ts'
+import { terrainOcclusion } from './terrainOcclusion.ts'
 import * as T from 'three'
 
 // All vertices of these static meshes are already in world space. A
@@ -11,10 +14,19 @@ export function cullByBox(mesh: T.Mesh, bounds: T.Box3) {
 
 // Build after scene assembly, on the first reflection. Keep whole subtrees
 // so group visibility, live materials and animated transforms still apply.
-// The views borrow references only. Reparenting would break the main pass.
+// Borrow the original objects or their buffers without reparenting them.
 export function reflectionView(scene: T.Scene, layer: number, far?: number) {
   const view = new T.Scene()
   view.matrixAutoUpdate = false
+  const batches = new Map<T.InstancedMesh, ReturnType<typeof reflectionBatch>>()
+  type Face = {
+    origin: T.Vector3
+    children: T.Object3D[]
+    instances: { source: T.InstancedMesh; mesh: T.InstancedMesh }[]
+  }
+  const faces: Face[] = []
+  const expanded = new T.Frustum()
+  const reuse = 6
   const shared: T.Object3D[] = []
   const regions = new Map<number, T.Object3D[]>()
   const cell = (x: number) => Math.floor(x / 64)
@@ -27,19 +39,56 @@ export function reflectionView(scene: T.Scene, layer: number, far?: number) {
       shared.push(root)
       continue
     }
+    // Only the world-space props have static instance transforms. Keep
+    // animated groups, small draws and the harbour on their original path.
+    if (layer === 1 && root instanceof T.InstancedMesh && root.count >= 16 && root.instanceColor)
+      batches.set(root, reflectionBatch(root))
     // A world-aligned 90° cube face extends at most 'far' along either
     // horizontal axis, including its diagonal corners. Round outwards.
-    for (let z = cell(box.min.z - far); z <= cell(box.max.z + far); z++)
-      for (let x = cell(box.min.x - far); x <= cell(box.max.x + far); x++) {
+    const reach = far + reuse
+    for (let z = cell(box.min.z - reach); z <= cell(box.max.z + reach); z++)
+      for (let x = cell(box.min.x - reach); x <= cell(box.max.x + reach); x++) {
         const key = x + 1024 * z
         if (!regions.has(key)) regions.set(key, [])
         regions.get(key)!.push(root)
       }
   }
   for (const list of regions.values()) list.push(...shared)
-  return (eye: T.Vector3) => {
+  return (eye: T.Vector3, face?: number, frustum?: T.Frustum) => {
     view.fog = scene.fog
-    view.children = regions.get(cell(eye.x) + 1024 * cell(eye.z)) ?? shared
+    if (face === undefined || !frustum) {
+      view.children = regions.get(cell(eye.x) + 1024 * cell(eye.z)) ?? shared
+      return view
+    }
+    // Cube cameras translate but never rotate. Inflating each normalised
+    // plane covers every eye within the reuse radius, including the near
+    // and far planes. The region lookup needs the same extra reach.
+    faces[face] ??= { origin: new T.Vector3(Infinity, 0, 0), children: [], instances: [] }
+    const cache = faces[face]
+    if (cache.origin.distanceToSquared(eye) > reuse * reuse) {
+      cache.origin.copy(eye)
+      cache.children.length = cache.instances.length = 0
+      expanded.copy(frustum)
+      for (const plane of expanded.planes) plane.constant += reuse
+      const candidates = regions.get(cell(eye.x) + 1024 * cell(eye.z)) ?? shared
+      for (const root of candidates) {
+        const box = root instanceof T.Mesh && !root.children.length && staticBoxes.get(root)
+        if (box && !expanded.intersectsBox(box)) continue
+        if (root instanceof T.InstancedMesh && batches.has(root)) {
+          const mesh = batches.get(root)!(face, expanded)
+          if (!mesh.count) continue
+          cache.children.push(mesh)
+          cache.instances.push({ source: root, mesh })
+        } else cache.children.push(root)
+      }
+    }
+    // Stand visibility and the wood detail index can change while the
+    // car stays inside this cache, including on an orbit around the car.
+    for (const { source, mesh } of cache.instances) {
+      mesh.visible = source.visible
+      mesh.geometry = source.geometry
+    }
+    view.children = cache.children
     return view
   }
 }
@@ -183,4 +232,26 @@ export function transition(source: T.Material, reach: number, distant = false) {
   }
   variants.set(key, material)
   return material
+}
+
+// Install after the sunlight bake. The reflection scenes share the same
+// meshes, but never inherit occlusion from the chase camera.
+export function installTerrainOcclusion(scene: T.Scene, camera: T.PerspectiveCamera, map: GrassMap) {
+  const terrain = terrainOcclusion(map)
+  let active = false
+  scene.traverse(node => {
+    if (!(node instanceof T.Mesh)) return
+    const box = staticBoxes.get(node)
+    if (!box || !node.layers.isEnabled(0)) return
+    const hidden = terrain.test(box)
+    node.intersectsFrustum = frustum => frustum.intersectsBox(box) && !(active && hidden())
+  })
+  scene.onBeforeRender = (_, __, view) => {
+    if (view !== camera || !scene.fog) return
+    const m = camera.projectionMatrix.elements
+    // Include the asymmetric chase framing and subpixel jitter.
+    const radius = camera.near * Math.hypot(1, (1 + Math.abs(m[8])) / m[0], (1 + Math.abs(m[9])) / m[5])
+    active = terrain.begin(camera.position, radius)
+  }
+  scene.onAfterRender = () => { active = false }
 }

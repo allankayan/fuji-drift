@@ -1,3 +1,4 @@
+import { groundAmbient } from './ambientOcclusion.ts'
 import { cullByBox, reflectionView, splitRibbon } from './visibility.ts'
 import { roadLighting } from './roadShadow.ts'
 import * as T from 'three'
@@ -9,6 +10,7 @@ export function renderRoad(scene: T.Scene, surface: T.Mesh, columns: number) {
   const diffuse = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
   diffuse.onBeforeCompile = shader => {
     roadLighting(shader)
+    groundAmbient(shader)
     shader.vertexShader = 'attribute vec4 wear; attribute float water;\n' +
       shader.vertexShader.replace('#include <color_vertex>', `
         #include <color_vertex>
@@ -44,9 +46,13 @@ export function reflections(renderer: T.WebGLRenderer, scene: T.Scene, sky: T.Me
   const sides = [0, 4, 1, 5, 3]
   let next = 0
   let remaining = 0
-  function draw(view: T.Scene, face: number) {
+  const matrix = new T.Matrix4(), frustum = new T.Frustum()
+  function draw(face: number) {
+    const camera = probe.children[face] as T.Camera
+    frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    const view = select!(probe.position, face, frustum)
     renderer.setRenderTarget(target, face)
-    renderer.render(view, probe.children[face] as T.Camera)
+    renderer.render(view, camera)
   }
   return {
     texture: target.texture,
@@ -60,19 +66,18 @@ export function reflections(renderer: T.WebGLRenderer, scene: T.Scene, sky: T.Me
       probe.updateMatrixWorld()
       sky.position.copy(probe.position)
       select ??= reflectionView(scene, 1, far)
-      const view = select(probe.position)
       if (distance > 14 ** 2) {
-        probe.update(renderer, view)
+        probe.update(renderer, select(probe.position))
         remaining = 0
       } else {
         if (moved) {
           // Generate the mip chain once, after both faces are complete.
           target.texture.mipmapsAutoUpdate = false
-          draw(view, 2)
+          draw(2)
           target.texture.mipmapsAutoUpdate = true
           remaining = sides.length
         }
-        draw(view, sides[next])
+        draw(sides[next])
         next = (next + 1) % sides.length
         remaining--
         renderer.setRenderTarget(null)

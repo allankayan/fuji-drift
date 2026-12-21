@@ -200,8 +200,13 @@ function foliage(art: Artwork, windTime: {value: number}, level: 0 | 1) {
   return material
 }
 
-const cell = (position: number) => Math.floor(position / 64)
-type Stand = { source: T.InstancedMesh; origins: T.Box3; radius: number; sockets: Float32Array }
+const cellSize = 32
+const cell = (position: number) => Math.floor(position / cellSize)
+type Stand = {
+  source: T.InstancedMesh
+  indices: Uint16Array | Uint32Array
+  sockets: Float32Array
+}
 type Pool = { meshes: T.InstancedMesh[]; sections: number; regions: Map<number, Stand[]> }
 
 // The chase camera often sees only the lowest whorls on a tall cedar.
@@ -229,45 +234,76 @@ export function cedarSections(crown: T.BufferGeometry) {
   })
 }
 
-// Each camera cell lists every stand within reach of its edges. Size the
+// Rotating one box around an entire diagonal branch gives it large empty
+// corners. Split the template vertices into octants before transforming,
+// then union the eight world boxes. The union encloses every triangle,
+// including those with vertices on opposite sides of a split.
+export function branchClusters(main: T.BufferGeometry, tips: T.BufferGeometry) {
+  const centre = main.boundingBox!.clone().union(tips.boundingBox!).getCenter(new T.Vector3())
+  const boxes = Array.from({ length: 8 }, () => new T.Box3())
+  const point = new T.Vector3()
+  for (const part of [main, tips]) {
+    const position = part.attributes.position
+    for (const i of part.index!.array) {
+      point.fromBufferAttribute(position, i)
+      const octant = (point.x > centre.x ? 1 : 0) | (point.y > centre.y ? 2 : 0) | (point.z > centre.z ? 4 : 0)
+      boxes[octant].expandByPoint(point)
+    }
+  }
+  return boxes.filter(box => !box.isEmpty())
+}
+
+// Each camera cell lists only sockets whose reach overlaps it. Size the
 // dynamic instance buffer for the busiest cell, including off-road views.
-function nearbyStands(sources: T.InstancedMesh[], sections: T.Box3[]) {
+function nearbyStands(sources: T.InstancedMesh[], sections: T.Box3[][]) {
   const regions = new Map<number, Stand[]>()
-  const matrix = new T.Matrix4(), bounds = new T.Box3(), axis = new T.Vector3()
+  const matrix = new T.Matrix4(), bounds = new T.Box3(), cluster = new T.Box3(), axis = new T.Vector3()
   for (const source of sources) {
     // All the trees are static. Cache the two squared distances and the
     // world bounds of each section once, including room for wind.
-    const origins = new T.Box3()
+    const cells = new Map<number, number[]>()
     const sockets = new Float32Array(source.count * (2 + 6 * sections.length))
-    let radius = 0, offset = 0
+    let offset = 0
     for (let i = 0; i < source.count; i++) {
       source.getMatrixAt(i, matrix)
-      origins.expandByPoint(axis.setFromMatrixPosition(matrix))
       const width = axis.setFromMatrixColumn(matrix, 0).length()
-      const end = reach(middle, width)
-      radius = Math.max(radius, end)
+      // Match the randomised end of the shader fade. Keep a margin
+      // for float dot products and fall back at the fract discontinuity.
+      const m = matrix.elements
+      const phase = m[12] * .7147 + m[14] * .371 + m[0] * .42 + m[2] * .56
+      const seed = phase - Math.floor(phase)
+      const upper = seed < .002 ? 1 : Math.min(1, seed + .002)
+      const end = reach(middle, width) * (.91 + .09 * upper) + .001
+      for (let z = cell(m[14] - end); z <= cell(m[14] + end); z++) {
+        const dz = Math.max(0, Math.abs(m[14] - (z + .5) * cellSize) - cellSize / 2)
+        for (let x = cell(m[12] - end); x <= cell(m[12] + end); x++) {
+          const dx = Math.max(0, Math.abs(m[12] - (x + .5) * cellSize) - cellSize / 2)
+          if (dx * dx + dz * dz > end * end) continue
+          const key = x + 1024 * z
+          if (!cells.has(key)) cells.set(key, [])
+          cells.get(key)!.push(i)
+        }
+      }
       sockets[offset++] = reach(close, width) ** 2
       sockets[offset++] = end ** 2
-      for (const box of sections) {
-        bounds.copy(box).applyMatrix4(matrix).expandByScalar(.15)
+      for (const boxes of sections) {
+        bounds.makeEmpty()
+        for (const box of boxes) bounds.union(cluster.copy(box).applyMatrix4(matrix))
+        bounds.expandByScalar(.15)
         bounds.min.toArray(sockets, offset)
         bounds.max.toArray(sockets, offset + 3)
         offset += 6
       }
     }
-    const stand = { source, origins, radius, sockets }
-    const { min, max } = origins
-    for (let z = cell(min.z - radius); z <= cell(max.z + radius); z++) {
-      for (let x = cell(min.x - radius); x <= cell(max.x + radius); x++) {
-        const key = x + 1024 * z
-        if (!regions.has(key)) regions.set(key, [])
-        regions.get(key)!.push(stand)
-      }
+    const Index = source.count <= 65536 ? Uint16Array : Uint32Array
+    for (const [key, list] of cells) {
+      if (!regions.has(key)) regions.set(key, [])
+      regions.get(key)!.push({ source, indices: new Index(list), sockets })
     }
   }
   let capacity = 0
   for (const stands of regions.values()) {
-    capacity = Math.max(capacity, stands.reduce((n, batch) => n + batch.source.count, 0))
+    capacity = Math.max(capacity, stands.reduce((n, batch) => n + batch.indices.length, 0))
   }
   return { regions, capacity }
 }
@@ -313,7 +349,7 @@ export class TreeDetail {
       const split = (g: T.BufferGeometry) => form === 'cedar' ? cedarSections(g) : [g]
       const fine = split(tips), main = split(branches)
       const sections = fine.length
-      const bounds = main.map((g, i) => g.boundingBox!.clone().union(fine[i].boundingBox!))
+      const bounds = main.map((g, i) => branchClusters(g, fine[i]))
       const { regions, capacity } = nearbyStands(sources, bounds)
       // Pair the tip and branch draws for each section so they pass
       // the same frustum test, even at the edge of the screen.
@@ -346,9 +382,10 @@ export class TreeDetail {
       const sources = regions.get(key)
       if (!sources) continue
       const stride = 2 + 6 * sections
-      for (const { source, origins, radius, sockets } of sources) {
-        if (!source.visible || origins.distanceToPoint(eye) > radius) continue
-        for (let i = 0, offset = 0; i < source.count; i++, offset += stride) {
+      for (const { source, indices, sockets } of sources) {
+        if (!source.visible) continue
+        for (let n = 0; n < indices.length; n++) {
+          const i = indices[n], offset = i * stride
           const d2 = this.centre.fromArray(source.instanceMatrix.array, i * 16 + 12).distanceToSquared(eye)
           if (d2 >= sockets[offset + 1]) continue
           const first = d2 < sockets[offset] ? 0 : sections

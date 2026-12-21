@@ -8,7 +8,7 @@ const budget = 1_000_000_000
 // Appended to the development entry point in this tab only.
 function inspect() {
   const buffers = new Set(), data = new Set()
-  let road, fine, lookup
+  let road, fine, lookup, ambient
   function buffer(attribute) {
     if (attribute) buffers.add(attribute.array.buffer)
   }
@@ -21,6 +21,7 @@ function inspect() {
     for (const material of [node.material].flat()) {
       const uniforms = renderer.properties.get(material).uniforms
       if (!uniforms) continue
+      ambient ??= uniforms.groundAO?.value
       road ??= uniforms.roadShade?.value
       fine ??= uniforms.fineDepth?.value
       lookup ??= uniforms.shadowTiles?.value
@@ -33,7 +34,7 @@ function inspect() {
   const sum = arrays => [...arrays].reduce((n, a) => n + a.byteLength, 0)
   const pixels = texture => texture.image.width * texture.image.height
   const wide = sun.shadow.map.depthTexture
-  if (!road || !wide || (fine && !lookup)) throw Error('Missing baked sunlight uniforms')
+  if (!ambient || !road || !wide || (fine && !lookup)) throw Error('Missing baked lighting uniforms')
   // An R8 mip chain. The layer count stays constant at every level.
   let { width, height, depth } = road.image
   let roadBytes = 0
@@ -45,8 +46,10 @@ function inspect() {
   }
   return {
     geometry: sum(buffers),
+    reflectionInstances: window.faceBytes,
     landscapeDepth: 2 * (pixels(wide) + (fine ? pixels(fine) : 0)),
     roadShade: roadBytes,
+    groundAO: pixels(ambient), // R8 base level, mips counted below
     dataTextures: sum(data),
     pavementArray: window.pavementBytes,
     mipmaps: window.mipBytes
@@ -61,7 +64,7 @@ try {
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
   await page.addInitScript(() => {
     // Count generated mips even on artwork that never enters the test
-    // camera. Count four bytes per texel for smaller formats as well.
+    // camera. Count the R8 masks at one byte per texel and colour at four.
     window.mipBytes = window.pavementBytes = 0
     const gl = WebGL2RenderingContext.prototype
     for (const name of ['texStorage2D', 'texStorage3D']) {
@@ -71,11 +74,32 @@ try {
           window.pavementBytes += 4 * w * h * depth
         if (target === this.TEXTURE_2D || format === this.RGBA8) {
           for (let i = 1; i < levels; i++)
-            window.mipBytes += 4 * Math.max(1, w >> i) * Math.max(1, h >> i) * depth
+            window.mipBytes += (format === this.R8 ? 1 : 4) * Math.max(1, w >> i) * Math.max(1, h >> i) * depth
         }
         return storage.apply(this, arguments)
       }
     }
+  })
+  // Populate all six lazy instance caches, even for places the replay
+  // never visits. The heap covers the CPU arrays. Add a GPU copy of each
+  // matrix and tint, without counting the shared geometry a second time.
+  await page.route(/\/src\/visibility\.ts(\?|$)/, async route => {
+    const response = await route.fetch()
+    const body = (await response.text()).replace(/const batches = [^;]*new Map\(\);/, `
+      $&
+      if (far) window.fillFaces = () => {
+        const all = { intersectsBox: () => true }
+        window.faceBytes = 0
+        for (const batch of batches.values()) {
+          for (let i = 0; i < 6; i++) {
+            const mesh = batch(i, all)
+            window.faceBytes += mesh.instanceMatrix.array.byteLength + mesh.instanceColor.array.byteLength
+          }
+        }
+        if (!window.faceBytes) throw Error('Missing reflection batches')
+      }
+    `)
+    await route.fulfill({ response, body })
   })
   await page.route(/\/src\/main\.ts(\?|$)/, async route => {
     const response = await route.fetch()
@@ -100,6 +124,7 @@ try {
     const heap = await session.send('Runtime.getHeapUsage')
     return heap.usedSize + heap.backingStorageSize + heap.embedderHeapUsedSize
   }
+  await page.evaluate(() => window.fillFaces())
   const before = await retained()
   await page.evaluate(() => window.playAll())
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))

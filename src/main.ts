@@ -1,3 +1,5 @@
+import { bakeAmbient } from './ambientOcclusion.ts'
+import { installTerrainOcclusion } from './visibility.ts'
 import { renderScale } from './resolution.ts'
 import { filmFormat, lens } from './lens.ts'
 import { reflections } from './reflections.ts'
@@ -83,8 +85,10 @@ const gear = document.querySelector('#gear')!
 const drawShadow = carShadow(vehicle.car, sunDirection)
 floatBoats(0, new V())
 bakeSunlight(renderer, scene, sun, roadMesh.geometry)
+bakeAmbient(renderer, scene, roadMesh)
 
 const camera = new T.PerspectiveCamera(28, 1, 0.25, 11000)
+installTerrainOcclusion(scene, camera, props.cover.terrain)
 const controls = new OrbitControls(camera, canvas)
 controls.maxPolarAngle = Math.PI * 0.48
 controls.minDistance = 16

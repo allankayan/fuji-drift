@@ -93,9 +93,13 @@ The [memory budget and profiling notes](PRECOMPUTATION.md) cover the 1 GB target
 
 ## Environment artwork
 
-The [environment library](assets/world/photoreal.md) includes the new route studies, local WebP textures, surface normals and prompts. The lake and sky share the same panoramas. Fuji’s bearing changes with camera position. The road and car reflect the surrounding scene through a 256-pixel-per-face cube map. The overhead view follows the trees reflected in the rear glass as the car moves. The other five views take turns updating. Each probe region has a list of reachable batches, and the harbour mirror has its own list of objects. The car casts a separate moving shadow.
+The [environment library](assets/world/photoreal.md) includes the new route studies, local WebP textures, surface normals and prompts. The lake and sky share the same panoramas. Fuji’s bearing changes with camera position. The road and car reflect the surrounding scene through a 256-pixel-per-face cube map. The overhead view follows the trees reflected in the rear glass as the car moves. The other five views take turns updating. Each cube face [caches the visible props](src/reflectionBatches.ts) with enough margin for six units of travel. The harbour mirror keeps a separate list of objects. The car casts a separate moving shadow.
 
 The game [precomputes bounds](src/visibility.ts) for sections of road, guardrail and retaining wall after shaping their surfaces. The main camera and each reflection face skip sections outside their view. The sections share vertex and index buffers, so normals stay continuous and the original road remains available for map clicks and the sun bake.
+
+[Terrain occlusion](src/terrainOcclusion.ts) skips a batch when a ridge hides its entire bounding box. The main view checks the current camera height, so rising above a ridge reveals the scenery again. The map and reflections use their own visibility checks.
+
+The [ambient occlusion bake](src/ambientOcclusion.ts) samples the horizon around each patch of ground and road. Banks, walls, buildings, trunks and rocks soften the skylight near their bases. This affects indirect light only.
 
 At startup the game [bakes sunlight for the landscape](src/landscapeShadow.ts) before camera culling. It keeps a wide depth map for the terrain, distant scenery and light shafts. The [road bake](src/roadShadow.ts) also supplies fine depth tiles for nearby trees, buildings and the car. Extra passes fill gaps and cover scenic viewpoints. The tiles blend into the wide map at fixed positions in the world. The sun direction stays fixed, so driving, replays, reflections and map changes reuse these textures. Wind and moored boats animate with their shadows held at the baked pose. Reload after layout edits to rebuild the shadows.
 

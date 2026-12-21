@@ -117,3 +117,90 @@ test('reflection lists include cube corners and moving groups without changing s
   assert.ok(select(eye.set(-1, 0, 1)).children.includes(rail))
   assert.deepEqual(scene.children, [group, rail, grass])
 })
+
+test('cube faces reuse conservative instance lists without changing the source or its live material', () => {
+  const scene = new T.Scene()
+  const geometry = new T.BoxGeometry()
+  const material = new T.MeshLambertMaterial()
+  const source = new T.InstancedMesh(geometry, material, 24)
+  source.layers.enable(1)
+  source.receiveShadow = true
+  const transform = new T.Matrix4(), tint = new T.Color()
+  // Include a seam, an instance that enters the face while reusing its
+  // cache, and a stand crossing the far plane when the car moves.
+  const positions = [[0, 0, -20], [20, 0, -20], [23, 0, -20], [0, 0, -117], [28, 0, 0]]
+  for (let i = 0; i < source.count; i++) {
+    const [x, y, z] = positions[i] ?? [0, 0, 80 + i]
+    source.setMatrixAt(i, transform.makeTranslation(x, y, z))
+    source.setColorAt(i, tint.setRGB(i, 0, 0))
+  }
+  source.computeBoundingBox()
+  source.computeBoundingSphere()
+  cullByBox(source, source.boundingBox!.expandByScalar(.24))
+  scene.add(source)
+  const select = reflectionView(scene, 1, 115)
+  const camera = new T.PerspectiveCamera(90, 1, .35, 115)
+  const frustum = new T.Frustum()
+  function pick(face: number, x: number, z: number) {
+    camera.position.set(x, 0, z)
+    camera.rotation.y = face === 5 ? 0 : -Math.PI / 2
+    camera.updateMatrixWorld()
+    frustum.setFromProjectionMatrix(transform.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    return select(camera.position, face, frustum).children[0] as T.InstancedMesh
+  }
+  function ids(mesh: T.InstancedMesh) {
+    return Array.from({ length: mesh.count }, (_, i) => {
+      mesh.getColorAt(i, tint)
+      mesh.getMatrixAt(i, transform)
+      assert.equal(transform.elements[12], positions[tint.r][0])
+      return tint.r
+    })
+  }
+  const front = pick(5, 0, 0)
+  assert.deepEqual(ids(front), [0, 1, 2, 3])
+  assert.equal(front.material, material)
+  assert.equal(front.geometry, geometry)
+  assert.equal(front.receiveShadow, true)
+  assert.equal(front.onBeforeRender, source.onBeforeRender)
+  const version = front.instanceMatrix.version
+  const right = pick(0, 0, 0)
+  assert.deepEqual(ids(right), [1, 2, 4])
+  assert.notEqual(right, front)
+  assert.equal(pick(5, 3, -2), front)
+  assert.equal(front.instanceMatrix.version, version)
+  source.geometry = geometry.clone()
+  assert.equal(pick(5, 2, 0).geometry, source.geometry)
+  assert.deepEqual(ids(pick(5, -12, 0)), [0, 3])
+  assert.ok(front.instanceMatrix.version > version)
+  source.visible = false
+  assert.ok(!pick(5, 0, 0).visible)
+  source.visible = true
+  assert.equal(select(camera.position).children[0], source)
+  assert.equal(source.parent, scene)
+  assert.equal(source.count, 24)
+})
+
+test('cached faces keep far-plane entries across region boundaries and leave moving groups intact', () => {
+  const scene = new T.Scene(), edge = new T.Mesh(), moving = new T.Mesh(), child = new T.Mesh()
+  edge.layers.enable(1)
+  child.layers.enable(1)
+  moving.add(child)
+  // The new camera cell starts at 64. A candidate at x=181 is outside
+  // the old cell plus the 115-unit reach but inside a reused face.
+  cullByBox(edge, new T.Box3(new T.Vector3(181, 0, 0), new T.Vector3(182, 1, 1)))
+  cullByBox(moving, new T.Box3(new T.Vector3(-500, 0, 0), new T.Vector3(-499, 1, 1)))
+  scene.add(edge, moving)
+  const select = reflectionView(scene, 1, 115)
+  const camera = new T.PerspectiveCamera(90, 1, .35, 115)
+  camera.rotation.y = -Math.PI / 2
+  for (const x of [63, 68]) {
+    camera.position.x = x
+    camera.updateMatrixWorld()
+    const frustum = new T.Frustum().setFromProjectionMatrix(
+      new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    )
+    const view = select(camera.position, 0, frustum)
+    assert.ok(view.children.includes(edge) && view.children.includes(moving))
+    assert.equal(edge.intersectsFrustum(frustum), x === 68)
+  }
+})

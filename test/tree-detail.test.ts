@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as T from 'three'
 import { crownForms, crownGeometry } from '../src/treeCrowns.ts'
-import { cedarSections, TreeDetail } from '../src/treeDetail.ts'
+import { branchClusters, cedarSections, TreeDetail } from '../src/treeDetail.ts'
 import { coarseWood } from '../src/treeWood.ts'
 import { installDetail } from '../src/landscapeShadow.ts'
 import { coverage, transition } from '../src/visibility.ts'
@@ -267,5 +267,61 @@ test('the last frame of each wood morph is identical to its cheaper index buffer
     }
     assert.equal(surviving.length, 3 * sides * (rings.length - 1))
     assert.deepEqual(surviving, Array.from(coarse.index!.array))
+  }
+})
+
+test('rotated tree clusters enclose every supporting triangle and reduce empty space', () => {
+  const point = new T.Vector3(), transform = new T.Matrix4()
+  let tighter = 0
+  for (const form of new Set(Object.values(crownForms))) {
+    const { branches, tips } = crownGeometry(form)
+    const clusters = branchClusters(branches, tips)
+    assert.ok(clusters.length > 1 && clusters.length <= 8)
+    for (const yaw of [.34, 1.17, 3.2]) {
+      transform.makeRotationY(yaw).scale(new T.Vector3(5, 2, 3)).setPosition(250, 5, 340)
+      const bounds = new T.Box3()
+      for (const cluster of clusters) bounds.union(cluster.clone().applyMatrix4(transform))
+      const old = branches.boundingBox!.clone().union(tips.boundingBox!).applyMatrix4(transform)
+      assert.ok(old.containsBox(bounds))
+      if (bounds.min.x > old.min.x + .01) tighter++
+      for (const part of [branches, tips])
+        for (const i of part.index!.array)
+          assert.ok(bounds.containsPoint(point.fromBufferAttribute(part.attributes.position, i).applyMatrix4(transform)))
+    }
+  }
+  assert.ok(tighter > 0)
+})
+
+test('camera cells keep visible sockets through the last part of the seeded fade', () => {
+  const trees = new TreeDetail(), scene = new T.Scene()
+  const camera = new T.PerspectiveCamera(60, 1, .1, 2000)
+  const source = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshLambertMaterial(), 5)
+  const stations = [-128, -32, 0, 32, 640]
+  const width = 4, reach = 42 + width * 6.75
+  for (const [i, x] of stations.entries()) {
+    source.setMatrixAt(i, new T.Matrix4().makeScale(width, width, width).setPosition(x, 0, 0))
+    source.setColorAt(i, new T.Color(i, 0, 0))
+  }
+  trees.add('cedarBough', source)
+  const map = new T.Texture()
+  trees.attach(scene, { sprigs: map, branchArt: map, sugi: map, bark: map, pearLeaf: map }, { value: 0 })
+  const branches = scene.getObjectByName('Branches · bough') as T.InstancedMesh
+  assert.ok(branches.instanceMatrix.count < source.count)
+  const tint = new T.Color()
+  for (const [id, x] of stations.entries()) {
+    const phase = x * .7147 + width * .42
+    const end = reach * (.91 + .09 * (phase - Math.floor(phase)))
+    for (const dx of [-.01, .01]) {
+      for (const dz of [-.05, .05]) {
+        camera.position.set(x + dx, 0, end + dz)
+        camera.updateMatrixWorld()
+        trees.cull(camera)
+        const ids = Array.from({ length: branches.count }, (_, i) => {
+          branches.getColorAt(i, tint)
+          return tint.r
+        })
+        assert.equal(ids.includes(id), dz < 0)
+      }
+    }
   }
 })

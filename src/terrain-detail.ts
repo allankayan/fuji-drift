@@ -1,3 +1,4 @@
+import { ambientReceiver } from './ambientOcclusion.ts'
 import { cullByBox } from './visibility.ts'
 import type * as T from 'three'
 
@@ -42,6 +43,7 @@ export function distantIndices(positions: ArrayLike<number>, stride: number) {
 // index interval changes per draw, with no geometry uploads while driving.
 export function terrainDetail(tile: T.Mesh, stride: number) {
   const g = tile.geometry
+  ambientReceiver(tile)
   const fine = g.index!
   const coarse = distantIndices(g.attributes.position.array, stride)
   const fineCount = fine.count, coarseCount = coarse.length

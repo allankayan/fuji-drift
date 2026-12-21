@@ -1,3 +1,4 @@
+import { groundAmbient } from './ambientOcclusion.ts'
 import { roadLighting } from './roadShadow.ts'
 import { facade, siding, surroundings } from './architecture.ts'
 import { erosion } from './erosion.ts'
@@ -524,6 +525,7 @@ export function carShadow(car: T.Object3D, sun: T.Vector3) {
 }
 
 function groundLighting(shader: T.WebGLProgramParametersWithUniforms) {
+  groundAmbient(shader)
   shader.uniforms.carSpace = { value: carSpace }
   shader.uniforms.silhouette = { value: silhouette.texture }
   shader.uniforms.shadowProjection = { value: shadowProjection }

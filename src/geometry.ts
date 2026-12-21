@@ -1,3 +1,4 @@
+import { ambientCaster } from './ambientOcclusion.ts'
 import { seedlings, cabbage, harvested, greenOnions, vine, fruit, fruitSkin } from './crops.ts'
 import { gableCrest,rolledCaps,tileCourses, tilesAcross } from './kawara.ts'
 import { cullByBox, NearbyBatches, transition } from './visibility.ts'
@@ -1005,6 +1006,12 @@ function sunflowerField(parent: T.Object3D, { shape, matrices, colors }: Batch) 
   return flowerLevels(parent, upright ? tall : tilted, transition(plants, flowerReach), matrices, colors, flowerReach)
 }
 
+// Omit overhead branches, leaves, suspended cables and the moving car.
+const solidGroundCover = new Set<Shape>([
+  'trunk', 'distantTrunk', 'boulder', 'riverStone', 'stainedStone', 'fieldstone',
+  'plaster', 'plasterGable', 'gable', 'hip', 'hipEnd', 'tile', 'tin', 'log', 'sawlog', 'lumber'
+])
+
 const reflected = new Set<Shape>([
   'pipe',
   'stainedStone',
@@ -1221,6 +1228,7 @@ export class Props {
       if (shape === 'buttress') mesh.customDepthMaterial = root.depth
 
       if (reflected.has(shape)) mesh.layers.enable(1)
+      if (solidGroundCover.has(shape)) ambientCaster(mesh)
       const reach = detailRange(shape)
       this.trees.add(shape, mesh)
       // Instancing scales each local sphere by the longest axis. A tall

@@ -1,3 +1,4 @@
+import { ambientCaster } from './ambientOcclusion.ts'
 import { splitRibbon } from './visibility.ts'
 import * as T from 'three'
 import { Grid, Props, V, color } from './geometry.ts'
@@ -257,7 +258,7 @@ export function roadsides(scene: T.Scene, props: Props) {
     wall.layers.enable(1)
     artworkReady.then(() => {
       carve(wall, side, rows)
-      splitRibbon(wall, rows, 128)
+      splitRibbon(wall, rows, 128).forEach(ambientCaster)
     })
     cap.mesh(scene, terrain)
   }
