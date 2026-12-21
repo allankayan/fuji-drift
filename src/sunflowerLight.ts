@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { sunVectorGLSL } from './daylight.ts'
 import { leafShadows } from './light.ts'
 import { fieldHeight, fieldViews, fieldWidth, varieties } from './sunflower.ts'
 
@@ -107,7 +108,7 @@ export function fieldMaterial(map: T.Texture, clock: Clock) {
         float weight = .5*smoothstep(start,.5,abs(offset));
         nextView = vec3(vMapUv+vec2(mod(nearest+sign(offset),views)/views,0.),weight);
         vMapUv.x += mod(nearest,views)/views;
-        float sun = dot(normalize(axes[2]),normalize(vec3(.85,.825,.97)));
+        float sun = dot(normalize(axes[2]),${sunVectorGLSL});
         vColor.rgb *= (.69+.33*max(0.,sun)+.29*variation)*vec3(1.,.93,.84);
       `)
     shader.fragmentShader = varying + shader.fragmentShader.replace('#include <map_fragment>', `

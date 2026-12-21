@@ -8,7 +8,7 @@ import { bakeRoadShadow } from './roadShadow.ts'
 const resolution = 3072
 const tile = 192, border = 2, pitch = tile + 2 * border
 const size = tile * 2 * drivingSpan / resolution
-const left = -78, bottom = -94, width = 216, height = 136
+const left = -34, bottom = -20, width = 148, height = 96
 function centre(x: number, y: number) {
   return right.clone().multiplyScalar((x + left) * size).addScaledVector(up, (y + bottom) * size)
 }
@@ -108,7 +108,7 @@ export function bakeSunlight(renderer: T.WebGLRenderer, scene: T.Scene, sun: T.D
     installDetail(scene, lookup, depth)
   }
   local.dispose()
-  const coarse = Math.min(28, Math.floor(limit / width))
+  const coarse = Math.min(40, Math.floor(limit / width))
   shadow.mapSize.set(width * coarse, height * coarse)
   const wide = depthTarget(shadow.mapSize.x, shadow.mapSize.y)
   shadow.map = wide

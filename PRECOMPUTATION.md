@@ -73,6 +73,21 @@ The combined change saved 0.085 ms per frame on average (0.6%). Reflections alon
 
 For each scale, the test captured the last frame of each of the four stretches at fixed simulation times. Reflections alone matched all eight original images exactly. With trees alone or both optimizations, six images matched exactly. The village differed in 13 pixels at full scale and 11 at 70% scale, by at most one level per 8-bit channel.
 
+### Adaptive lens measurements
+
+The [glass mask](src/optics.ts) adds 128 KiB each for the CPU array and the GPU's 512 × 256 R8 texture. Two single-pixel render targets hold live exposure, flare visibility and scattered light. The [lens](src/lens.ts) samples the existing quarter-resolution frame for exposure and computes broad reflections in the existing eighth-resolution bloom pass. No pixel readback is needed in the game.
+
+Two paired runs in the local in-app browser compared the previous lens with the adaptive lens at 1280 × 720, full scale. Each camera used eight alternating pairs of eight-frame batches after warmup, with one synchronising GPU readback per batch. These timings include the main scene and post-processing with the camera, simulation and reflection probe held fixed. They measure rendering throughput for these views, excluding input, physics and updates to reflections.
+
+| Experienced replay position | Previous mean, ms (runs 1 / 2) | Adaptive mean, ms (runs 1 / 2) |
+| --- | ---: | ---: |
+| Village, 0 s | 11.70 / 11.73 | 11.56 / 11.43 |
+| Bright forest bend, 44.9 s | 13.30 / 13.49 | 13.63 / 13.66 |
+| Shaded forest, 23 s | 14.75 / 14.68 | 14.68 / 14.70 |
+| Overall | 13.25 / 13.30 | 13.29 / 13.26 |
+
+The overall difference changed sign across the two runs. The bright bend cost an extra 0.17–0.33 ms per frame in this check. Exposure settled at 1.00× in the village, 1.15× on the bright bend and 1.40× in deep shade.
+
 ## Remaining candidates
 
 These estimates are alternatives for future profiling. They are outside the measured allocation above.

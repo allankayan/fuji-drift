@@ -26,7 +26,7 @@ import {
 } from './chase.ts'
 import { drive, slip, spawn, step } from './driving.ts'
 import { driveKeys, drivingInput } from './input.ts'
-import { gravelDust } from './dust.ts'
+import { forestDust, gravelDust } from './dust.ts'
 import { recordLap, replays } from './replay.ts'
 import { sound } from './sound.ts'
 import { moorings } from './boats.ts'
@@ -42,7 +42,7 @@ renderer.shadowMap.enabled = true
 renderer.shadowMap.type = T.PCFShadowMap
 renderer.shadowMap.autoUpdate = false
 const scene = new T.Scene()
-const sun = new T.DirectionalLight(0xfff0d7, 3.55)
+const sun = new T.DirectionalLight(0xffdeae, 3.55)
 sun.castShadow = true
 sun.shadow.radius = .94
 sun.shadow.bias = -0.00015
@@ -79,13 +79,14 @@ const [vehicle, floatBoats] = await Promise.all([
   throw error
 })
 scene.add(vehicle.car)
-const dust = gravelDust(scene,roadMesh.geometry)
 const audio = sound()
 const gear = document.querySelector('#gear')!
 const drawShadow = carShadow(vehicle.car, sunDirection)
 floatBoats(0, new V())
 bakeSunlight(renderer, scene, sun, roadMesh.geometry)
 bakeAmbient(renderer, scene, roadMesh)
+const dust = gravelDust(scene, roadMesh.geometry, sun.shadow)
+const motes = forestDust(scene, sun.shadow)
 
 const camera = new T.PerspectiveCamera(28, 1, 0.25, 11000)
 installTerrainOcclusion(scene, camera, props.cover.terrain)
@@ -545,8 +546,8 @@ function positionCamera() {
   const ridge = 1 - T.MathUtils.smoothstep(lookoutDistance(camera.position), 12, 72)
   fog.density = 0.00123 + 0.0039 * shade - 0.00057 * ridge
   fog.color.setRGB(.18-.125*shade,.26-.186*shade,.38-.292*shade)
-  sun.intensity = 4.37 + 0.38 * shade
-  skyLight.intensity = 1.36 - 0.38 * shade + 0.24 * ridge
+  sun.intensity = 5.65 + 0.83 * shade
+  skyLight.intensity = 1.64 - 0.38 * shade + 0.24 * ridge
   scene.fog = mode === 'map' ? null : fog
   daylight(camera.position,mode!=='map')
 }
@@ -612,7 +613,8 @@ renderer.setAnimationLoop((now) => {
   }
   positionCamera()
   const active = mode === 'drive' || (replay && playing)
-  audio.update(active ? car : undefined,valley(camera.position),replay ? rate : 1)
+  const forest = valley(camera.position)
+  audio.update(active ? car : undefined,forest,replay ? rate : 1)
   if ((mode === 'drive' || replay) && !document.body.classList.contains('clean')) {
     const label = (car.gear ? 'G' + car.gear : 'R') + '  ·  ' + 50*Math.round(car.rpm/50) + ' RPM'
     if (gear.textContent !== label) gear.textContent = label
@@ -628,6 +630,7 @@ renderer.setAnimationLoop((now) => {
   if (replay) dust(playing ? dt * rate : 0, vehicle.car, car)
   else dust(dt, vehicle.car, mode === 'drive' ? car : undefined, mode === 'route' && playing ? s : undefined)
   windTime.value = time.value = now / 1000
+  motes(time.value, mode === 'map' ? 0 : forest, canvas.height)
   floatBoats(time.value,camera.position)
   flutter(time.value,camera.position,mode==='drive'||replay ? car.forward : mode==='route'&&playing?22:0)
   showMeadow(camera)

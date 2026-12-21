@@ -11,6 +11,7 @@ export const up = new T.Vector3().crossVectors(sunDirection, right).normalize()
 // All tiles use the same near and far planes along the sun ray. Depth
 // values then compare directly, even where two different views meet.
 const direction = sunDirection.clone().normalize()
+const centreDepth = direction.dot(new T.Vector3(720, 100, 360))
 export function aimSun(sun: T.DirectionalLight, p: T.Vector3, span: number) {
   const step = (2 * span) / sun.shadow.mapSize.x
   sun.target.position.copy(p)
@@ -18,7 +19,7 @@ export function aimSun(sun: T.DirectionalLight, p: T.Vector3, span: number) {
     const offset = axis.dot(p)
     sun.target.position.addScaledVector(axis, Math.round(offset / step) * step - offset)
   }
-  sun.target.position.addScaledVector(direction, 700 - direction.dot(sun.target.position))
+  sun.target.position.addScaledVector(direction, centreDepth - direction.dot(sun.target.position))
   sun.position.copy(sun.target.position).add(sunDirection)
   const c = sun.shadow.camera
   Object.assign(c, { left: -span, right: span, top: span, bottom: -span, near: 50, far: 3600 })

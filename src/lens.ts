@@ -4,7 +4,8 @@ import { bed } from './materials.ts'
 import { valley } from './light.ts'
 import { carMask, combine, pattern } from './temporal.ts'
 import { coverage } from './visibility.ts'
-import { sunDirection, goldenHour, canopyScatter, diffraction } from './daylight.ts'
+import { sunVectorGLSL, goldenHour, projectSun, canopyScatter } from './daylight.ts'
+import { lensDust, lensPersistence, meter, reflections, diffraction } from './optics.ts'
 
 // Resolve the sun visibility at quarter width and height. Project the whole
 // sightline into the cached orthographic shadow map with just two transforms.
@@ -17,22 +18,31 @@ const rays = `
   uniform vec2 planes;
   varying vec2 uv0;
   ${canopyScatter}
-  float sunlight() {
-    float z = texture2D(depth,uv0).r;
-    float metres = planes.x / (1. - z*(1.-planes.x/planes.y));
-    vec4 end = clipToShadow * vec4(uv0*2.-1., z*2.-1., 1.);
-    vec4 start = clipToShadow * vec4(0.,0.,-1.,1.);
-    vec3 p = start.xyz/start.w;
-    float reach = min(metres, 56.);
-    vec3 stride = (end.xyz/end.w-p)*(reach/metres/32.);
+  uniform vec2 viewScale;
+  uniform vec3 viewSun;
+  float sunlight(float d) {
+    vec2 ndc = uv0*2.-1.;
+    vec3 ray = vec3(ndc*viewScale,-1.);
+    float reach = min(d*length(ray), 60.);
+    // The camera centre has clip w=0. Subtract it in homogeneous
+    // coordinates to step equal world distances, even at wide FOV.
+    vec4 origin = clipToShadow * vec4(0.,0.,-1.,0.);
+    vec4 end = clipToShadow * vec4(ndc,1.,1.);
+    vec3 p = origin.xyz/origin.w;
+    vec3 stride = (end.xyz-p*end.w)*(reach/length(ray)/40.);
     float jitter = fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
     p += jitter*stride;
     float light = 0.;
-    for(int i=0;i<32;i++) {
+    for(int i=0;i<40;i++) {
       light += texture(shadows,p);
       p += stride;
     }
-    return light*reach/1792.;
+    // Dust scatters most strongly looking into the light. The shadow
+    // march continues even when the sun is just outside the picture.
+    float toward = max(0.,1.-dot(normalize(ray),viewSun));
+    float phase = .16+.84/(1.+12.*toward);
+    float mist = (light/40.)*(1.-exp(-reach*.026))*phase;
+    return mist + .5*shaft(d,jitter);
   }
 
   // Share the quarter-resolution pass with the lens diffusion kernel.
@@ -46,18 +56,18 @@ const rays = `
     }
     float z=texture2D(depth,uv0).r;
     float d=planes.x/(1.-z*(1.-planes.x/planes.y));
-    gl_FragColor = vec4(mean*.125, .37*sunlight()+3.16*shaft(d));
+    gl_FragColor = vec4(mean*.125, sunlight(d));
   }`
 
 const finish = `
-  uniform sampler2D frame, depth, scatterMap, halo;
+  uniform sampler2D frame, depth, scatterMap, halo, readings;
   uniform mat4 previousClip, clipToCar;
   uniform vec2 planes, texel;
   uniform float forest, motion, blossomLight, grove;
   uniform mat4 clipToWorld;
   uniform sampler2D gaps;
   uniform bool smoothEdges;
-  uniform vec3 lightUV;
+  uniform vec4 lightUV;
   varying vec2 uv0;
 
   float viewDistance(vec2 uv) {
@@ -121,18 +131,27 @@ const finish = `
     vec4 localMean = texture2D(scatterMap,uv0);
     vec3 detail = c-localMean.rgb;
     c += clamp(detail*.18,-.15*c,.038+.085*c);
-    vec3 glow = texture2D(halo,uv0).rgb;
-    c += glow * vec3(.162,.143,.124);
+    vec4 glow = texture2D(halo,uv0);
+    vec3 lens = texelFetch(readings,ivec2(0),0).rgb;
+    c += glow.rgb;
     c += max(localMean.rgb-.51,0.)*vec3(.115,.092,.076);
-    float air = .024+.065*forest+.038*grove+.054*blossomLight;
-    c += localMean.a * air * vec3(1.,.89,.72) * (1.-smoothstep(240.,520.,d));
-    c += forest * vec3(.003,.005,.009)*smoothstep(19.,82.,d);
+    float air = .055+.78*forest+.08*grove+.09*blossomLight;
+    vec2 axis = (uv0-lightUV.xy)*vec2(texel.y/texel.x,1.);
+    // Blend nearby shafts into a soft pool of light. Keep some local
+    // contrast and apply full-resolution depth falloff after diffusion.
+    float mist = mix(localMean.a,glow.a,.68*forest);
+    mist += forest*min(.39,lens.g*1.85)*exp(-dot(axis,axis)*16.);
+    mist *= smoothstep(3.,10.,d)*(1.-smoothstep(240.,520.,d));
+    // Roll off overlapping shafts so a brief opening never hides a turn.
+    c += (mist*air/(1.+.55*mist*air))*vec3(1.,.67,.323);
+    c += forest * vec3(.012,.014,.016)*smoothstep(12.,65.,d);
     // The clearing is surrounded by high cedar crowns. Filter the
-    // morning light through their gaps along the same axis as the sun.
+    // evening light through their gaps along the same axis as the sun.
     if(grove>0. && d<125.) {
       vec4 world = clipToWorld*clip;
       vec3 p = world.xyz/world.w;
-      vec2 leaves = (p.xz-(p.y-114.)*vec2(1.03,1.176));
+      vec3 sunDir = ${sunVectorGLSL};
+      vec2 leaves = p.xz-(p.y-114.)*sunDir.xz/sunDir.y;
       float shafts = texture2D(gaps, leaves*.057).r + .46*texture2D(gaps, leaves*.23).r;
       float sun = smoothstep(.89,1.04,shafts);
       float strength = grove*smoothstep(5.,14.,d)*(1.-smoothstep(80.,125.,d));
@@ -142,12 +161,11 @@ const finish = `
     // Warm sky scatter through the cherry grove, strongest where a
     // gap in the branches exposes a distant patch of sky.
     if(blossomLight>.0){
-      vec2 axis = (uv0-lightUV.xy)*vec2(texel.y/texel.x,1.);
       float scatter = blossomLight*lightUV.z/(.098+dot(axis,axis));
       c *= mix(vec3(1.),vec3(1.18,.939,.758),blossomLight);
       c += vec3(.009,.0048,.0022)*scatter*smoothstep(3.,48.,d);
     }
-    c += sunGlare(d);
+    c += sunGlare(axis,lens.r);
     float luma = dot(c,vec3(.2126,.7152,.0722));
     float green = smoothstep(.0,.1,c.g-max(c.b,c.r*.84));
     c = mix(c,vec3(luma),.035+.21*green);
@@ -156,7 +174,7 @@ const finish = `
     float key = smoothstep(.019,.21,luma);
     c *= mix(.93-.14*forest,1.52+.22*forest,key);
     c *= mix(vec3(1.,1.02,1.085),vec3(1.064,1.035,1.),key);
-    c *= 1.-.123*dot(clip.xy,clip.xy);
+    c *= (2.*lens.b)*(1.-.123*dot(clip.xy,clip.xy));
     c = max(vec3(0.),c-.0018);
     vec3 excess = max(c-.406,0.);
     c = min(c,.406)+.605*(1.-exp(-1.653*excess));
@@ -170,18 +188,22 @@ const finish = `
 // Low-frequency lens scatter, evaluated once per 8x8 block. The toe of
 // the soft threshold keeps mid-tones out of the veil around reflections.
 const diffusion = `
-  uniform sampler2D scatterMap;
+  uniform sampler2D scatterMap, readings;
   uniform vec2 texel;
+  uniform vec4 lightUV;
   varying vec2 uv0;
+  ${reflections}
   void main() {
-    vec3 total = vec3(0.);
+    vec4 total = vec4(0.);
     for(int i=0; i<16; ++i) {
       float a = float(i)*2.399963;
       vec2 offset = texel*vec2(cos(a),sin(a))*(3.+float(i)*1.76);
-      vec3 c = texture2D(scatterMap,uv0+offset).rgb;
-      total += max(c-.34,0.);
+      vec4 c = texture2D(scatterMap,uv0+offset);
+      total += vec4(max(c.rgb-.34,0.),c.a);
     }
-    gl_FragColor = vec4(total/16.,1.);
+    vec3 bloom = total.rgb*vec3(.162,.143,.124)/16.;
+    float visible = texelFetch(readings,ivec2(0),0).r;
+    gl_FragColor = vec4(bloom+flareGlow(visible),total.a/16.);
   }
 `
 
@@ -204,6 +226,10 @@ export function lens(renderer: T.WebGLRenderer, sun: T.DirectionalLight) {
   })
   const scatterMap = new T.WebGLRenderTarget(1, 1, { depthBuffer: false, type })
   const halo = new T.WebGLRenderTarget(1, 1, { depthBuffer: false, type })
+  // Keep the adaptation history independent of dynamic resolution.
+  let reading = new T.WebGLRenderTarget(1, 1, { depthBuffer: false, type })
+  let prior = reading.clone()
+  renderer.initRenderTarget(prior)
   const temporal = type === T.HalfFloatType
   let previousFrame = new T.WebGLRenderTarget(1,1,{depthBuffer:false,type})
   let result = previousFrame.clone()
@@ -213,6 +239,10 @@ export function lens(renderer: T.WebGLRenderer, sun: T.DirectionalLight) {
     depth: { value: film.depthTexture },
     scatterMap: { value: scatterMap.texture },
     halo: { value: halo.texture },
+    readings: { value: reading.texture },
+    priorMeter: { value: prior.texture },
+    retention: { value: new T.Vector4() },
+    glass: { value: lensDust() },
     shadows: { value: null as T.Texture | null },
     planes: { value: new T.Vector2() },
     texel: { value: new T.Vector2() },
@@ -231,7 +261,9 @@ export function lens(renderer: T.WebGLRenderer, sun: T.DirectionalLight) {
     motion: { value: 0 },
     smoothEdges: { value: false },
     blossomLight: { value: 0 },
-    lightUV: { value: new T.Vector3() }
+    viewScale: { value: new T.Vector2() },
+    viewSun: { value: new T.Vector3() },
+    lightUV: { value: new T.Vector4() }
   }
   const screen = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   const plane = new T.PlaneGeometry(2, 2)
@@ -249,6 +281,7 @@ export function lens(renderer: T.WebGLRenderer, sun: T.DirectionalLight) {
   }
   const scatter = pass(rays),
     accumulate = pass(combine),
+    measure = pass(meter),
     spread = pass(diffusion),
     resolve = pass(finish)
   const previous = new T.Matrix4(),
@@ -261,8 +294,9 @@ export function lens(renderer: T.WebGLRenderer, sun: T.DirectionalLight) {
     renderer.getDrawingBufferSize(size)
     const travel = eye.distanceToSquared(camera.position)
     const angle = attitude.angleTo(camera.quaternion)
-    const reset = travel>12 || angle>.16 || Math.abs(camera.fov-oldFov)>2 || dt>=.1 ||
-      size.x!==film.width || size.y!==film.height || uniforms.hasCar.value!==car.visible
+    const cut = travel>64 || angle>.6 || uniforms.hasCar.value!==car.visible
+    const reset = cut || travel>12 || angle>.16 || Math.abs(camera.fov-oldFov)>2 || dt>=.1 ||
+      size.x!==film.width || size.y!==film.height
     const still = travel<1e-8 && angle<1e-5 && Math.abs(camera.fov-oldFov)<.001
     if(reset) sample=0
     const activeSamples = scale < 1 ? 0 : samples
@@ -312,19 +346,21 @@ export function lens(renderer: T.WebGLRenderer, sun: T.DirectionalLight) {
       sample++
     }
     uniforms.blossomLight.value = goldenHour.value
-    const direction = uniforms.lightUV.value.copy(sunDirection).transformDirection(camera.matrixWorldInverse)
-    const ahead = -direction.z
-    direction.set(
-      0.5 + (0.5 * direction.x * camera.projectionMatrix.elements[0]) / Math.max(ahead, 0.1),
-      0.5 + (0.5 * direction.y * camera.projectionMatrix.elements[5]) / Math.max(ahead, 0.1),
-      T.MathUtils.smoothstep(ahead, 0.21, 0.73)
-    )
-    direction.z *= 1-T.MathUtils.smoothstep(Math.max(Math.abs(direction.x-.5),Math.abs(direction.y-.5)),.44,.58)
+    uniforms.viewScale.value.set(1 / projection[0], 1 / projection[5])
+    projectSun(camera, uniforms.viewSun.value, uniforms.lightUV.value)
     if (sun.shadow.map) {
       uniforms.shadows.value = sun.shadow.map.depthTexture
       uniforms.clipToShadow.value.multiplyMatrices(sun.shadow.matrix, inverse)
       renderer.setRenderTarget(scatterMap)
       renderer.render(scatter, screen)
+      lensPersistence(dt, cut, uniforms.retention.value)
+      uniforms.priorMeter.value = prior.texture
+      renderer.setRenderTarget(reading)
+      renderer.render(measure, screen)
+      uniforms.readings.value = reading.texture
+      const swap = prior
+      prior = reading
+      reading = swap
       renderer.setRenderTarget(halo)
       renderer.render(spread, screen)
     }

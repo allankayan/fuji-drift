@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { sunVectorGLSL } from './daylight.ts'
 import { V } from './geometry.ts'
 import { bed, shrineAtlas, shrineRelief } from './materials.ts'
 
@@ -19,11 +20,15 @@ export function joineryMaterial(shrine = false) {
   mat.customProgramCacheKey = () => (shrine ? 'shrine' : 'lookout')
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.noiseMap = { value: bed }
-    const varyings = 'varying vec2 patchId; varying vec3 localPos;\n'
+    const varyings = 'varying vec2 patchId, lightSlope; varying vec3 localPos;\n'
     shader.vertexShader =
       varyings +
       'attribute vec2 cell;\n' +
-      shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\n patchId=cell; localPos=position;')
+      shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+        patchId=cell;
+        localPos=position;
+        vec3 localSun = ${sunVectorGLSL} * mat3(modelMatrix);
+        lightSlope = localSun.xz / localSun.y;`)
     shader.fragmentShader =
       varyings +
       'uniform sampler2D noiseMap;\n' +
@@ -59,7 +64,7 @@ export function joineryMaterial(shrine = false) {
             ? `
         // Keep the deep eaves shaded even beyond the moving shadow
         // map. Project broken light along the local sun direction.
-        vec2 canopy = localPos.xz - vec2(.52,1.47)*localPos.y;
+        vec2 canopy = localPos.xz - lightSlope*localPos.y;
         float sky = texture2D(noiseMap,canopy*.077).r + .42*texture2D(noiseMap,canopy*.43).r;
         float direct = smoothstep(.72,.93,sky);
         float eaves = smoothstep(7.3,9.6,-localPos.z)*(1.-smoothstep(5.8,6.45,localPos.y));
@@ -78,7 +83,7 @@ export function joineryMaterial(shrine = false) {
         }
         // Warm shafts through the canopy, aligned with the sun and
         // varying continuously across neighbouring slates and uprights.
-        vec2 leaf = localPos.xz - vec2(1.03,1.176)*localPos.y;
+        vec2 leaf = localPos.xz - lightSlope*localPos.y;
         float gaps = texture2D(noiseMap,leaf*.16).r + .58*texture2D(noiseMap,leaf*.59).r;
         float sun = smoothstep(.79,.99,gaps);
         float contact = smoothstep(.01,.29,localPos.y);

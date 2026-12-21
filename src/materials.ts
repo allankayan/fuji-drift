@@ -781,12 +781,13 @@ function groundLighting(shader: T.WebGLProgramParametersWithUniforms) {
       .replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
-      if (abs(carPoint.y) < 1. && dot(carPoint.xz, carPoint.xz) < 20.) {
+      // Include the full low-sun shadow on downhill grades.
+      if (abs(carPoint.y) < 3. && dot(carPoint.xz, carPoint.xz) < 225.) {
         vec2 uv = .5 + .5*(shadowProjection*vec4(carPoint,1.)).xy;
         vec2 dx = vec2(.0036,0.);
         float shade = .25*(texture2D(silhouette,uv+dx).r+texture2D(silhouette,uv-dx).r+
                             texture2D(silhouette,uv+dx.yx).r+texture2D(silhouette,uv-dx.yx).r);
-        reflectedLight.directDiffuse *= 1. - shade;
+        reflectedLight.directDiffuse *= 1. - shade*(1.-smoothstep(121.,225.,dot(carPoint.xz,carPoint.xz)));
       }
         // Warm shafts of sun against cool open-sky fill under the trees.
         reflectedLight.directDiffuse *= vec3(1.09,1.06,1.04);
@@ -1314,7 +1315,7 @@ roadMaterial.onBeforeCompile = shader => {
       float alignment=1.-saturate(dot(skylight.xyz,reflected));
       float halo=exp(-alignment*81.)*(.54*wet+.29*mud)*(.25+.74*clods);
       float glint=exp(-alignment*3100.)*wet;
-      outgoingLight+=skylight.w*vec3(1.,.79,.54)*(.46*halo+glint*3.1);
+      outgoingLight+=lit*(.35+.65*skylight.w)*vec3(1.,.74,.41)*(.46*halo+glint*3.1);
       // On the wet road intersect the reflected ray with the rear fascia.
       // Surface slope breaks the inverted blue reflection into small streaks.
       vec3 bounce = mat3(carSpace)*reflected;

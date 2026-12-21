@@ -12,7 +12,7 @@ import { landStep } from './grass.ts'
 import { netRacks } from './gardens.ts'
 import { field, woodland } from './planting.ts'
 import { openWater, waterLight } from './lake.ts'
-import { skylight, goldenHour } from './daylight.ts'
+import { skylight, goldenHour, sunRadius } from './daylight.ts'
 import { halfWidth } from './jetty.ts'
 
 function landShade(x: number, z: number, h: number, d: number) {
@@ -556,8 +556,16 @@ const skyShader = `
     sky = mix(sky,zenith,max(clear*smoothstep(.52,1.05,v),smoothstep(.89,1.19,v)));
     float toward = 1.-min(1.,dot(d,skylight.xyz));
     sky = mix(sky,vec3(.44,.481,.535),(.36-.24*goldenHour)*skylight.w);
-    vec3 gleam=mix(vec3(1.,.823,.614),vec3(1.,.57,.246),goldenHour);
-    return sky+gleam*(.29*exp(-toward*12.)+1.6*exp(-toward*547.)+9.*exp(-toward*38000.));
+    // Resolve the solar limb separately from the atmospheric aureole.
+    float radius = length(d-skylight.xyz);
+    float edge = max(.0004, .65*fwidth(radius));
+    float disc = 1.-smoothstep(${sunRadius}-edge,${sunRadius}+edge,radius);
+    // Keep headroom in the backlit clouds for the bright disc and spikes.
+    float backlight = exp(-toward*6.);
+    sky *= mix(vec3(1.),vec3(.69,.56,.4),backlight);
+    vec3 gleam = mix(vec3(1.,.626,.276),vec3(1.,.45,.16),goldenHour);
+    float halo = .25*backlight + .19*exp(-toward*115.) + .35*exp(-radius*61.);
+    return sky+gleam*halo+vec3(10.,8.7,6.1)*disc;
   }
 `
 

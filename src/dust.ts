@@ -1,16 +1,91 @@
 import * as T from 'three'
+import { sunVectorGLSL } from './daylight.ts'
 import { dustArt } from './materials.ts'
 import { canopyShade, shadeGLSL } from './light.ts'
 import { type Car, slip } from './driving.ts'
 import { meters, moisture, smooth, surface } from './map.ts'
 import { roadProjection, tracks } from './tracks.ts'
 
+// Suspended dust is independent of the tyres. Repeat a fixed volume
+// around the eye, wrapping only beyond the distance where motes fade out.
+export function forestDust(scene: T.Scene, shadow: T.DirectionalLightShadow) {
+  const geometry = new T.BufferGeometry()
+  const seeds = new Float32Array(18000 * 3)
+  let state = 179
+  for (let i = 0; i < seeds.length; i++) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+    seeds[i] = state / 4294967296
+  }
+  geometry.setAttribute('position', new T.BufferAttribute(seeds, 3))
+  const material = new T.ShaderMaterial({
+    uniforms: {
+      sunDepth: { value: shadow.map!.depthTexture },
+      toShadow: { value: shadow.matrix },
+      clock: { value: 0 },
+      forest: { value: 0 },
+      height: { value: 0 }
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    vertexShader: `
+      uniform highp sampler2DShadow sunDepth;
+      uniform mat4 toShadow;
+      uniform float clock, forest, height;
+      varying float radiance;
+      void main() {
+        float phase = position.x*63. + clock*(.37+.41*position.z);
+        vec3 drift = vec3(.085,-.027,.036)*clock +
+          vec3(.24*sin(phase),.16*cos(phase*.79),.17*sin(phase*1.25));
+        vec3 offset = mod(position*56.+drift-cameraPosition+28.,56.)-28.;
+        float d = length(offset);
+        gl_Position = projectionMatrix*vec4(mat3(viewMatrix)*offset,1.);
+        float size = fract(position.y*251.);
+        gl_PointSize = clamp((.046+.076*size)*height/max(d,1.),2.,max(2.,height*.013));
+        if(d>=27. || d<=2.5 || gl_Position.w<=0.){
+          gl_Position = vec4(2.,2.,2.,1.);
+          return;
+        }
+        // A little light spills into the penumbra at the edge of a
+        // gap. Motes in the centre of a beam still catch the most sun.
+        vec3 p = (toShadow*vec4(cameraPosition+offset,1.)).xyz;
+        vec3 stepUV = vec3(2./vec2(textureSize(sunDepth,0)),0.);
+        float fringe = texture(sunDepth,p+stepUV) + texture(sunDepth,p-stepUV)
+          + texture(sunDepth,p+stepUV*vec3(1.,-1.,0.)) + texture(sunDepth,p-stepUV*vec3(1.,-1.,0.));
+        float light = .8*texture(sunDepth,p)+.05*fringe;
+        float facing = max(0.,dot(offset,${sunVectorGLSL})/max(d,.001));
+        float fade = smoothstep(2.5,6.,d)*(1.-smoothstep(15.,27.,d));
+        radiance = forest*fade*light*(.28+1.6*pow(facing,6.))*(.2+.8*size*size);
+      }
+    `,
+    fragmentShader: `
+      varying float radiance;
+      void main() {
+        vec2 p = gl_PointCoord*2.-1.;
+        float r2 = dot(p,p);
+        float grain = exp(-10.*r2)+.12*exp(-3.8*r2);
+        gl_FragColor = vec4(vec3(1.,.79,.46)*radiance*grain,1.);
+      }
+    `
+  })
+  const motes = new T.Points(geometry, material)
+  motes.frustumCulled = motes.visible = false
+  motes.renderOrder = 4
+  scene.add(motes)
+  return (time: number, strength: number, height: number) => {
+    motes.visible = strength > 0
+    material.uniforms.clock.value = time
+    material.uniforms.forest.value = strength
+    material.uniforms.height.value = height
+  }
+}
+
 const maxClouds = 144,
   maxStones = 280
 
 // All particles share one instanced draw. Project their world-space centres
 // before turning the billboards, so old plumes remain in the corner.
-function powder(scene: T.Scene) {
+function powder(scene: T.Scene, shadow: T.DirectionalLightShadow) {
   const panel = new T.PlaneGeometry(1, 1)
   const geometry = new T.InstancedBufferGeometry()
   geometry.attributes = panel.attributes
@@ -21,16 +96,27 @@ function powder(scene: T.Scene) {
   const detail = new T.InstancedBufferAttribute(new Float32Array(maxClouds * 4), 4).setUsage(
     T.DynamicDrawUsage
   )
+  const rise = new T.InstancedBufferAttribute(new Float32Array(maxClouds), 1).setUsage(T.DynamicDrawUsage)
+  geometry.setAttribute('rise', rise)
   geometry.setAttribute('center', center)
   geometry.setAttribute('detail', detail)
   const material = new T.ShaderMaterial({
-    uniforms: { dustArt: { value: dustArt }, canopyShade: { value: canopyShade } },
+    uniforms: {
+      dustArt: { value: dustArt },
+      canopyShade: { value: canopyShade },
+      sunDepth: { value: shadow.map!.depthTexture },
+      toShadow: { value: shadow.matrix }
+    },
     transparent: true,
     depthWrite: false,
     vertexShader: `
       ${shadeGLSL}
+      uniform highp sampler2DShadow sunDepth;
+      uniform mat4 toShadow;
       attribute vec4 center, detail;
+      attribute float rise;
       varying vec2 cell;
+      varying float aboveRoad;
       varying vec4 tint;
       void main(){
         vec4 view=viewMatrix*vec4(center.xyz,1.);
@@ -38,11 +124,20 @@ function powder(scene: T.Scene) {
         float angle=detail.x;
         vec2 puff=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*position.xy;
         float wet=detail.w;
-        view.xy+=puff*vec2(1.11,.90-.28*wet)*center.w;
+        vec2 offset=puff*vec2(1.11,.90-.28*wet)*center.w;
+        view.xy+=offset;
+        // Fade into the wheel's contact plane before depth testing cuts
+        // a straight line through the bottom of the translucent puff.
+        aboveRoad=rise+dot(viewMatrix[1].xy,offset);
         cell=vec2(mod(detail.z,2.),floor(.5*detail.z))*.5+.011+.478*uv;
         float open=1.-.84*shade;
-        vec3 sun=mix(vec3(.86,.621,.396),vec3(.397,.339,.27),wet);
-        vec3 color=mix(vec3(.102,.089,.085),sun,open)*(.83+.31*puff.y);
+        // Sample the cached tree shadows once per vertex. Backlit
+        // particles brighten only as the plume crosses a sunbeam.
+        float lit=texture(sunDepth,(toShadow*vec4(center.xyz,1.)).xyz);
+        float forward=max(0.,dot(normalize(center.xyz-cameraPosition),${sunVectorGLSL}));
+        vec3 fill=mix(vec3(.104,.095,.089),vec3(.32,.273,.225),open);
+        vec3 direct=vec3(.57,.376,.174)*lit*(1.+1.45*pow(forward,8.));
+        vec3 color=(fill+direct)*(.83+.31*puff.y)*(1.-.39*wet);
         float visible=smoothstep(.86,2.44,-view.z);
         tint=vec4(color,detail.y*visible);
         gl_Position=projectionMatrix*view;
@@ -51,10 +146,11 @@ function powder(scene: T.Scene) {
     fragmentShader: `
       uniform sampler2D dustArt;
       varying vec2 cell;
+      varying float aboveRoad;
       varying vec4 tint;
       void main(){
         float density = texture2D(dustArt,cell).g;
-        float alpha = tint.a*smoothstep(.029,.87,density);
+        float alpha = tint.a*smoothstep(.029,.87,density)*smoothstep(.01,.26,aboveRoad);
         gl_FragColor = vec4(tint.rgb,alpha);
         #include <colorspace_fragment>
       }
@@ -64,15 +160,15 @@ function powder(scene: T.Scene) {
   mesh.frustumCulled = mesh.visible = false
   mesh.renderOrder = 3
   scene.add(mesh)
-  return { mesh, center, detail }
+  return { mesh, center, detail, rise }
 }
 
 // The particle generator has its own small random sequence. Changing frame
 // rate only changes the number emitted per draw, not the rate per metre.
-export function gravelDust(scene: T.Scene, road: T.BufferGeometry) {
+export function gravelDust(scene: T.Scene, road: T.BufferGeometry, shadow: T.DirectionalLightShadow) {
   const project = roadProjection(road)
   const trail = tracks(scene, project)
-  const { mesh, center, detail } = powder(scene)
+  const { mesh, center, detail, rise } = powder(scene, shadow)
   const puffs = Array.from({ length: maxClouds }, () => ({
     origin: new T.Vector3(),
     velocity: new T.Vector3(),
@@ -201,13 +297,14 @@ export function gravelDust(scene: T.Scene, road: T.BufferGeometry) {
       point.y += 0.38 * t * t
       const r = puff.size * (0.53 + 3.83 * t ** 0.68)
       const opacity = puff.density * (1 - t) ** 1.68
+      rise.setX(count, point.y - puff.origin.y + .093)
       center.setXYZW(count, point.x, point.y, point.z, r)
       detail.setXYZW(count, puff.angle + t * puff.speed, opacity, puff.cell, puff.wet)
       count++
     }
     mesh.geometry.instanceCount = count
     mesh.visible = count > 0
-    if (count) center.needsUpdate = detail.needsUpdate = true
+    if (count) center.needsUpdate = detail.needsUpdate = rise.needsUpdate = true
     chips.count = 0
     for (const [i, stone] of stones.entries()) {
       if (stone.age >= 1) continue

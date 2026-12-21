@@ -2,6 +2,7 @@ import { ambientCaster } from './ambientOcclusion.ts'
 import { seedlings, cabbage, harvested, greenOnions, vine, fruit, fruitSkin } from './crops.ts'
 import { gableCrest,rolledCaps,tileCourses, tilesAcross } from './kawara.ts'
 import { cullByBox, NearbyBatches, transition } from './visibility.ts'
+import { sunVectorGLSL } from './daylight.ts'
 import { leafShadows } from './light.ts'
 import { foldedLeaves } from './leaflets.ts'
 import { TreeDetail } from './treeDetail.ts'
@@ -405,7 +406,7 @@ function leafLight(shader: T.WebGLProgramParametersWithUniforms) {
     vec3 reach = mat3(instanceMatrix)*position;
     float seed = fract(dot(base.xz,vec2(.5347,.2961)));
     float high = clamp(position.y+.53,0.,1.);
-    float lit = dot(normalize(reach+vec3(0.,.32,0.)),normalize(vec3(.85,.825,.97)));
+    float lit = dot(normalize(reach+vec3(0.,.32,0.)),${sunVectorGLSL});
     leafLight = vec3(.43+.69*high+.23*lit,.74+.38*seed,high);
   `
     )
