@@ -1,3 +1,4 @@
+import { farmGrade } from './farmLots.ts'
 import { CatmullRomCurve3, MathUtils, Vector3 } from 'three'
 
 // Keep the north-up painting's pixels as plan coordinates. +x east, +z south.
@@ -483,6 +484,7 @@ export function ground(x: number, z: number, road = nearby(x, z)) {
     const slope = 54 - 0.112 * (z - 420) + 0.36 * Math.max(0, apron)
     h = lerp(h, Math.min(h, slope), (1 - smooth(apron, 16, 44)) * smooth(road.d, 12, 35))
   }
+  h = farmGrade(x, z, h, road.d)
   if (x > 998 && x < 1220 && z > 386 && z < 496)
     for (const [cx, cz, level, w, d] of paddies) {
       const edge = Math.max(Math.abs(x - cx) - w, Math.abs(z - cz) - d)
@@ -499,6 +501,16 @@ export function ground(x: number, z: number, road = nearby(x, z)) {
   const cut = water(z) + Math.min(0.5, bank * 0.52)
   return lerp(cut, h, Math.max(smooth(bank, -1, 16 + canyon * 13), smooth(z, 946, 968)))
 }
+
+// The stone faces follow the old 8-unit boundary along the uphill cuts.
+export const retainingWalls = [
+  [1317, 421, 1, 93, 4.7],
+  [316, 342, -1, 142, 5.3],
+  [136, 442, 1, 96, 3.8],
+  [206, 267, 1, 75, 3.2],
+  [740, 212, -1, 46, 3],
+  [966, 228, -1, 68, 2.7]
+].map(([x, z, side, run, height]) => ({ x, start: nearby(x, z).s, side, run, height }))
 
 // Outer rails on the hillside drop-offs, with a break for the lookout.
 export const rails = [

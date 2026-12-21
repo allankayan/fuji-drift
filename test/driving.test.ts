@@ -106,6 +106,32 @@ test('lateral position on the same road never changes the tire forces', () => {
   assert.deepEqual(states[1], states[2])
 })
 
+test('a sliding car can run wider on either open verge before hitting the boundary', () => {
+  for (const side of [-1, 1]) {
+    const car = spawn(linkStart)
+    const { x, z } = frame(car.s).offset(side * 6.2)
+    car.x = x
+    car.z = z
+    car.yaw -= side * Math.PI / 6
+    car.forward = 15
+    car.sideways = side * 13
+    // The trailing corner is already past the old 8-unit boundary.
+    assert.equal(run(car, step, {}), false)
+    assert.equal(run(car, 0.3, {}), true)
+    assert.ok(car.impact > 0)
+  }
+})
+
+test('the downhill guardrail and opposite stone wall still stop the car at 8 map units', () => {
+  const s = nearby(1312.5, 447.3).s
+  for (const side of [-1, 1]) {
+    for (const edge of [7.9, 8.1]) {
+      const { x, z } = frame(s).offset(side * (edge - 0.9 / meters))
+      assert.equal(run({ ...spawn(s), x, z }, step, {}), edge > 8)
+    }
+  }
+})
+
 test('the guardrail protects the drop but leaves the shrine entrance clear', () => {
   const entrance = nearby(...shrinePoint(0, 37)).s
   function touchesRail(s: number) {

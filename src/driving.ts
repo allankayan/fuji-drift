@@ -1,4 +1,4 @@
-import { bridgeClearance, bridges, clamp, frame, lerp, meters, moisture, nearby, rails, smooth, surface, wrap } from './map.ts'
+import { bridgeClearance, bridges, clamp, frame, lerp, meters, moisture, nearby, rails, retainingWalls, smooth, surface, wrap } from './map.ts'
 import { idle, powertrain } from './powertrain.ts'
 import { radius, runningGear, suspend, wheelbase } from './ride.ts'
 
@@ -73,8 +73,18 @@ function approach(value: number, target: number, rate: number) {
   return value + clamp(target - value, -rate * step, rate * step)
 }
 
-// Keep the car on the graded strip. Resolve the component into the rail,
-// retaining tangential speed on glancing hits. Open verges have more runoff.
+// Distance from the centreline in map units, including room for open-verge slides.
+function boundary(s: number, side: number) {
+  if (bridges.some(b => Math.abs(s - b.s) < b.half + 2.5)) return bridgeClearance
+  const alongside = (r: { side: number; start: number; run: number }) =>
+    r.side === side && s >= r.start - 2 && s <= r.start + r.run + 2
+  const rail = rails.find(alongside)
+  if (rail) return rail.offset - 0.2
+  if (retainingWalls.some(alongside)) return 8
+  return 9
+}
+
+// Resolve the component into the rail, retaining tangential speed on glancing hits.
 function contact(car: Car) {
   const road = nearby(car.x, car.z)
   car.s = wrap(road.s)
@@ -87,9 +97,7 @@ function contact(car: Car) {
     cos = Math.cos(car.yaw)
   const along = nx * sin - nz * cos,
     across = nx * cos + nz * sin
-  const bridge = bridges.some((b) => Math.abs(car.s - b.s) < b.half + 2.5)
-  const rail = rails.find((r) => r.side === side && car.s >= r.start - 2 && car.s <= r.start + r.run + 2)
-  const edge = bridge ? bridgeClearance : rail ? rail.offset - 0.2 : 8
+  const edge = boundary(car.s, side)
   const extent = (0.9 * Math.abs(across) + 2.3 * Math.abs(along)) / meters
   const penetration = (car.x - p.x) * nx + (car.z - p.z) * nz + extent - edge
   if (penetration <= 0) return false
