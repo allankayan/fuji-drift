@@ -3,6 +3,8 @@ import { idle, powertrain } from './powertrain.ts'
 import { radius, runningGear, suspend, wheelbase } from './ride.ts'
 
 export const step = 1 / 120
+export const nitroDuration = 2
+export const nitroCooldown = 5
 export { wheelbase }
 const half = wheelbase / 2
 const gravity = 9.81
@@ -13,6 +15,7 @@ export type Input = {
   throttle: number | boolean // pedal travel from 0 to 1, or a digital key
   brake: number | boolean
   handbrake: boolean
+  nitro?: boolean
 }
 
 // World position and station use map units. Angles turn clockwise from north.
@@ -50,6 +53,9 @@ export function spawn(s: number, direction: Direction = 'clockwise', position?: 
     rpm: idle,
     shiftTime: 0,
     boost: 0,
+    nitroTicks: 0,
+    cooldownTicks: 0,
+    nitroHeld: false,
     impact: 0,
     gas: 0,
     transfer: 0,
@@ -131,6 +137,25 @@ function tire(angle: number, load: number, longitudinal: number, stiffness: numb
   return capacity * Math.tanh(stiffness * angle) * (1 - falloff * smooth(Math.abs(angle), 0.14, 0.55))
 }
 
+// A fresh press starts a burst. Count simulation ticks so a held key
+// cannot fire again when the cooldown expires.
+function nitro(car: Car, input: Input) {
+  const pressed = input.nitro && !car.nitroHeld
+  car.nitroHeld = !!input.nitro
+  const enabled = input.nitro && !input.brake && car.forward >= 0
+  if (car.nitroTicks && (!enabled || car.nitroTicks * step >= nitroDuration)) {
+    car.nitroTicks = 0
+    car.cooldownTicks = nitroCooldown / step
+  }
+  if (car.cooldownTicks > 0) {
+    car.cooldownTicks--
+    return 0
+  }
+  if (!enabled || (!pressed && !car.nitroTicks)) return 0
+  car.nitroTicks++
+  return 14 * (1 - smooth(car.forward, 30, 52))
+}
+
 // Single-track model. Forces are divided by vehicle mass (m/s²).
 function integrate(car: Car, input: Input, grip: number, slope: number, drag: number, gravel: boolean) {
   const u = car.forward,
@@ -207,7 +232,8 @@ function integrate(car: Car, input: Input, grip: number, slope: number, drag: nu
   // Limit powered reversing without clipping momentum during a spin.
   const reverseDrive = backing ? 4 * pressure * smooth(u, -8, -7.5) : 0
   const engine = rearDrive + frontDrive * cos - reverseDrive
-  let forward = u + (engine + slope - fast * front * sin) * step
+  // Push along the nose even when the tires are sliding at full load.
+  let forward = u + (engine + slope - fast * front * sin + nitro(car, input)) * step
   const resistance = drag + frontBrake * cos + rearBrake + engineBrake
   forward -= clamp(forward, -resistance * step, resistance * step)
 

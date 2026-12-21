@@ -43,7 +43,7 @@ class StraightSix extends AudioWorkletProcessor {
     this.phase = this.turbine = this.whine = this.scrub = this.cylinder = 0
     this.pulseA = this.pulseB = this.throat = this.pipe = this.hiss = 0
     this.chamber = this.intake = this.backPressure = this.spark = this.late = 0
-    this.charge = this.release = this.gas = this.hit = this.clunk = this.squeal = 0
+    this.charge = this.nitro = this.release = this.gas = this.hit = this.clunk = this.squeal = 0
     this.speed = this.gravel = this.spray = this.road = this.master = this.woods = 0
     this.airL = this.airR = this.spin = this.hunt = this.dc = 0
     this.delay = new Float32Array(16384)
@@ -101,6 +101,7 @@ class StraightSix extends AudioWorkletProcessor {
       this.rpm += (t.rpm - this.rpm) * smooth
       this.speed += (t.speed - this.speed) * smooth
       this.charge += (t.boost - this.charge) * coast
+      this.nitro += (t.nitro - this.nitro) * smooth
       this.squeal += (t.skid - this.squeal) * smooth
       this.gravel += (t.gravel - this.gravel) * smooth
       this.spray += (t.spray - this.spray) * coast
@@ -164,7 +165,7 @@ class StraightSix extends AudioWorkletProcessor {
       this.hit *= flutter
       this.spark *= popDecay
       const pop = this.overrun.filter(this.spark * n) * 2
-      const exhale = this.wastegate.filter(v) * (0.47 * this.release + 0.038 * this.charge)
+      const exhale = this.wastegate.filter(v) * (0.47 * this.release + 0.038 * this.charge + 0.31 * this.nitro)
       const squeak = (0.13 * Math.sin(tau * this.scrub) + 0.32 * this.rubber.filter(n)) * this.squeal
       const chassis =
         (this.hit + 0.33 * this.clunk + 0.078 * this.road) * (this.spin * 4.1 + 0.87 * this.rattle.filter(n))
@@ -179,7 +180,7 @@ class StraightSix extends AudioWorkletProcessor {
       const chipL = this.stoneL.filter(n * this.kickL)
       const chipR = this.stoneR.filter(v * this.kickR)
       const tread = this.road * (0.15 + 0.28 * this.gravel) + this.spray * 0.34
-      const air = 1.34 * this.speed * this.speed + 0.32 * this.road
+      const air = 1.34 * this.speed * this.speed + 0.32 * this.road + 0.65 * this.nitro
       const full = motor + induction + chassis + squeak + whine + wheel + exhale + pop
       const j = this.cursor,
         buffer = this.delay

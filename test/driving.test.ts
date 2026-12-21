@@ -98,6 +98,65 @@ function enterSlide() {
   return car
 }
 
+test('a short nitro burst pulls a wide drift inward along the nose while countersteering', () => {
+  const entry = enterSlide()
+  const { x, z } = frame(entry.s).offset(-4.5)
+  const normal = { ...entry, x, z }
+  const boosted = { ...normal }
+  const controls = { throttle: true, steer: -0.55 }
+  assert.equal(run(normal, 0.4, controls), false)
+  assert.equal(run(boosted, 0.4, { ...controls, nitro: true }), false)
+  assert.ok(boosted.forward > normal.forward + 4)
+  assert.ok((nearby(normal.x, normal.z).d - nearby(boosted.x, boosted.z).d) * meters > 0.3)
+  assert.ok(slip(boosted) > 0.3 && boosted.wheelAngle < 0)
+  run(boosted, step, controls)
+  assert.equal(boosted.nitroTicks, 0)
+  assert.ok(boosted.cooldownTicks > 0)
+  run(boosted, step, { ...controls, nitro: true })
+  assert.equal(boosted.nitroTicks, 0)
+})
+
+test('releasing Shift immediately stops thrust and preserves the momentum already gained', () => {
+  const car = spawn(0)
+  run(car, 0.5, { nitro: true })
+  const before = car.forward
+  const held = { ...car }
+  run(car, step, {})
+  run(held, step, { nitro: true })
+  assert.ok(held.forward > before)
+  assert.ok(car.forward < before && car.forward > before - 0.1)
+  assert.equal(car.nitroTicks, 0)
+  assert.ok(car.cooldownTicks > 0)
+})
+
+test('nitro cuts out after two seconds, cools for five and requires a fresh press', () => {
+  const car = spawn(0)
+  const boost = { nitro: true }
+  run(car, 2, boost)
+  assert.equal(car.nitroTicks * step, 2)
+  assert.ok(car.forward > 20)
+  run(car, step, boost)
+  assert.equal(car.nitroTicks, 0)
+  assert.equal(car.cooldownTicks, 5 / step - 1)
+  run(car, 5, boost)
+  assert.equal(car.cooldownTicks, 0)
+  assert.equal(car.nitroTicks, 0)
+  run(car, step, {})
+  run(car, step, boost)
+  assert.equal(car.nitroTicks, 1)
+})
+
+test('nitro works with the handbrake during a slide and cuts out on the foot brake', () => {
+  const car = enterSlide()
+  const normal = { ...car }
+  run(normal, 0.15, { handbrake: true })
+  run(car, 0.15, { handbrake: true, nitro: true })
+  assert.ok(car.forward > normal.forward + 1)
+  run(car, step, { brake: true, nitro: true })
+  assert.equal(car.nitroTicks, 0)
+  assert.ok(car.cooldownTicks > 0)
+})
+
 test('an unchecked handbrake slide carries momentum through broadside in both directions', () => {
   for (const steer of [-1, 1]) {
     const car = spawn(0)

@@ -13,7 +13,8 @@ Press **M** or open `#map` to choose another start. Click the road or seek in th
 | Control | Action |
 | --- | --- |
 | W / ↑ | Full throttle |
-| Shift + W / Shift + ↑ | 70% throttle |
+| Shift | Hold for up to 2 seconds of nitro |
+| Z + W / Z + ↑ | 70% throttle |
 | A / D or ← / → | Steer |
 | S / ↓ | Brake, then hold to reverse |
 | Space | Handbrake |
@@ -25,7 +26,7 @@ Press **M** or open `#map` to choose another start. Click the road or seek in th
 
 The [audio engine](src/motor.js) starts after a driving or playback gesture in browsers that support AudioWorklet. The HUD shows the current gear and engine speed.
 
-On a standard gamepad, use the left stick for steering, the right trigger for throttle, the left trigger for brake/reverse and the bottom face button for the handbrake. Both triggers are analog. Squeeze the brake on approach and ease it out as you turn in. Touchscreens have steering, Slide, Brake and Gas buttons.
+On a standard gamepad, use the left stick for steering, the right trigger for throttle, the left trigger for brake/reverse, the bottom face button for the handbrake and the right bumper for nitro. Both triggers are analog. Squeeze the brake on approach and ease it out as you turn in. Touchscreens have steering, Slide, Brake, Nitro and Gas buttons.
 
 For a first lap, ease off the throttle before a bend and use short steering taps. Release the key as the car points toward the exit. For tight hairpins, brake on approach and get back on the throttle as you unwind the steering. Holding full lock scrubs speed, so a smooth line pays off.
 
@@ -40,6 +41,8 @@ On dry stretches, look along the ruts from a low angle. The compacted paths stay
 At speed, the rear tires can throw muddy water onto the chase camera. The drops clear in a few seconds. Pausing freezes the spray and tire marks. Seeking or resetting clears both.
 
 ### Drifting
+
+If a drift runs wide, point the nose toward the inside of the bend and briefly hold **Shift**. Nitro pushes the car in the direction it faces, even while the rear slides out. Release Shift or press the foot brake to cut the burst early. Each burst lasts up to 2 seconds and starts a 5-second cooldown when it ends. Press **H** to see the charge meter. Once it reads **Nitro ready**, press Shift again for another burst.
 
 The R34 starts clean. The road changes from firm lakeside gravel to damp clay under the cedars. Wheel spray builds up on the arches, sills, wheels and rear bumper as you cover dirt. Mud collects fastest in the shaded switchbacks and near the stream, especially during slides. **R** keeps the accumulated mud when recovering the car. **Shift + R** starts a clean run. Replay seeks restore the deposits at the selected time. The visible deposits are cosmetic. Surface moisture and tire load affect grip.
 

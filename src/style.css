@@ -290,7 +290,7 @@ header #hint {
 #drive:hover {
   background: #ffd26e;
 }
-body:not(.driving) :is(#status, #reset),
+body:not(.driving) :is(#status, #reset, #nitro),
 body:not(.driving, .replay) #speed,
 body:not(.replay) :is(#inputs, #rate),
 .replay #drive,
@@ -340,6 +340,31 @@ body:not(.replay) :is(#inputs, #rate),
   font-weight: 750;
   margin-top: 3px;
   min-height: 15px;
+}
+#nitro {
+  align-items: center;
+  gap: 7px;
+  margin-top: 3px;
+  color: #83e6ff;
+  font-size: 10px;
+  font-weight: 750;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+#nitro meter {
+  flex: 1;
+  width: 0;
+  height: 8px;
+}
+#nitro meter::-webkit-meter-bar {
+  background: #ffffff29;
+  border: none;
+}
+#nitro meter::-webkit-meter-optimum-value {
+  background: #83e6ff;
+}
+#nitro meter::-moz-meter-bar {
+  background: #83e6ff;
 }
 .replay footer {
   width: min(760px, 96vw);
@@ -428,7 +453,7 @@ body:not(.replay) :is(#inputs, #rate),
   #pedals button {
     background: #0b1a21ce;
     border: 1px solid #fff5;
-    width: min(17vw, 78px);
+    width: min(14.5vw, 78px);
     height: clamp(48px, 14vh, 75px);
     border-radius: 14px;
     font-weight: 700;

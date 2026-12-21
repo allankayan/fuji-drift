@@ -26,7 +26,7 @@ import {
   practiceStart,
   renderCar
 } from './chase.ts'
-import { drive, slip, spawn, step } from './driving.ts'
+import { drive, nitroCooldown, nitroDuration, slip, spawn, step } from './driving.ts'
 import { driveKeys, drivingInput } from './input.ts'
 import { forestDust, gravelDust } from './dust.ts'
 import { recordLap, replays } from './replay.ts'
@@ -123,6 +123,8 @@ let replay: ReturnType<typeof recordLap> | undefined
 let replayTime = 0
 let rate = 1
 const status = document.querySelector('#status')!
+const nitroLabel = document.querySelector('#nitro span')!
+const nitroMeter = document.querySelector('meter')!
 const keys = new Set<string>()
 let car = spawn(0)
 const previous = { ...car }
@@ -314,7 +316,7 @@ function startDriving(recover = false) {
   Object.assign(previous, car)
   dust.clear()
   elapsed = 0
-  hint.textContent = 'WASD · Shift + W for 70% · Space for handbrake · Shift + R to retry · H to hide'
+  hint.textContent = 'WASD · Shift nitro · Z + W 70% · Space handbrake · Shift + R retry · H hide'
   canvas.focus({ preventScroll: true })
   simulate(0)
 }
@@ -346,6 +348,12 @@ function simulate(dt: number) {
   updateBar()
   speed.textContent = String(Math.round(Math.hypot(car.forward, car.sideways) * 3.6))
   const drift = driftLabel()
+  const cooldown = car.cooldownTicks * step
+  const remaining = nitroDuration - car.nitroTicks * step
+  nitroMeter.value = cooldown ? 1 - cooldown / nitroCooldown : remaining / nitroDuration
+  const label = cooldown ? 'Refill ' + cooldown.toFixed(1) + 's'
+    : car.nitroTicks ? 'Nitro ' + remaining.toFixed(1) + 's' : 'Nitro ready'
+  if (nitroLabel.textContent !== label) nitroLabel.textContent = label
   if (drift) status.textContent = drift
   else if (car.forward < -0.1) status.textContent = 'Reverse'
   else if (input.handbrake) status.textContent = 'Handbrake'

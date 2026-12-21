@@ -2,13 +2,19 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { drivingInput } from '../src/input.ts'
 
-test('keyboard throttle can be feathered during a steering reversal', () => {
+test('either Shift key fires nitro without reducing throttle during a steering reversal', () => {
   const keys = new Set(['KeyW', 'KeyD'])
   assert.equal(drivingInput(keys).throttle, 1)
-  keys.add('ShiftLeft')
   keys.delete('KeyD')
   keys.add('KeyA')
-  assert.deepEqual(drivingInput(keys), { throttle: 0.7, steer: -1, brake: false, handbrake: false })
+  for (const shift of ['ShiftLeft', 'ShiftRight']) {
+    keys.add(shift)
+    assert.deepEqual(drivingInput(keys), { throttle: 1, steer: -1, brake: false, handbrake: false, nitro: true })
+    keys.delete(shift)
+  }
+  keys.add('KeyZ')
+  assert.equal(drivingInput(keys).throttle, 0.7)
+  assert.equal(drivingInput(keys).nitro, false)
 })
 
 test('standard gamepad trigger and stick preserve partial inputs and ignore stick drift', () => {
@@ -25,5 +31,7 @@ test('standard gamepad trigger and stick preserve partial inputs and ignore stic
   assert.equal(drivingInput(new Set(['KeyS']), pad).brake, true)
   buttons[0].pressed = true
   assert.ok(drivingInput(new Set(), pad).handbrake)
+  buttons[5].pressed = true
+  assert.ok(drivingInput(new Set(), pad).nitro)
   assert.equal(drivingInput(new Set(), { ...pad, axes: [0.02] }).steer, 0)
 })

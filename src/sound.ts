@@ -26,6 +26,7 @@ export function voice(car: Car, shade: number, rate = 1, patches?: WetContact[])
     load: (car.gear ? car.gas : 0.43) * (1 - 0.84 * smooth(car.shiftTime, 0, 0.082)),
     shift: car.gear,
     boost: car.boost,
+    nitro: Number(car.nitroTicks > 0),
     lift: car.boost * car.lift,
     speed: clamp(speed / 46, 0, 1.3),
     skid: rolling * slide * (gravel ? 0.32 : 1),
