@@ -148,6 +148,13 @@ export const diffraction = `
     }
     float streak = .17*exp(-abs(p.y)*320.-abs(p.x)*6.);
     float dust = texture2D(glass,uv0).r*.006/(.045+r*r);
-    return mask*temp*(star+streak+dust);
+    // Measure both bloom widths in projected solar radii so the bright
+    // core and softer warm halo follow changes in field of view.
+    float radii = r/lightUV.w;
+    vec3 bloom = vec3(1.,.91,.73)*1.65*exp(-.16*radii*radii)
+               + temp*.36*exp(-.014*radii*radii);
+    // Keep broad glare low over shaded timber in the village.
+    vec3 glare = temp*(star+streak+dust)*(1.-.63*village);
+    return mask*(bloom+glare);
   }
 `

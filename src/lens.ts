@@ -173,9 +173,7 @@ const finish = `
       c *= mix(vec3(1.),vec3(1.18,.939,.758),blossomLight);
       c += vec3(.009,.0048,.0022)*scatter*smoothstep(3.,48.,d);
     }
-    // Limit veiling glare in the built-up stretch so the shaded
-    // timber remains visible while driving straight into the sun.
-    c += sunGlare(axis,lens.r)*(1.-.63*village);
+    c += sunGlare(axis,lens.r);
     c *= mix(vec3(1.),vec3(.985,1.015,1.027),village);
     float luma = dot(c,vec3(.2126,.7152,.0722));
     float green = smoothstep(.0,.1,c.g-max(c.b,c.r*.84));
