@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { drive, spawn, step } from '../src/driving.ts'
-import { contacts, relief, tireHeight, wheelSteer } from '../src/ride.ts'
+import { contacts, relief, suspend, tireHeight, wheelSteer } from '../src/ride.ts'
 import { bridges, frame, length, meters, nearby } from '../src/map.ts'
 import { idle } from '../src/powertrain.ts'
 import { renderCar } from '../src/chase.ts'
@@ -59,6 +59,17 @@ test('an upshift drops engine speed and keeps the chassis and wheel travel conti
   const pose = renderCar(first, car, 0.5)
   for (const key of ['fl', 'rr', 'heave', 'pitch', 'rake', 'rpm'] as const)
     assert.ok(Math.abs(pose[key] - (car[key] + first[key]) / 2) < 1e-8)
+})
+
+test('acceleration lifts the nose half as much as equal braking dips it', () => {
+  const accelerating = spawn(0)
+  const braking = spawn(0)
+  for (let i = 0; i < 0.5 / step; i++) {
+    suspend(accelerating, step, 0, 10, 0)
+    suspend(braking, step, 0, -10, 0)
+    assert.equal(accelerating.pitch, -0.5 * braking.pitch)
+  }
+  assert.ok(braking.pitch < -0.04)
 })
 
 test('suspension filters wheel travel and stays within the stops on a timed lap', () => {

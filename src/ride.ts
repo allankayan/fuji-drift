@@ -73,7 +73,8 @@ export function runningGear(s: number, x: number, z: number, yaw: number) {
     ...rest(wheels),
     heaveRate: 0,
     rollRate: 0,
-    pitchRate: 0,
+    surgePitch: 0,
+    surgePitchRate: 0,
     camberRate: 0,
     rakeRate: 0,
     roll: 0,
@@ -102,9 +103,11 @@ export function suspend(car: Car, dt: number, bump: number, surge: number, later
   const roll = clamp(lateral * 0.0036, -0.062, 0.062)
   const pitch = clamp(surge, -12, 10) * 0.0042
   car.rollRate += (242 * (roll - car.roll) - 21 * car.rollRate) * dt
-  car.pitchRate += (216 * (pitch - car.pitch) - 20 * car.pitchRate) * dt
+  car.surgePitchRate += (216 * (pitch - car.surgePitch) - 20 * car.surgePitchRate) * dt
   car.roll += car.rollRate * dt
-  car.pitch += car.pitchRate * dt
+  car.surgePitch += car.surgePitchRate * dt
+  // Halve nose lift while retaining the full brake dive and chase camera response.
+  car.pitch = car.surgePitch > 0 ? 0.5 * car.surgePitch : car.surgePitch
   car.rakeRate += (216 * (target.rake - car.rake) - 20 * car.rakeRate) * dt
   car.camberRate += (242 * (target.camber - car.camber) - 21 * car.camberRate) * dt
   car.rake += car.rakeRate * dt

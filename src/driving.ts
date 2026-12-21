@@ -325,7 +325,7 @@ export function drive(car: Car, input: Input) {
   car.cameraYawRate += (56 * (targetYaw - car.cameraYaw) - 15 * car.cameraYawRate) * step
   car.cameraYaw += car.cameraYawRate * step
   car.cameraSpeed += (velocity - car.cameraSpeed) * step * 4
-  car.cameraSurge += (car.pitch * 25 - car.cameraSurge) * step * 4
+  car.cameraSurge += (car.surgePitch * 25 - car.cameraSurge) * step * 4
   car.cameraLean += (clamp(car.cameraYawRate, -1, 1) - car.cameraLean) * step * 5
   const incline = dir.y * (dir.x * Math.sin(car.cameraYaw) - dir.z * Math.cos(car.cameraYaw))
   car.cameraGrade += (incline - car.cameraGrade) * step * 5
