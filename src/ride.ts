@@ -1,10 +1,11 @@
 import { bridges, clamp, frame, gravelFade, meters, smooth, vergeFade, wrap } from './map.ts'
+import { rutHeight } from './ruts.ts'
 import type { Car } from './driving.ts'
 
 export const wheelbase = 2.665
 export const radius = 0.3266
-const frontTrack = 1.48
-const rearTrack = 1.49
+export const frontTrack = 1.48
+export const rearTrack = 1.49
 
 // Residual height around the surveyed grade, in metres. Broad washboard
 // ridges run across the wheel paths, broken up by diagonal drainage grooves.
@@ -18,7 +19,8 @@ export function relief(s: number, x: number) {
   const ridge = Math.sin(1.13 * s + 0.29 * x + 1.6 * Math.sin(0.28 * s))
   const drainage = Math.cos(1.97 * s + 0.93 * x + 0.86 * Math.sin(0.72 * x))
   const hollow = Math.sin(0.64 * s - 0.81 * x) * Math.sin(0.19 * s + 1.13 * x)
-  return scale * envelope * (1 + 0.55 * shoulder) * (0.009 * ridge + 0.007 * drainage + 0.022 * hollow)
+  const bed = (1 + .55 * shoulder) * (.009 * ridge + .007 * drainage + .022 * hollow)
+  return envelope * (scale * bed + (grit ? rutHeight(s, x) : 0))
 }
 
 // The steel strips on the two bridges are narrower than the road grid.
@@ -120,4 +122,11 @@ export function suspend(car: Car, dt: number, bump: number, surge: number, later
 export function wheelSteer(angle: number, side: number) {
   const slope = Math.tan(angle)
   return Math.atan(slope / (1 + (0.5 * side * frontTrack * slope) / wheelbase))
+}
+
+// Relative pressure for the imprint. Use the axle split from driving,
+// then shift part of that load onto the outside tire as the body rolls.
+export function wheelLoad(car: Car, front: boolean, side: number) {
+  const axle = front ? .98 - 2 * car.transfer : 1.02 + 2 * car.transfer
+  return car.verticalLoad * axle * (1 - side * clamp(5 * car.roll, -.35, .35))
 }

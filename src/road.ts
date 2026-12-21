@@ -2,6 +2,7 @@ import { renderRoad } from './reflections.ts'
 import { bridge } from './bridge.ts'
 import { deckDebris, expansionJoint, viaduct } from './viaduct.ts'
 import { roadsides } from './roadsides.ts'
+import { trafficLine } from './ruts.ts'
 import { relief } from './ride.ts'
 import { crossing } from './crossing.ts'
 import { channelEdge, channelInset } from './channels.ts'
@@ -13,12 +14,12 @@ import {
   bridges,
   frame,
   ground,
+  gravelFade,
   length,
   millRoad,
   moisture,
   meters,
   surface,
-  at,
   smooth,
   vergeFade,
   roadProfile,
@@ -79,17 +80,10 @@ export function lane(scene: T.Scene, props: Props, points: Point[], width: numbe
   if (street) mesh.geometry.setAttribute('margin', new T.Float32BufferAttribute(margin,2))
 }
 
-// Look across a whole turn-in, so the worn line cuts smoothly towards
-// the apex instead of following every small change in local curvature.
-function bendAt(s: number, right: T.Vector3) {
-  const turn = at(s + 19)
-    .add(at(s - 19))
-    .sub(at(s).multiplyScalar(2))
-  return Math.tanh(turn.dot(right) * 0.13)
-}
-
 export function roads(scene: T.Scene, props: Props) {
-  const sections = [0, 1.65, 2.85, 3.95, 4.95, 5.85, 6]
+  // Concentrate the extra vertices on the floor and lips of each rut.
+  // Taper their lateral offset to zero before the drains and bridge curbs.
+  const sections = [0, .48, .68, .94, 1.12, 1.31, 1.65, 2.85, 3.95, 4.95, 5.85, 6]
   const last = sections.length - 1
   const road = new Grid(2 * last + 1)
   const wear: number[] = []
@@ -98,15 +92,14 @@ export function roads(scene: T.Scene, props: Props) {
   const n = Math.ceil(length)
   for (let i = 0; i <= n; i++) {
     const s = (i * length) / n,
-      { p, dir, right, offset } = frame(s),
+      { p, dir, offset } = frame(s),
       type = surface(s)
     const dirt = type === 'Gravel'
-    const bend = bendAt(s, right)
-    const line = 1.65 * bend + 0.34 * Math.sin(s * 0.069) + 0.17 * Math.cos(s * 0.143)
+    const { line, intensity, dust } = trafficLine(s)
+    const shift = line * gravelFade(s)
     const apron = vergeFade(s)
     // The cedar descent has darker earth. Open farms get paler, dustier stretches.
     const forest = smooth(p.y, 26, 68) * (1 - smooth(p.x, 1010, 1200))
-    const dust = 0.5 + 0.28 * Math.sin(s * 0.043) + 0.22 * Math.cos(s * 0.114)
     // Signed distance to the nearer steel strip, positive on the deck.
     // Keep the approach tint continuous across the joint, even between
     // road samples. Driving and tire contacts still use the exact span.
@@ -118,7 +111,6 @@ export function roads(scene: T.Scene, props: Props) {
       grade.lerp(soil, 1 - smooth(deckDepth, -1.5, 6))
     }
     grade.lerp(color(0xfffaf9), millRoad(p.x, p.z))
-    const intensity = 0.22 + 0.57 * Math.abs(bend) + 0.21 * (1 - dust)
     for (let k = -last; k <= last; k++) {
       const side = Math.sign(k)
       const edge = Math.abs(k)
@@ -129,10 +121,12 @@ export function roads(scene: T.Scene, props: Props) {
         width += apron * (0.53 + 0.19 * Math.sin(s * 0.38 + side * 2) + variation)
         if (type === 'Asphalt') width += (channelEdge + .035 - width) * channelInset(s, side)
       }
-      const x = side * width
+      const x = side * width + shift * (1 - smooth(width, 1.65, 4.95))
       const q = offset(x)
       const y = roadProfile(s, x) + relief(s,x)/meters - (edge === last ? 0.025 * apron : 0)
-      const shade = grade.clone().multiplyScalar(0.95 + 0.1 * random())
+      // Keep the scenery seed independent of the extra samples in the ruts.
+      const shade = grade.clone()
+      if (!edge || edge >= 6) shade.multiplyScalar(.95 + .1 * random())
       road.add(q.x, q.y + y, q.z, shade, x, s)
       water.push(moisture(q.x, q.z))
       wear.push(line, intensity, type === 'Asphalt' ? 1 : 0, deckDepth)
@@ -144,15 +138,17 @@ export function roads(scene: T.Scene, props: Props) {
       for (let j = 0; j < 7; j++) {
         const a = i * 47.37 + j * 4.27
         if (Math.cos(a * 18.54) + 0.68 * Math.sin(i * 0.65) < -0.05) continue
-        const across = line + (j % 2 ? -1 : 1) * (1.09 + 0.62 * Math.cos(a) + 0.49 * Math.sin(a * 1.52))
-        const q = offset(across)
+        const side = j % 2 ? -1 : 1
+        const along = .47 * Math.cos(a * 1.77)
+        const groove = .97 + .045 * Math.sin(.47 * (s + along) + side)
+        const lip = .32 * Math.sign(Math.sin(a * 1.52)) + .14 * Math.cos(a)
+        const across = line + side * (groove + (j % 3 ? lip : .86 * Math.cos(a)))
+        const q = offset(across).addScaledVector(dir, along)
         const r = soft * (0.037 + 0.083 * Math.sin(a * 7.31) ** 4)
-        q.addScaledVector(right, 0.12 * Math.sin(a * 0.27))
-        q.addScaledVector(dir, 0.47 * Math.cos(a * 1.77))
         props.place(
           'tuft',
           q.x,
-          q.y + roadProfile(s, across) + relief(s,across)/meters,
+          q.y + roadProfile(s + along, across) + relief(s + along, across) / meters - .04 * r,
           q.z,
           r,
           r * 0.52,

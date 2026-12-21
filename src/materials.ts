@@ -2,6 +2,8 @@ import { bankColor, bankLighting, gravelGLSL } from './riverSurface.ts'
 import { groundAmbient } from './ambientOcclusion.ts'
 import { roadLighting } from './roadShadow.ts'
 import { facade, siding, surroundings } from './architecture.ts'
+import { tireField, tireWindow } from './tracks.ts'
+import { gravelRelief } from './gravel.ts'
 import { erosion } from './erosion.ts'
 import { skylight } from './daylight.ts'
 import { carSpace, chassisToShadow, rearLight, shadowProjection, silhouette } from './vehicleLighting.ts'
@@ -13,10 +15,11 @@ import * as T from 'three'
 // first frame that sees a new material while WebGL decodes its pixels.
 const loader = typeof createImageBitmap === 'function' ?
   new T.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' }) : null
-const pending: Promise<T.Texture>[] = []
+type Tile = T.Texture<ImageBitmap | HTMLImageElement>
+const pending: Promise<Tile>[] = []
 function paint(name: string, repeat = 1, anisotropy = 4) {
   const url = new URL(`../assets/world/${name}.webp`, import.meta.url)
-  const map = new T.Texture()
+  const map = new T.Texture<ImageBitmap | HTMLImageElement>()
   map.name = name
   const fallback = () => new T.ImageLoader().loadAsync(url.href)
   const pixels = loader ? loader.loadAsync(url.href).catch(fallback) : fallback()
@@ -46,7 +49,7 @@ export const westRidge = paint('aokigahara')
 export const westernPass = paint('yamanami')
 export const eastRidge = paint('kaido')
 const gravel = paint('alluvial', 1, 12)
-// XY tangent normal, roughness and height share a sampler (surface.mjs).
+// XY tangent normal, roughness or cavity, and height share a sampler (surface.mjs).
 function surfaceTile(name: string) {
   const map = paint(name + '-surface', 1, 8)
   map.colorSpace = T.NoColorSpace
@@ -66,12 +69,15 @@ const asphaltSurface = surfaceTile('binder')
 asphaltSurface.wrapS = asphaltSurface.wrapT = T.RepeatWrapping
 // Pair colour and packed relief to stay within the 16 fragment samplers.
 // Both layers share UVs. Shaders decode only the colour layer from sRGB.
-const pairs = new Map<T.DataArrayTexture,T.Texture[]>()
-function surfacePair(name: string, size: number, wrap: T.Wrapping) {
+const arrays = new Map<T.DataArrayTexture, Tile[]>()
+function surfacePair(name: string, wrap: T.Wrapping) {
   const layers = [paint(name), surfaceTile(name)]
   layers[0].colorSpace = T.NoColorSpace
-  const pair = new T.DataArrayTexture(null,size,size,layers.length)
-  // Allocate immutable storage without a CPU buffer. Both layers are
+  return textureLayers(name, wrap, layers)
+}
+function textureLayers(name: string, wrap: T.Wrapping, layers: Tile[]) {
+  const pair = new T.DataArrayTexture(null,1,1,layers.length)
+  // Allocate immutable storage without a CPU buffer. All layers are
   // filled explicitly by copyTextureToTexture below.
   pair.source.dataReady = false
   pair.wrapS = pair.wrapT = wrap
@@ -80,11 +86,16 @@ function surfacePair(name: string, size: number, wrap: T.Wrapping) {
   pair.generateMipmaps = true
   pair.anisotropy = 8
   pair.name = name
-  pairs.set(pair,layers)
+  arrays.set(pair,layers)
   return pair
 }
-const hardSurfaces = surfacePair('bridge-deck',2048,T.RepeatWrapping)
-export const riverGravel = surfacePair('river-gravel',1254,T.MirroredRepeatWrapping)
+// The packed normal tiles have identical dimensions and wrap. Sharing
+// one unit leaves room for the live tire field on 16-sampler GPUs.
+const looseSurfaces = textureLayers('road relief', T.MirroredRepeatWrapping, [
+  wheelRelief, clayNormal, surfaceTile('churned'), surfaceTile('clay')
+])
+const hardSurfaces = surfacePair('bridge-deck',T.RepeatWrapping)
+export const riverGravel = surfacePair('river-gravel',T.MirroredRepeatWrapping)
 const shoulder = paint('makiba', 1, 8)
 export const jointGravel = new T.MeshLambertMaterial({ map: shoulder, vertexColors: true, side: T.DoubleSide })
 export const concrete = paint('concrete', 1, 8)
@@ -737,14 +748,23 @@ export const artworkReady = Promise.all(pending)
 
 export async function uploadArtwork(renderer:T.WebGLRenderer, progress:(fraction:number)=>void){
   let uploaded=0
-  const sources = new Set([...pairs.values()].flat())
+  const sources = new Set([...arrays.values()].flat())
   await Promise.all(pending.map(async p => {
     const map=await p
     if(!sources.has(map))renderer.initTexture(map)
     progress(++uploaded/pending.length)
   }))
-  const fillPairs=()=>{
-    for (const [pair,layers] of pairs) {
+  const fillArrays=()=>{
+    for (const [pair,layers] of arrays) {
+      // Size the immutable storage from the decoded artwork. A partial
+      // tile would leave an uninitialised border in every smaller mip.
+      const { width, height } = layers[0].image
+      for (const layer of layers) {
+        if (layer.image.width !== width || layer.image.height !== height)
+          throw new Error(`${layer.name} must match ${pair.name} (${width} × ${height})`)
+      }
+      pair.image.width = width
+      pair.image.height = height
       pair.needsUpdate=true
       renderer.initTexture(pair)
       layers.forEach((source,layer)=>{
@@ -756,8 +776,8 @@ export async function uploadArtwork(renderer:T.WebGLRenderer, progress:(fraction
       })
     }
   }
-  fillPairs()
-  renderer.domElement.addEventListener('webglcontextrestored',fillPairs)
+  fillArrays()
+  renderer.domElement.addEventListener('webglcontextrestored',fillArrays)
 }
 
 // The static landscape excludes the moving vehicle. Project a
@@ -806,7 +826,7 @@ export function carShadow(car: T.Object3D, sun: T.Vector3) {
   }
 }
 
-function groundLighting(shader: T.WebGLProgramParametersWithUniforms) {
+export function groundLighting(shader: T.WebGLProgramParametersWithUniforms) {
   groundAmbient(shader)
   shader.uniforms.carSpace = { value: carSpace }
   shader.uniforms.silhouette = { value: silhouette.texture }
@@ -818,7 +838,7 @@ function groundLighting(shader: T.WebGLProgramParametersWithUniforms) {
     shader.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
-    carPoint = (carSpace * modelMatrix * vec4(position, 1.)).xyz;`
+    carPoint = (carSpace * modelMatrix * vec4(transformed, 1.)).xyz;`
     )
   shader.fragmentShader =
     varying +
@@ -1125,7 +1145,9 @@ roadMaterial.onBeforeCompile = shader => {
   shader.uniforms.skylight = skylight
   shader.uniforms.rearLight = rearLight
   shader.uniforms.hardSurfaces = { value: hardSurfaces }
-  const tiles = { shoulder, asphaltSurface, asphalt, patches, humus, bed, clay, clayNormal }
+  shader.uniforms.looseSurfaces = { value: looseSurfaces }
+  shader.uniforms.tireWindow = { value: tireWindow }
+  const tiles = { shoulder, asphaltSurface, asphalt, patches, humus, bed, clay, tireField: tireField.texture }
   for (const [name, value] of Object.entries(tiles)) shader.uniforms[name] = { value }
   shader.uniforms.canopyShade = { value: canopyShade }
   const varyings = 'varying vec4 vWear; varying vec3 vGround; varying float wetness;\n'
@@ -1142,13 +1164,15 @@ roadMaterial.onBeforeCompile = shader => {
   shader.fragmentShader =
     shadeGLSL +
     varyings +
-    'uniform highp sampler2DArray hardSurfaces; uniform vec4 skylight; uniform float rearLight; uniform samplerCube roadReflection; uniform sampler2D ' +
+    'uniform highp sampler2DArray hardSurfaces, looseSurfaces; uniform vec3 tireWindow; uniform vec4 skylight; uniform float rearLight; uniform samplerCube roadReflection; uniform sampler2D ' +
     Object.keys(tiles).join(', ') +
-    ';\n' +
+    ';\n' + gravelRelief +
     shader.fragmentShader
+      .replace('#include <normal_fragment_begin>', '')
       .replace(
         '#include <map_fragment>',
         `
+      #include <normal_fragment_begin>
       float x = vMapUv.x;
       float s = vMapUv.y;
       float edge = abs(x);
@@ -1167,43 +1191,111 @@ roadMaterial.onBeforeCompile = shader => {
       float gravelArea = 1.-smoothstep(.15,.83,vWear.z);
       float damp = wetness*gravelArea;
       float canopy = shelter(world);
-      float drift = track - .13*sin(.16*s+x) + .27*(scuff-.5);
-      float wheels = abs(drift) - 1.04;
+      float drift = track + .17*(scuff-.5);
+      float wheels = abs(drift) - .97 - .045*sin(.47*s+sign(drift));
       float worn = 1.-smoothstep(.055,.54,abs(wheels)+.19*(scuff-.5));
-      float cut = 1.-smoothstep(.025,.19,abs(abs(wheels)-.14)+.087*patchiness);
+      float cut = 1.-smoothstep(.025,.17,abs(abs(wheels)-.14)+.087*patchiness);
+      // A second shallower pass wanders in and out of the worn line.
+      float stray = wheels + .32*sin(.193*s+x)+.23*sin(.39*s-2.1*x);
+      float glazeLine = 1.-smoothstep(.035,.18,abs(stray)+.115*(scuff-.5));
       float edgePass = abs(abs(x+.4*vWear.x+.35*sin(.095*s))-1.68);
       float slide = 1.-smoothstep(.05,.46,edgePass+.35*patchiness);
-      // Warp broad bands of traffic, never individual stones. Driving the
-      // detail UVs with short wavelength noise smears gravel across the rut.
       vec2 rutUV = vec2(.558+track*.267+.021*sin(.37*s+x),s*.269+.014*sin(2.*x));
-      vec3 fines = sealed ? vec3(0.) : texture2D(map,rutUV,-.19).rgb;
       vec3 stones = texture2D(shoulder,world/2.95,-.35).rgb*.79;
       float spill = edge-.43*sign(x)*vWear.x + 2.7*patchiness + .37*sin(.42*s+x);
       float bank = smoothstep(3.43,5.84,spill);
       float grit = sealed ? .15 : .62*texture2D(map,vec2(x*.64,s*.544),-.34).g;
-      float traffic = clamp((worn+.42*slide+.31*cut)*(.52+.53*intensity),0.,1.);
-      float chipsMask = smoothstep(.109,.54,abs(stones.r-.23)+bank*.36+.29*scuff-.19*traffic);
-      vec3 chips = stones * vec3(.83,.82,.84);
-      vec3 dirt = mix(max(vec3(.022),1.15*fines-.059)*vec3(1.1,1.04,.96), chips, chipsMask*.92);
-      dirt *= (.79+1.34*grit) * (1.06+.69*patchiness)*(1.-(.13+.32*scuff)*traffic);
+      float traffic = clamp((worn+.42*slide+.31*cut+.32*glazeLine)*(.52+.53*intensity),0.,1.);
+      float sediment = sealed ? .5 : texture2D(bed,vec2(x*1.14,s*.39)+patchiness*.063).r;
+      float shoulderCut = abs(wheels)+.16*(sediment-.5)+.27*(grit-.14);
+      float trough = 1.-smoothstep(.054,.265,shoulderCut);
+      float ridge = (1.-smoothstep(.025,.185,abs(shoulderCut-.315)))*(.3+sediment);
+      float churn = clamp(.64+.92*patchiness+.44*(scuff-.5)+.42*intensity,0.,1.);
       // Silt collects in wheel channels, hollows and the toes of the banks.
       // Let compacted gravel show through on exposed crests and field roads.
-      float retention = .28*(hollow-.5)+.22*(scuff-.5)+.14*canopy;
+      float retention = .34*(hollow-.5)+.26*(scuff-.5)+.13*canopy+.12*(sediment-.5);
       float mud = gravelArea*smoothstep(.31,.82, damp+retention+.11*traffic+.095*bank-.2*(grit-.16));
       vec2 clayUV = vec2(.506+.33*track+.028*sin(.31*s+x),s*.268+.014*sin(x*3.1));
-      vec3 soil = sealed ? vec3(0.) : texture2D(clay,clayUV,-.53).rgb;
+      // A second scale of broken wheel cuts modulates both base tiles.
+      // XY is slope, B fine occlusion, A height. Limit travel at
+      // grazing angles so individual stones never slide along the road.
+      vec4 cuts = vec4(.5);
+      vec2 scarUV = vec2(.5+track*.267+.042*sin(.29*s+x),s*.169+.042*sin(1.37*x+.19*s));
+      float nearRoad = 1.-smoothstep(13.,29.,length(vViewPosition));
+      // Retain a little more of the fine mip under the chase camera.
+      // Keep the full footprint at distance to avoid sparkling on bends.
+      float footprint = 1.-.23*nearRoad;
+      vec2 scarDx = footprint*dFdx(scarUV), scarDy = footprint*dFdy(scarUV);
+      vec2 rutDx = footprint*dFdx(rutUV), rutDy = footprint*dFdy(rutUV);
+      vec2 clayDx = footprint*dFdx(clayUV), clayDy = footprint*dFdy(clayUV);
+      float dry = gravelArea*(1.-smoothstep(.24,.57,damp))*(1.-smoothstep(.08,.72,mud))
+                * (1.-smoothstep(-10.,-5.,vWear.w))*(1.-smoothstep(10.,23.,length(vViewPosition)));
+      float shadeGravel = 0.;
+      float scatter = smoothstep(.37,.71,.67*scuff+.33*sediment+.63*patchiness);
+      float pile = clamp(.16+.67*scatter+.54*ridge+.39*bank-.51*traffic,.08,1.08);
+      if (!sealed && vWear.w<3. && nearRoad>0.) {
+        // Only mixed ground needs both layers. Keep the derivatives
+        // independent of the height lookup to avoid flicker at speed.
+        float blend = smoothstep(.08,.92,mud);
+        vec3 ray = vViewPosition*tbn;
+        float depth = dry*pile*.046;
+        float mip = 0.;
+        if (depth>.004) {
+          // Filter the height trace over half the long axis of the pixel.
+          float res = .5*float(textureSize(looseSurfaces,0).x);
+          mip = max(0.,.5*log2(max(dot(scarDx,scarDx),dot(scarDy,scarDy))*res*res));
+          // Loose stone heaps stand highest between the compacted lanes
+          // and along the verge. Follow the eye ray with the fines too.
+          vec2 viewSlope = ray.xy/max(.32*length(ray),ray.z);
+          vec2 offset = traceGravel(scarUV,viewSlope*vec2(.267,.169)*(depth-.004),mip);
+          scarUV += offset;
+          rutUV += offset*vec2(1.,1.59);
+        }
+        vec4 dryCuts = blend<1. ? textureGrad(looseSurfaces,vec3(scarUV,2.),scarDx,scarDy) : cuts;
+        if (depth>.008) {
+          vec3 toSun = directionalLights[0].direction*tbn;
+          shadeGravel = smoothstep(.008,.028,depth)*gravelShadow(scarUV,dryCuts.a,toSun,depth,mip);
+        }
+        vec4 softCuts = blend>0. ? textureGrad(looseSurfaces,vec3(scarUV,3.),scarDx,scarDy) : cuts;
+        cuts += (mix(dryCuts,softCuts,blend)-.5)*nearRoad*(1.-smoothstep(-2.,3.,vWear.w));
+        vec2 shift = ray.xy/max(.35*length(ray),ray.z) * ((cuts.a-.5)*(.004+.008*mud))*(1.-dry);
+        rutUV += shift;
+        clayUV += shift;
+      }
+      vec3 fines = sealed ? vec3(0.) : textureGrad(map,rutUV,rutDx,rutDy).rgb;
+      float chipsMask = smoothstep(.109,.54,abs(stones.r-.23)+bank*.36+.29*scuff-.19*traffic+.19*ridge);
+      vec3 chips = stones * vec3(.83,.82,.84);
+      vec3 dirt = mix(max(vec3(.022),1.15*fines-.059)*vec3(1.1,1.04,.96), chips, chipsMask*.92);
+      dirt *= (.76+1.47*grit) * (1.06+.83*patchiness)*(1.-(.12+.34*scuff)*traffic);
+      // Suppress baked speckle where the actual relief catches the sun.
+      dirt = mix(dirt, .76*dirt+.24*vec3(.205,.172,.143)*(1.-.33*traffic),dry);
+      // Fine dust on protected ground, warmer exposed aggregate in the cuts.
+      dirt *= mix(vec3(1.26,1.085,.85),vec3(.75,.85,.96),scuff);
+      bool hasClay = mud>0. || vWear.w>-9.;
+      vec3 soil = hasClay ? textureGrad(clay,clayUV,clayDx,clayDy).rgb : vec3(0.);
       float clods = smoothstep(.015,.118,soil.g);
       vec3 loam = soil*vec3(1.43,1.56,1.72)*(.74+1.32*grit);
-      loam *= .81+.34*scuff+.21*clods;
+      loam *= (.75+.37*scuff+.27*clods)*mix(vec3(1.23,1.04,.87),vec3(.79,.81,.9),hollow);
+      // Crumbled edges dry first. Break up clay with exposed pieces of
+      // ballast instead of darkening all the aggregate by the same amount.
+      loam *= 1.08+.54*(sediment-.5);
+      float gravelTip = smoothstep(.17,.33,grit+.066*ridge+.044*(sediment-.5));
+      loam = mix(loam,stones*vec3(.78,.56,.39),gravelTip*(.24+.32*ridge));
       dirt = mix(dirt,loam,mud*.94);
       vec3 litter = sealed ? vec3(0.) : texture2D(humus,world*.29).rgb;
       float leaves = smoothstep(3.17,5.97,spill+stones.r+1.5*(grit-.14));
       dirt = mix(dirt,litter*vec3(1.76,1.61,1.46),leaves*max(.31,forest));
       float waterline = .99*hollow+.69*scuff+.21*traffic+.12*cut+.09*slide
                       + .4*damp - .75*grit - .42*stones.r - .31*bank;
-      vec4 silt = sealed ? vec4(.5) : texture2D(clayNormal,clayUV);
+      vec4 silt = mud>0. ? textureGrad(looseSurfaces,vec3(clayUV,1.),clayDx,clayDy) : vec4(.5);
+      waterline += churn*(.085*trough-.23*ridge)+.12*(sediment-.5)-.3*(cuts.a-.5);
       float pools = mud*smoothstep(1.01,1.23,waterline+.42*(.5-silt.a))*(1.-.17*clods);
       dirt *= (1.-.14*damp-.23*pools)*(1.-.26*canopy);
+      float packedSoil = churn*(.33*trough+.22*glazeLine);
+      dirt *= 1.-packedSoil*(.73+.37*mud);
+      float cavities = (.51+churn*.46)*((cuts.b-.5)*1.08+(cuts.a-.5)*.83);
+      dirt *= max(.26,1.+(1.-.88*pools)*cavities*mix(1.,.26+1.25*pile,dry));
+      dirt *= 1.+ridge*churn*(.32+.51*(clods-.5)+1.49*(grit-.12));
       // Wind-dried gravel at the crest, with fine pale dust between the ruts.
       float crest = 1.-smoothstep(28.,54.,length((world-vec2(881.,155.))*vec2(.64,1.)));
       dirt = mix(dirt, (dirt*vec3(.87,.94,1.045) + vec3(.115,.114,.117)*(.61+grit)) *
@@ -1321,6 +1413,34 @@ roadMaterial.onBeforeCompile = shader => {
       .replace(
         '#include <normal_fragment_maps>',
         `
+      // R and G store compression and displaced material, B a short
+      // travelling wave, A skidding rubber. Derive the slopes in world
+      // metres, so a sliding tire can cut straight across the road UVs.
+      vec2 local = (world-tireWindow.xy)*tireWindow.z;
+      vec4 print = vec4(0.);
+      vec2 furrowSlope = vec2(0.);
+      if(tireWindow.z>0. && max(abs(local.x),abs(local.y))<.495) {
+        vec2 uv = local+.5;
+        float fade = 1.-smoothstep(.42,.495,max(abs(local.x),abs(local.y)));
+        print = texture2D(tireField,uv)*fade;
+        if(dot(print.rgb,vec3(1.))>.001) {
+          vec3 relief = vec3(.96,-.63,-.52*pools);
+          vec3 dx = textureOffset(tireField,uv,ivec2(1,0)).rgb - textureOffset(tireField,uv,ivec2(-1,0)).rgb;
+          vec3 dz = textureOffset(tireField,uv,ivec2(0,1)).rgb - textureOffset(tireField,uv,ivec2(0,-1)).rgb;
+          furrowSlope = vec2(dot(dx,relief),dot(dz,relief))*fade;
+        }
+      }
+      float loose = gravelArea*(1.-concrete);
+      float press = print.r*loose;
+      float lip = print.g*loose;
+      float wake = print.b*pools;
+      float shovel = press*(.93+.37*sediment+.63*(.5-silt.a));
+      // Shear off pale dust on gravel, expose darker saturated clay in
+      // the woods and push chunky, less polished material to either side.
+      diffuseColor.rgb *= mix(vec3(1.),mix(vec3(.42,.34,.27),vec3(.26,.18,.13),mud),
+                              saturate(shovel));
+      diffuseColor.rgb *= 1.+lip*(.66+1.7*grit+.41*clods)-.66*print.a*(1.-loose);
+      diffuseColor.rgb += lip*(.34+clods)*mix(vec3(.082,.069,.056),vec3(.062,.029,.012),mud);
       vec4 profile = vWear.z>0. ? texture2D(asphaltSurface,world/3.1) : vec4(.5);
       if(concrete>0.)profile=slabProfile;
       // Asphalt is surveyed in world XZ. The earth follows the road's
@@ -1331,22 +1451,36 @@ roadMaterial.onBeforeCompile = shader => {
       float rough = profile.b;
       float height = profile.a;
       if (!sealed && concrete<1.) {
-        vec4 gritMap = texture2D(normalMap,rutUV);
+        vec4 gritMap = mud<1. ? textureGrad(looseSurfaces,vec3(rutUV,0.),rutDx,rutDy) : vec4(.5);
         vec2 grain = (gritMap.rg*2.-1.)*(1.-2.*mod(floor(rutUV),2.));
         vec2 claySlope = (silt.rg*2.-1.)*(1.-2.*mod(floor(clayUV),2.));
-        vec2 bump = mix(grain,claySlope,mud)*(.78-.31*traffic);
-        bump.x -= sign(drift)*wheels*exp(-wheels*wheels*12.)*.79*mud;
-        bump.x += .037*sin(37.*drift+scuff)*traffic;
+        vec2 bump = mix(grain,claySlope,mud)*(.93-.36*traffic+.51*ridge+.46*lip);
+        vec2 crumbled = (cuts.xy*2.-1.)*(1.-2.*mod(floor(scarUV),2.));
+        bump *= 1.-.33*dry;
+        bump += crumbled*mix(.58+.46*ridge+.28*mud,.95*pile,dry);
+        bump *= 1.-.48*press;
+        // Steep broken inner banks catch raking sunlight. Narrow flutes
+        // run with the wheel paths, dissolving into clumps on either side.
+        float wall = churn*(.48+.65*mud)*sign(drift)*sign(wheels);
+        bump.x += wall*(.11*ridge-.16*(1.-smoothstep(.03,.16,abs(shoulderCut-.19))));
+        bump.x += dry*wall*(.35*ridge-.44*(1.-smoothstep(.03,.17,abs(shoulderCut-.18))));
+        bump.x += (.044+.057*mud)*sin(46.*drift+4.*sediment+grit)*traffic;
         float solid=max(vWear.z,concrete);
         micro = mix(tbn*vec3(bump*(1.-.978*pools),0.),micro,solid);
         rough = mix(mix(gritMap.b,silt.b,mud),rough,solid);
         height = mix(mix(gritMap.a,silt.a,mud),height,solid);
       }
-      rough = mix(clamp(rough-.09*traffic-.11*mud,.29,1.),.105,pools);
-      diffuseColor.rgb *= mix(.64+height*.72,1.,pools);
-      normal = normalize(normal + micro);
+      rough = mix(clamp(rough-.09*traffic-.11*mud-.16*press+.14*lip,.24,1.),.105,pools);
+      rough = min(1.,rough+.19*wake+.17*press*pools);
+      diffuseColor.rgb *= mix(1.+(height-.5)*(.72+.16*loose),1.,pools);
+      vec3 heave = mat3(viewMatrix)*vec3(furrowSlope.x,0.,furrowSlope.y);
+      normal = normalize(normal + micro + heave*loose*(.31+.46*mud));
     `
       )
+      .replace('#include <lights_fragment_end>', `
+        #include <lights_fragment_end>
+        reflectedLight.directDiffuse *= 1.-.82*shadeGravel;
+      `)
       .replace(
         '#include <opaque_fragment>',
         `
@@ -1356,7 +1490,9 @@ roadMaterial.onBeforeCompile = shader => {
       vec3 surroundings = sealed ? vec3(0.) : textureLod(roadReflection,reflected,6.2*rough).rgb;
       vec3 mist = vec3(.025,.034,.04) * smoothstep(-.05,.26,reflected.y);
       surroundings += mist;
-      float wet = (dampFilm + pools*.93 + mud*(.066+.21*traffic+.12*clods))*(1.-smoothstep(20.,62.,length(vViewPosition)));
+      float film = mud*(.066+.21*traffic+.12*clods+.13*trough);
+      float broken = pools*(.93-.62*press-.33*wake-.39*lip);
+      float wet = (dampFilm + broken + film + press*mud*.19)*(1.-smoothstep(20.,62.,length(vViewPosition)));
       vec3 halfRay = normalize(eye + directionalLights[0].direction);
       // GGX distribution with Schlick visibility for grains and standing water.
       float nh = saturate(dot(normal,halfRay));
@@ -1385,6 +1521,9 @@ roadMaterial.onBeforeCompile = shader => {
       vec2 streak = vec2((abs(panel.x)-.64)*5.5,(panel.y-.7)*2.1);
       outgoingLight += vec3(1.75,.028,.004)*rearLight*wet*image*(.66+.85*grit)/(1.+lit*3.)/(1.+dot(streak,streak));
       outgoingLight += vec3(.035,.035,.037)*glaze*(.23+mud*(.27+.54*traffic));
+      // Cavity occlusion and light scattered at a foaming wave crest.
+      outgoingLight *= 1.-.39*press*(1.-.55*pools);
+      outgoingLight += vec3(.13,.105,.079)*wake*(.34+clods+lit);
       #include <opaque_fragment>
     `
       )

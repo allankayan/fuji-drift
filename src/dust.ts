@@ -1,9 +1,12 @@
 import * as T from 'three'
 import { sunVectorGLSL } from './daylight.ts'
-import { dustArt } from './materials.ts'
+import type { impacts } from './spray.ts'
+import { sampleSoil } from './ruts.ts'
+import { bed, dustArt } from './materials.ts'
 import { canopyShade, shadeGLSL } from './light.ts'
-import { type Car, slip } from './driving.ts'
-import { meters, moisture, smooth, surface } from './map.ts'
+import { type Car, axleSlip } from './driving.ts'
+import { meters, smooth } from './map.ts'
+import { wheelbase, rearTrack, frontTrack, wheelLoad } from './ride.ts'
 import { roadProjection, tracks } from './tracks.ts'
 
 // Suspended dust is independent of the tyres. Repeat a fixed volume
@@ -81,7 +84,7 @@ export function forestDust(scene: T.Scene, shadow: T.DirectionalLightShadow) {
 }
 
 const maxClouds = 144,
-  maxStones = 280
+  maxStones = 420
 
 // All particles share one instanced draw. Project their world-space centres
 // before turning the billboards, so old plumes remain in the corner.
@@ -124,7 +127,7 @@ function powder(scene: T.Scene, shadow: T.DirectionalLightShadow) {
         float angle=detail.x;
         vec2 puff=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*position.xy;
         float wet=detail.w;
-        vec2 offset=puff*vec2(1.11,.90-.28*wet)*center.w;
+        vec2 offset=puff*vec2(1.11,.90+.22*wet)*center.w;
         view.xy+=offset;
         // Fade into the wheel's contact plane before depth testing cuts
         // a straight line through the bottom of the translucent puff.
@@ -137,7 +140,11 @@ function powder(scene: T.Scene, shadow: T.DirectionalLightShadow) {
         float forward=max(0.,dot(normalize(center.xyz-cameraPosition),${sunVectorGLSL}));
         vec3 fill=mix(vec3(.104,.095,.089),vec3(.32,.273,.225),open);
         vec3 direct=vec3(.57,.376,.174)*lit*(1.+1.45*pow(forward,8.));
-        vec3 color=(fill+direct)*(.83+.31*puff.y)*(1.-.39*wet);
+        vec3 dust = (fill+direct)*(.83+.31*puff.y);
+        // Backlit spray scatters even in shadow. Warm brown clay is
+        // concentrated at the foot of the fan, fine mist above it.
+        vec3 mist = mix(vec3(.092,.055,.032),vec3(.39,.425,.48),.43+.75*puff.y);
+        vec3 color = mix(dust,mist*(.6+.5*open)+direct*.73,wet);
         float visible=smoothstep(.86,2.44,-view.z);
         tint=vec4(color,detail.y*visible);
         gl_Position=projectionMatrix*view;
@@ -165,9 +172,12 @@ function powder(scene: T.Scene, shadow: T.DirectionalLightShadow) {
 
 // The particle generator has its own small random sequence. Changing frame
 // rate only changes the number emitted per draw, not the rate per metre.
-export function gravelDust(scene: T.Scene, road: T.BufferGeometry, shadow: T.DirectionalLightShadow) {
+export function gravelDust(
+  renderer: T.WebGLRenderer, scene: T.Scene, road: T.BufferGeometry, shadow: T.DirectionalLightShadow,
+  spray: ReturnType<typeof impacts>, camera: T.PerspectiveCamera
+) {
   const project = roadProjection(road)
-  const trail = tracks(scene, project)
+  const trail = tracks(renderer, bed)
   const { mesh, center, detail, rise } = powder(scene, shadow)
   const puffs = Array.from({ length: maxClouds }, () => ({
     origin: new T.Vector3(),
@@ -187,7 +197,8 @@ export function gravelDust(scene: T.Scene, road: T.BufferGeometry, shadow: T.Dir
     age: 1,
     size: 0,
     lift: 0,
-    water: false
+    water: false,
+    wet: 0
   }))
   const chips = new T.InstancedMesh(
     new T.IcosahedronGeometry(0.5),
@@ -198,11 +209,17 @@ export function gravelDust(scene: T.Scene, road: T.BufferGeometry, shadow: T.Dir
   chips.receiveShadow = true
   chips.instanceMatrix.setUsage(T.DynamicDrawUsage)
   scene.add(chips)
-  const shades = [0x584735, 0x806348, 0xa59583, 0x453526, 0x554738, 0x9c978b].map((c) => new T.Color(c))
+  const shades = [0x584735, 0x806348, 0xa59583, 0x453526, 0x554738, 0xc8c1ad].map((c) => new T.Color(c))
   const chip = new T.Object3D(),
     point = new T.Vector3()
+  const rear = new T.Vector3(), boom = new T.Vector3()
+  const axis = new T.Vector3(0, 0, 1)
+  const clay = new T.Color(0x543422)
+  const tint = new T.Color()
   const previous = [new T.Vector3(), new T.Vector3()]
-  const wheels = [new T.Vector3(), new T.Vector3()]
+  // Rear pair first. These contacts also feed spray, sound and the lens.
+  const wheels = Array.from({ length: 4 }, () => new T.Vector3())
+  const patches = Array.from({ length: 4 }, () => ({ uv: new T.Vector2(), gravel: false, wet: 0, pool: 0 }))
   let puffIndex = 0,
     stoneIndex = 0,
     carry = 0,
@@ -218,41 +235,68 @@ export function gravelDust(scene: T.Scene, road: T.BufferGeometry, shadow: T.Dir
     carry = puffIndex = stoneIndex = 0
     for (const puff of puffs) puff.life = 0
     for (const stone of stones) stone.age = 1
+    for (const patch of patches) {
+      patch.gravel = false
+      patch.wet = patch.pool = 0
+    }
     trail.reset()
+    spray.reset()
   }
 
-  function emit(dt: number, model: T.Object3D, s: number, speed: number, slide: number, sideways: number) {
-    for (let i = 0; i < 2; i++) {
+  function emit(dt: number, model: T.Object3D, car?: Car) {
+    // The automatic route preview advances at 22 m/s without a driver.
+    const forward = car?.forward ?? 22, sideways = car?.sideways ?? 0
+    const speed = Math.hypot(forward, sideways)
+    const moving = smooth(speed, .15, 2.5)
+    const slide = car ? Math.max(car.lock, smooth(Math.abs(axleSlip(car, false)), .04, .36)) : 0
+    const scrub = car ? smooth(Math.abs(axleSlip(car, true)), .07, .31) : 0
+    if (seeded && previous[0].distanceToSquared(model.position) > 10 ** 2) clear()
+    for (let i = 0; i < 4; i++) {
+      const front = i >= 2, side = i % 2 ? 1 : -1
       const wheel = wheels[i]
-        .set(i ? 0.745 : -0.745, 0, 1.3325)
-        .multiplyScalar(1 / meters)
+        .set(side * (front ? frontTrack : rearTrack), 0, front ? -wheelbase : wheelbase)
+        .multiplyScalar(.5 / meters)
         .applyQuaternion(model.quaternion)
         .add(model.position)
-      project(wheel)
+      const patch = patches[i]
+      const onRoad = project(wheel, patch.uv)
+      patch.gravel = onRoad && sampleSoil(bed, wheel, patch.uv, patch)
+      if (!onRoad) patch.wet = patch.pool = 0
+      const slip = front ? scrub : slide
+      const load = car ? wheelLoad(car, front, side) : 1
+      const pressure = patch.gravel ? .67 + .24 * patch.wet + .22 * slip : .73 * slip
+      trail.stamp(i, wheel, onRoad ? moving * pressure * load * (front ? .83 : 1) : 0, slip)
     }
-    if (seeded && previous[0].distanceToSquared(wheels[0]) > 8 ** 2) clear()
     if (!seeded) {
+      spray.reset(patches[0].uv.y)
       previous.forEach((v, i) => v.copy(wheels[i]))
       seeded = true
     }
-    const gravel = surface(s) === 'Gravel'
-    const wet = gravel ? smooth(moisture(model.position.x, model.position.z), 0.27, 0.89) : 0
     const force = smooth(speed, 1.4, 11) * (0.42 + 0.33 * smooth(speed, 11, 29) + 0.48 * slide)
-    const mark = gravel ? force * (0.23 + 0.14 * wet + 0.25 * slide) : force * 0.68 * slide
-    wheels.forEach((wheel, i) => trail.stamp(i, wheel, mark))
-    if (gravel && force > 0.01) {
+    trail.draw(model.position)
+    rear.copy(axis).applyQuaternion(model.quaternion)
+    boom.subVectors(camera.position, model.position).normalize()
+    const exposure = smooth(boom.dot(rear), .32, .91)
+    spray.throwMud(dt, patches[0], patches[1], forward, slide, sideways, exposure, camera.aspect)
+    if ((patches[0].gravel || patches[1].gravel) && force > 0.01) {
       const amount = dt * Math.min(140, speed * (3.92 + 2.23 * slide))
       carry += amount
       while (carry >= 1) {
         carry--
-        const which = puffIndex % 2
+        const which = patches[0].gravel && patches[1].gravel ? puffIndex % 2 : patches[0].gravel ? 0 : 1
+        const { wet, pool } = patches[which]
+        const roost = smooth(speed, 4, 22) * (.63 * wet + .57 * pool) * (1 + .43 * slide)
         const side = which ? 1 : -1
         const t = carry / amount
         const puff = puffs[puffIndex++ % maxClouds]
         puff.origin.copy(wheels[which]).lerp(previous[which], t)
         puff.origin.y += 0.093
         puff.velocity
-          .set(side * (0.33 + random() * 1.4) - 0.21 * sideways, 0.68 + random(), 0.44 + random() * 1.84)
+          .set(
+            side * (.33 + random() * 1.4 + roost * 2.4) - .21 * sideways,
+            .68 + random() + 3.2 * roost,
+            .44 + random() * 1.84 + roost
+          )
           .multiplyScalar(1 / meters)
           .applyQuaternion(model.quaternion)
         puff.velocity.x += 0.62
@@ -261,26 +305,30 @@ export function gravelDust(scene: T.Scene, road: T.BufferGeometry, shadow: T.Dir
         puff.speed = 3.8 * (random() - 0.5)
         puff.wet = wet
         puff.age = t * dt
-        puff.life = (0.64 + 0.39 * random()) * (1 - 0.59 * wet)
-        puff.size = (0.94 + 0.37 * random()) * (0.78 + 0.49 * force) * (1 - 0.27 * wet)
-        puff.density = force * (0.31 + 0.35 * random()) * (1 - 0.51 * wet)
-        const count = 1 + Math.floor(random() * (2 + 3.3 * force + 5 * wet))
+        puff.life = (0.64 + 0.39 * random()) * (1 - 0.7 * wet)
+        puff.size = (0.94 + 0.37 * random()) * (0.78 + 0.49 * force) * (1 - 0.43 * wet)
+        puff.density = force * (0.24 + 0.31 * random()) * (.91 - .41 * wet + .61 * pool)
+        const count = 1 + Math.floor(random() * (2 + 3.3 * force + 5 * wet + 9 * roost))
         for (let j = 0; j < count; j++) {
           const stone = stones[stoneIndex++ % maxStones]
           stone.origin.copy(puff.origin)
           stone.origin.y -= 0.059
-          stone.water = wet > 0.36 && random() < wet * 0.72
+          stone.wet = wet
+          stone.water = wet > .36 && random() < wet * (.42 + .36 * pool)
           stone.velocity
             .set(
-              (random() - 0.5) * 4 + side * 0.37 - 0.19 * sideways,
+              (random() - .5) * (4 + 2.7 * roost) + side * (.37 + 2.29 * roost) - .24 * sideways,
               0,
-              0.49 + random() * (2.5 + 0.09 * speed)
+              0.49 + random() * (2.5 + 0.09 * speed + 3.7 * roost)
             )
             .multiplyScalar(1 / meters)
             .applyQuaternion(model.quaternion)
           stone.age = puff.age
-          stone.lift = 0.6 + random() * (1.33 + force + 0.85 * wet)
-          stone.size = 0.006 + random() ** 2 * (stone.water ? 0.012 : 0.03 + 0.02 * wet)
+          // A few fast flecks reach the camera. Most of the displaced
+          // mass follows a shorter, lower ballistic arc.
+          const jet = random() ** 1.6 * roost
+          stone.lift = .6 + random() * (1.33 + force + 1.32 * wet) + 11 * jet
+          stone.size = (.009 + random() ** 2 * (stone.water ? .018 : .032 + .027 * wet)) / (1 + .7 * jet)
         }
       }
     }
@@ -323,36 +371,30 @@ export function gravelDust(scene: T.Scene, road: T.BufferGeometry, shadow: T.Dir
       }
       chip.position.copy(stone.origin).addScaledVector(stone.velocity, t - 0.54 * Math.max(0, bounce))
       chip.position.y += height / meters
-      chip.rotation.set(t * 19, stone.size * 90, t * 26)
-      const r = stone.size * Math.min(1, height * 56)
-      chip.scale.set(r, r * 0.62, r * (stone.water ? 2.8 : 1.27))
+      if (stone.water) {
+        point.copy(stone.velocity)
+        point.y += (stone.lift - 9.81 * t) / meters
+        chip.quaternion.setFromUnitVectors(axis, point.normalize())
+      } else chip.rotation.set(t * 19, stone.size * 90, t * 26)
+      const r = stone.size * Math.min(1, height * 56) * smooth(camera.position.distanceToSquared(chip.position), .3, 2.5)
+      chip.scale.set(r, r * 0.62, r * (stone.water ? 3.45 : 1.27))
       chip.updateMatrix()
-      chips.setColorAt(chips.count, stone.water ? shades[5] : shades[i % 5])
+      tint.copy(shades[i % 5]).lerp(clay, stone.wet * .89)
+      chips.setColorAt(chips.count, stone.water ? shades[5] : tint)
       chips.setMatrixAt(chips.count++, chip.matrix)
     }
     chips.visible = chips.count > 0
     if (chips.visible) chips.instanceColor!.needsUpdate = chips.instanceMatrix.needsUpdate = true
   }
 
-  return function update(dt: number, model: T.Object3D, car?: Car, preview?: number) {
-    if (!car && preview === undefined) {
-      if (seeded) clear()
-      return
-    }
+  function update(dt: number, model: T.Object3D, car?: Car) {
     if (dt <= 0) return
     for (const puff of puffs) puff.age += dt
     for (const stone of stones) stone.age += dt
     trail.advance(dt)
-    if (car)
-      emit(
-        dt,
-        model,
-        car.s,
-        Math.hypot(car.forward, car.sideways),
-        Math.max(car.lock, smooth(Math.abs(slip(car)), 0.04, 0.38)),
-        car.sideways
-      )
-    else emit(dt, model, preview!, 22, 0, 0)
+    spray.advance(dt)
+    emit(dt, model, car)
     draw()
   }
+  return { update, clear, patches }
 }

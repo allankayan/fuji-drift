@@ -120,7 +120,7 @@ export function groundAmbient(shader: T.WebGLProgramParametersWithUniforms) {
   const varying = 'varying vec2 ambientUV;\n'
   shader.vertexShader = varying + shader.vertexShader.replace('#include <begin_vertex>', `
     #include <begin_vertex>
-    ambientUV = vec2(position.x + 240., 960. - position.z) / vec2(${width}., ${height}.);
+    ambientUV = vec2(transformed.x + 240., 960. - transformed.z) / vec2(${width}., ${height}.);
   `)
   shader.fragmentShader = varying + 'uniform sampler2D groundAO;\n' +
     shader.fragmentShader.replace('#include <lights_fragment_end>', `

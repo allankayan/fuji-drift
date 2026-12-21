@@ -1,16 +1,18 @@
 import { bakeAmbient } from './ambientOcclusion.ts'
 import { installTerrainOcclusion } from './visibility.ts'
 import { renderScale } from './resolution.ts'
+import { glassSpray } from './spray.ts'
 import { filmFormat, lens } from './lens.ts'
 import { reflections } from './reflections.ts'
 import { valley } from './light.ts'
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { uploadArtwork, carShadow, roadReflection } from './materials.ts'
+import { bed, uploadArtwork, carShadow, roadReflection } from './materials.ts'
 import { Props, V, windTime } from './geometry.ts'
 import { landscape, horizon } from './land.ts'
 import { at, ground, length, lookout, lookoutDistance, meters, nearby, surface, views, villagePiers, wrap } from './map.ts'
 import { roads } from './road.ts'
+import { roadStones } from './roadStones.ts'
 import { places } from './places.ts'
 import { petals, plant } from './trees.ts'
 import {
@@ -51,7 +53,8 @@ const skyLight = new T.HemisphereLight(0xd0e0ff, 0xbaa794, 1.42)
 scene.add(sun, sun.target, skyLight)
 for(const light of [sun,skyLight])light.layers.enable(reflectionLayer)
 const reflectBoats=harbourMirror(renderer,scene)
-const photograph = lens(renderer, sun)
+const spray = glassSpray(bed)
+const photograph = lens(renderer, sun, spray)
 const sky = horizon(scene)
 for (const object of [sky, sun, skyLight]) object.layers.enable(1)
 const probe = reflections(renderer, scene, sky)
@@ -85,10 +88,11 @@ const drawShadow = carShadow(vehicle.car, sunDirection)
 floatBoats(0, new V())
 bakeSunlight(renderer, scene, sun, roadMesh.geometry)
 bakeAmbient(renderer, scene, roadMesh)
-const dust = gravelDust(scene, roadMesh.geometry, sun.shadow)
 const motes = forestDust(scene, sun.shadow)
 
 const camera = new T.PerspectiveCamera(28, 1, 0.25, 11000)
+roadStones(scene, roadMesh.geometry, camera)
+const dust = gravelDust(renderer, scene, roadMesh.geometry, sun.shadow, spray, camera)
 installTerrainOcclusion(scene, camera, props.cover.terrain)
 const controls = new OrbitControls(camera, canvas)
 controls.maxPolarAngle = Math.PI * 0.48
@@ -190,6 +194,7 @@ function playback(active: boolean) {
   symbol.setAttribute('d', active ? 'M6 5H10V19H6Z M14 5H18V19H14Z' : 'M7 4 20 12 7 20Z')
 }
 function change(next: typeof mode) {
+  if (next !== mode) dust.clear()
   if (next !== 'replay') replay = undefined
   if (next === 'replay' || mode === 'replay') document.body.classList.remove('clean')
   slider.setAttribute('aria-label', replay ? 'Lap replay time' : 'Position on route')
@@ -238,6 +243,7 @@ function preview(position: number, animate = false) {
     title.textContent = 'North Shore'
     subtitle.textContent = 'Skyline GT-R  ·  Chase camera'
   }
+  if (s !== position) dust.clear()
   s = position === length ? length : wrap(position)
   playback(animate)
   updateBar()
@@ -270,7 +276,7 @@ function showReplay(seconds: number) {
   updateBar()
 }
 function seekReplay(seconds: number) {
-  dust(0, vehicle.car)
+  dust.clear()
   playback(false)
   showReplay(seconds)
 }
@@ -305,7 +311,7 @@ function startDriving(recover = false) {
   }
   car = fresh
   Object.assign(previous, car)
-  dust(0, vehicle.car)
+  dust.clear()
   elapsed = 0
   hint.textContent = 'WASD · Shift + W for 70% · Space for handbrake · Shift + R to retry · H to hide'
   canvas.focus({ preventScroll: true })
@@ -614,7 +620,6 @@ renderer.setAnimationLoop((now) => {
   positionCamera()
   const active = mode === 'drive' || (replay && playing)
   const forest = valley(camera.position)
-  audio.update(active ? car : undefined,forest,replay ? rate : 1)
   if ((mode === 'drive' || replay) && !document.body.classList.contains('clean')) {
     const label = (car.gear ? 'G' + car.gear : 'R') + '  ·  ' + 50*Math.round(car.rpm/50) + ' RPM'
     if (gear.textContent !== label) gear.textContent = label
@@ -627,8 +632,10 @@ renderer.setAnimationLoop((now) => {
     if (pixelRatio() !== renderer.getPixelRatio()) renderer.setPixelRatio(pixelRatio())
   }
   drawShadow(renderer)
-  if (replay) dust(playing ? dt * rate : 0, vehicle.car, car)
-  else dust(dt, vehicle.car, mode === 'drive' ? car : undefined, mode === 'route' && playing ? s : undefined)
+  if (replay) dust.update(playing ? dt * rate : 0, vehicle.car, car)
+  else if (mode === 'drive') dust.update(dt, vehicle.car, car)
+  else if (mode === 'route') dust.update(playing ? dt : 0, vehicle.car)
+  audio.update(active ? car : undefined, forest, replay ? rate : 1, dust.patches)
   windTime.value = time.value = now / 1000
   motes(time.value, mode === 'map' ? 0 : forest, canvas.height)
   floatBoats(time.value,camera.position)

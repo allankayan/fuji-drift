@@ -29,6 +29,14 @@ On a standard gamepad, use the left stick for steering, the right trigger for th
 
 For a first lap, ease off the throttle before a bend and use short steering taps. Release the key as the car points toward the exit. For tight hairpins, brake on approach and get back on the throttle as you unwind the steering. Holding full lock scrubs speed, so a smooth line pays off.
 
+### Gravel and mud
+
+Try the [cedar climb](http://127.0.0.1:5173/#experienced/24) and the [dry descent](http://127.0.0.1:5173/#experienced/89) in the same replay. The suspension follows the old ruts, which cut deeper into soft clay. Wet ground takes more power to cross at speed. Each tire leaves a temporary impression in the loose surface. Slides smear the tread and push material out to the sides. Fresh marks disturb puddle reflections without changing the route for the next lap.
+
+On dry stretches, look along the ruts from a low angle. The compacted paths stay smooth while loose stones build up along the edges. The largest stones sink into fresh tracks. This extra surface detail is visual and leaves the suspension and grip unchanged.
+
+At speed, the rear tires can throw muddy water onto the chase camera. The drops clear in a few seconds. Pausing freezes the spray and tire marks. Seeking or resetting clears both.
+
 ### Drifting
 
 The R34 starts clean. The road changes from firm lakeside gravel to damp clay under the cedars. Wheel spray builds up on the arches, sills, wheels and rear bumper as you cover dirt. Mud collects fastest in the shaded switchbacks and near the stream, especially during slides. **R** keeps the accumulated mud when recovering the car. **Shift + R** starts a clean run. Replay seeks restore the deposits at the selected time. The visible deposits are cosmetic. Surface moisture and tire load affect grip.
@@ -103,7 +111,7 @@ The [ambient occlusion bake](src/ambientOcclusion.ts) samples the horizon around
 
 At startup the game [bakes sunlight for the landscape](src/landscapeShadow.ts) before camera culling. It keeps a wide depth map for the terrain, distant scenery and light shafts. The [road bake](src/roadShadow.ts) also supplies fine depth tiles for nearby trees, buildings and the car. Extra passes fill gaps and cover scenic viewpoints. The tiles blend into the wide map at fixed positions in the world. The sun direction stays fixed, so driving, replays, reflections and map changes reuse these textures. Wind and moored boats animate with their shadows held at the baked pose. Reload after layout edits to rebuild the shadows.
 
-The current route uses about 134 MiB for both 16-bit depth maps and the tile index. Devices with a maximum texture size below 6860 use the wide map alone for scenery. The circuit and its reflection also share a 24 MiB single-channel texture array with overlapping strips, including across the finish line.
+The current route uses about 97 MiB for both 16-bit depth maps and the tile index. Devices with a maximum texture size below 5292 use the wide map alone for scenery. The circuit and its reflection also share a 24 MiB single-channel texture array with overlapping strips, including across the finish line.
 
 [Nearby trees](src/treeCrowns.ts) have tapered branches and folded foliage with individual maple leaves, blossoms and pear leaves at exposed tips. The [tree renderer](src/treeDetail.ts) blends distant crowns into branches that stay in place as you approach. Fine shoots and petals fade in separately. [Trunks and maple limbs](src/treeWood.ts) gradually change shape before the renderer drops the extra triangles. The main camera batches visible branches using bounds computed at startup. The shader adds wind, backlighting and a soft sheen to the leaves. The sun bake and car reflections use the simpler models. Press **3** and look up at the cedars, press **8** for Cherry Lane or open `#orchard` for a close view of pear blossom.
 

@@ -34,3 +34,17 @@ export function erosion() {
   texture.needsUpdate = true
   return texture
 }
+
+// Bilinear, repeat-wrapped CPU sample of the same hollows used in the road
+// shader. Wheel spray can follow the water without a GPU depth readback.
+export function erosionAt(bed: T.DataTexture, u: number, v: number) {
+  const { width, height } = bed.image
+  const data = bed.image.data!
+  const x = u * width - .5, y = v * height - .5
+  const i = Math.floor(x), j = Math.floor(y)
+  const x0 = i & (width - 1), x1 = (i + 1) & (width - 1)
+  const y0 = (j & (height - 1)) * width, y1 = ((j + 1) & (height - 1)) * width
+  const a = T.MathUtils.lerp(data[y0 + x0], data[y0 + x1], x - i)
+  const b = T.MathUtils.lerp(data[y1 + x0], data[y1 + x1], x - i)
+  return T.MathUtils.lerp(a, b, y - j) / 255
+}

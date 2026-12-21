@@ -62,6 +62,13 @@ export function slip(car: Car) {
   return Math.atan2(-car.sideways, Math.max(3, car.forward))
 }
 
+// Axle velocities differ by the rotation about the centre of mass.
+// The front tires also turn with the steering rack.
+export function axleSlip(car: Car, front: boolean) {
+  const sideways = car.sideways + (front ? half : -half) * car.yawRate
+  return (front ? car.wheelAngle : 0) - Math.atan2(sideways, Math.max(3, car.forward))
+}
+
 function approach(value: number, target: number, rate: number) {
   return value + clamp(target - value, -rate * step, rate * step)
 }
@@ -138,9 +145,8 @@ function integrate(car: Car, input: Input, grip: number, slope: number, drag: nu
   const opposite = Math.max(0, -Math.sign(car.steering) * slip(car))
   car.wheelAngle = car.steering * Math.min(0.68, limit + 0.88 * smooth(u, 6, 11) * opposite)
 
-  // The axle velocities differ by the rotation about the center of mass.
-  const frontSlip = car.wheelAngle - Math.atan2(v + half * car.yawRate, Math.max(3, u))
-  const rearSlip = -Math.atan2(v - half * car.yawRate, Math.max(3, u))
+  const frontSlip = axleSlip(car, true)
+  const rearSlip = axleSlip(car, false)
   // Keep the tires loose briefly through a reversal, even as slip crosses zero.
   const slide = fast * smooth(Math.abs(rearSlip), 0.115, 0.25)
   car.skid = Math.max(slide, fast * car.lock, car.skid - step * 1.4)
@@ -230,7 +236,10 @@ export function drive(car: Car, input: Input) {
   const adhesion = 1 - .88*Math.max(car.skid,car.lock)
   const load = lerp(1,car.verticalLoad,.17*adhesion)
   const grip = gravity * lerp(friction[material]*(1+(.004-.031*damp)*adhesion), 0.92, loose)*load
-  const drag = 0.34 + 0.0024 * u * u + verge * (1 + Math.abs(u) * 0.5) + .07*damp
+  // Work spent pushing soft soil aside, plus the speed-dependent cost
+  // of clearing water. Ramp in from rest without changing hill starts.
+  const plough = damp * (.07 + damp * .0005 * u * u * smooth(Math.abs(u), 14, 24))
+  const drag = 0.34 + 0.0024 * u * u + verge * (1 + Math.abs(u) * 0.5) + plough
   const lateral = integrate(car, input, grip, slope, drag, material === 'Gravel')
   car.impact *= Math.exp(-14*step)
   const hit = contact(car)

@@ -1,13 +1,23 @@
 import { type Car, slip } from './driving.ts'
+import type { WetContact } from './ruts.ts'
 import { clamp, moisture, smooth, surface } from './map.ts'
 
 // The audio thread interpolates between these small physics snapshots. The
 // visual preview has no engine, and a paused replay should be silent.
-export function voice(car: Car, shade: number, rate = 1) {
+export function voice(car: Car, shade: number, rate = 1, patches?: WetContact[]) {
   const speed = Math.hypot(car.forward, car.sideways)
   const rolling = smooth(speed, 0.8, 11)
   const gravel = surface(car.s) === 'Gravel'
-  const wet = gravel ? smooth(moisture(car.x, car.z), 0.27, 0.94) : 0
+  // Shallow mud muffles the gravel. A tire crossing standing water
+  // produces a sharper burst of hiss, even on an otherwise dry line.
+  let wet = 0, pool = 0
+  if (patches?.length) {
+    for (const patch of patches) {
+      wet += patch.wet
+      pool = Math.max(pool, patch.pool)
+    }
+    wet /= patches.length
+  } else if (gravel) wet = smooth(moisture(car.x, car.z), .27, .94)
   const slide = Math.max(car.lock, smooth(Math.abs(slip(car)), 0.04, 0.36))
   return {
     rpm: Math.max(655, car.rpm * rate),
@@ -20,7 +30,7 @@ export function voice(car: Car, shade: number, rate = 1) {
     woods: shade,
     impact: clamp(car.impact * 0.14, 0, 1.4),
     gravel: gravel ? rolling * (1 - 0.64 * wet) : 0,
-    spray: rolling * wet,
+    spray: rolling * (patches?.length ? .53 * wet + .74 * pool : wet),
     road: rolling * (0.18 + 0.36 * car.articulation + 0.27 * slide + 0.31 * smooth(speed, 5, 32))
   }
 }
@@ -79,7 +89,7 @@ export function sound() {
   return {
     unlock,
     toggle,
-    update(car: Car | undefined, shade: number, rate: number) {
+    update(car: Car | undefined, shade: number, rate: number, patches: WetContact[]) {
       if (!node) return
       if (!car || muted || document.hidden || !document.hasFocus()) {
         if (audible) node.port.postMessage({ ...voiceState, audible: false })
@@ -87,7 +97,7 @@ export function sound() {
         return
       }
       audible = true
-      voiceState = voice(car, shade, rate)
+      voiceState = voice(car, shade, rate, patches)
       node.port.postMessage({ ...voiceState, audible })
     }
   }

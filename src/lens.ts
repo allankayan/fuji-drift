@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { shrine } from './map.ts'
+import type { glassSpray } from './spray.ts'
 import { bed } from './materials.ts'
 import { valley } from './light.ts'
 import { carMask, combine, pattern } from './temporal.ts'
@@ -106,6 +107,13 @@ const finish = `
       if (!onCar(local.xyz/local.w)) {
         vec4 old = previousClip*clip;
         vec2 delta = clamp((old.xy/old.w-clip.xy)*motion,vec2(-.039),vec2(.039))*.5;
+        // Limit the near-ground shutter streak to retain detail in the
+        // material kicked up immediately behind the contact patches.
+        float road = (1.-smoothstep(.06,.68,local.y/local.w))*(1.-smoothstep(8.,18.,d));
+        float streak = length(delta/texel);
+        // Keep adjacent shutter samples less than a pixel apart on
+        // nearby ground, even at speed or at reduced render scale.
+        delta *= mix(1.,min(.36,4./max(streak,1.)),road);
         // A fixed shutter duration prevents changes in blur when the
         // renderer drops a frame. Avoid dragging the car into the road.
         if(dot(delta/texel,delta/texel)>1.) {
@@ -214,7 +222,7 @@ export function filmFormat(renderer: T.WebGLRenderer) {
     : { type: T.UnsignedByteType, colorSpace: T.SRGBColorSpace } as const
 }
 
-export function lens(renderer: T.WebGLRenderer, sun: T.DirectionalLight) {
+export function lens(renderer: T.WebGLRenderer, sun: T.DirectionalLight, spray: ReturnType<typeof glassSpray>) {
   const gl = renderer.getContext() as WebGL2RenderingContext
   const {type,colorSpace} = filmFormat(renderer)
   const formats: number[] = gl.getInternalformatParameter(gl.RENDERBUFFER, type === T.HalfFloatType ? gl.RGBA16F : gl.SRGB8_ALPHA8, gl.SAMPLES)
@@ -372,6 +380,7 @@ export function lens(renderer: T.WebGLRenderer, sun: T.DirectionalLight) {
     uniforms.previousCar.value.multiplyMatrices(previous,car.matrixWorld)
     renderer.setRenderTarget(null)
     renderer.render(resolve, screen)
+    if (car.visible) spray.draw(renderer, screen, scatterMap.texture, uniforms.viewSun.value, size)
     coverage.value.set(0,0)
   }
 }
