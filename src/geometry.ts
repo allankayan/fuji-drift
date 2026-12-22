@@ -287,18 +287,26 @@ function cedarSpray(right: boolean) {
   return branch
 }
 
-// Two silhouettes share a slender leader. Break up the outline below it
-// with off-centre boughs and fill the gap visible from the aerial camera.
+// Wrap the silhouettes around the trunk. The lower edges spread out,
+// while the three tips converge on the same leader. Bow the two wider
+// sides so the crown still has depth seen from above or along a fold.
 function cedarCrown() {
-  const narrow = panelAt(2, 2, 621, 626, 1254)
-  const broad = panelAt(634, 2, 619, 626, 1254)
-  const fan = panelAt(3, 635, 620, 615, 1254)
+  function skirt(x: number, yaw: number, radius: number, height: number, folded: boolean) {
+    const panel = panelAt(x, 2, 619, 626, 1254, 1254, folded ? 2 : 1, 1)
+    const p = panel.attributes.position
+    for (let i = 0; i < p.count; i++) {
+      const side = p.getX(i), y = p.getY(i)
+      const bow = folded ? .52 * side * side : 0
+      // Match the long low limbs and narrower upper whorls of the
+      // actual branches instead of inflating the entire crown.
+      p.setXYZ(i, (.76 - .36 * y) * side, height * y, (.5 - y) * (radius - bow))
+    }
+    return panel.rotateY(yaw)
+  }
   return mergeGeometries([
-    narrow.rotateX(0.07),
-    broad.clone().scale(0.93, 0.92, 1).rotateX(-0.09).rotateY(1.57).translate(0, 0.02, 0),
-    fan.clone().scale(0.56, 0.43, 1).rotateZ(-0.37).translate(0.18, -0.22, 0).rotateY(0.79),
-    fan.scale(0.6, 0.42, 1).rotateZ(-0.28).translate(0.2, -0.29, 0).rotateY(-2.2),
-    broad.scale(0.85, 0.81, 1).rotateX(-1.36).translate(0, -0.12, 0)
+    skirt(2, 0, .32, 1, true),
+    skirt(634, 2.12, .29, .93, true),
+    skirt(2, 4.26, .21, .88, false)
   ])
 }
 
@@ -473,7 +481,9 @@ function leafLight(shader: T.WebGLProgramParametersWithUniforms) {
      vec3 up = mat3(viewMatrix) * vec3(0.,1.,0.);
      normal = up + normal*(dot(normal,up) < 0. ? -.53 : .53);
      #ifdef TREE_CROWN
-       normal += .61*crownNormal;
+       // Crossed silhouettes share the crown's light. A strong response
+       // to either plane's normal reveals their intersection at a distance.
+       normal = .38*normal + crownNormal;
      #endif
      normal = normalize(normal);
      diffuseColor.rgb *= vec3(leafLight.y,.94+.06*leafLight.x,.94)*leafLight.x;
@@ -540,11 +550,18 @@ cedarLeaves.onBeforeCompile = shader => {
   shader.fragmentShader = shader.fragmentShader.replace(
     '#include <map_fragment>',
     `
-    vec4 spray = texture2D(map,vMapUv);
+    vec4 spray = texture2D(map,vMapUv,-.63);
+    // The thin leader averages with the sky first. Keep its silhouette
+    // connected through the blend without filling the open lower limbs.
+    spray.a *= 1. + .51*smoothstep(.68,.89,vMapUv.y);
     // Fine scale needle variation, registered in the same UVs as the
     // main branch. Fade before individual needles become subpixel.
     vec2 needleUV = vMapUv*vec2(4.1,5.3);
     vec2 dx = dFdx(needleUV), dy = dFdy(needleUV);
+    // Let the neighbouring side take over before its needles smear
+    // into a single stripe at grazing angles.
+    float shape = 2.*abs(dx.x*dy.y-dx.y*dy.x) / max(1e-10,dot(dx,dx)+dot(dy,dy));
+    spray.a *= smoothstep(.065,.25,shape);
     float local = 1. - smoothstep(.008,.04,max(length(dx),length(dy)));
     if (local > 0.) {
       vec2 uv = fract(needleUV)*.37 + vec2(.076,.575);
@@ -1250,7 +1267,9 @@ const smallFittings = new Set<Shape>([
 
 const flatSheet = new T.PlaneGeometry().rotateX(-Math.PI / 2)
 const simplerWood = {
-  trunk: coarseWood(shapes.trunk, 16, [0, 2, 4, 5]),
+  // Keep the shoulder beneath the crown. Omitting it makes the trunk
+  // visibly extend upwards as the intermediate ring is restored.
+  trunk: coarseWood(shapes.trunk, 16, [0, 1, 2, 4, 5]),
   forkArm: coarseWood(shapes.forkArm, 8, [0, 3, 6])
 }
 

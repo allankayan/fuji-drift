@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute, Vector3 as V } from 'three'
+import { BufferGeometry, Float32BufferAttribute, Int8BufferAttribute, Vector3 as V } from 'three'
 
 // Each form is shared by the forest. Coordinates are relative to the existing
 // branch socket and reach, including the shallow aspect of the orchard limbs.
@@ -19,7 +19,7 @@ function radial(yaw: number, reach: number, rise: number) {
 // Each layer draws its wood and foliage together. The growth attribute
 // selects the surface and controls flexibility at the attachment and
 // additional flutter at the tips.
-const wood = 0, twig = 1, needles = 2, sprig = 3, leaf = 4, individual = 5
+const wood = 0, twig = 1, needles = 2, sprig = 3, leaf = 4, individual = 5, needle = 6
 type Species = 'maple' | 'cherry' | 'cedar' | 'pear'
 
 // Lobes around the petiole at (300, 263) in the top left of sprigs.webp.
@@ -77,11 +77,14 @@ export function crownGeometry(form: CrownForm) {
   // Orient the actual stem in each image along the new shoot. The cedar
   // grows diagonally across its tile, the small shoots grow straight up.
   // Curve both sides away from the midrib and twist the ends independently.
-  function spray(a: V, direction: V, roll: number, species: Species, fine: boolean, light: number, detail = false) {
+  function spray(a: V, direction: V, roll: number, species: Species, small: boolean, light: number, detail = false) {
     const indices = detail ? tips : branches
     const conifer = species === 'cedar'
+    // Keep individual leaf and needle clusters small. The longer shoots
+    // in the canopy carry several forks, even in the middle distance.
+    const fine = small && (!canopy || species === 'cherry' || detail)
+    const right = !small ? rand() < .5 : fine ? species === 'cherry' || species === 'pear' : roll > 0
     const kind = fine ? sprig : conifer ? needles : twig
-    const right = fine ? species === 'cherry' || species === 'pear' : rand() < .5
     const lower = fine ? conifer || species === 'pear' : conifer || species === 'cherry'
     // Sample just inside the photographed stem at the vertex attached to
     // the fork. The gaps at the bottom of the atlas cells are unequal.
@@ -93,29 +96,67 @@ export function crownGeometry(form: CrownForm) {
     const normal = new V().crossVectors(across, axis)
     const bend = .17 + vary(.12), twist = vary(.42), width = 1 + vary(.18)
     const warmth = 1 + vary(species === 'cherry' ? .055 : .18)
+    if (fine && (conifer || species === 'maple')) direction.multiplyScalar(conifer ? .52 : .72)
     const span = direction.length()
     const base = pos.length / 3
     const bright = light * (1 + vary(.23))
-    // On the tall leader the smaller fans only need a fold across the
-    // midrib. Give low branches a second bend along their length as well.
-    const rows = form === 'cedar' || form === 'shrub' ? 1 : 2
-    for (let j = 0; j <= rows; j++) {
-      for (let i = 0; i < 3; i++) {
-        const x = fine ? (i - 1) * .5 : i * .5, y = j / rows
-        const u = fine ? rootU + x * .94 : rootU + (.995 - rootU) * x
-        const v = rootV + (.995 - rootV) * y
-        const t = fine ? y : conifer ? .62 * x + .47 * y : .97 * x + .12 * y
-        const s = fine ? x : conifer ? .53 * y - .47 * x : .52 * y - .21 * x
-        const z = bend * t * t + twist * s * t - .61 * s * s
-        const p = a.clone().addScaledVector(direction, t)
-          .addScaledVector(across, width * s * span).addScaledVector(normal, z * span)
-        vertex(p, (right ? .5 : 0) + u * .5, (lower ? 0 : .5) + v * .5,
-          kind, bright * (.67 + .48 * t + .18 * Math.abs(s)), t, warmth)
-        const k = base + j * 3 + i
-        if (i && j) quad(indices, k - 4, k - 3, k, k - 1)
+    function point(x: number, y: number) {
+      const u = fine ? rootU + x * .94 : rootU + (.995 - rootU) * x
+      const v = rootV + (.995 - rootV) * y
+      const t = fine ? y : conifer ? .62 * x + .47 * y : .97 * x + .12 * y
+      const s = fine ? x : conifer ? .53 * y - .47 * x : .52 * y - .21 * x
+      const z = bend * t * t + twist * s * t - (conifer ? .94 : .83) * s * s
+      const p = a.clone().addScaledVector(direction, t)
+        .addScaledVector(across, width * s * span).addScaledVector(normal, z * span)
+      vertex(p, (right ? .5 : 0) + u * .5, (lower ? 0 : .5) + v * .5,
+        kind, bright * (.67 + .48 * t + .18 * Math.abs(s)), t, warmth)
+    }
+    if (conifer && !fine) {
+      // Fold along the diagonal stem, with the two skirts hanging
+      // independently. Four triangles still give the spine an elbow.
+      point(0, 0)
+      point(1, 0)
+      point(1, 1)
+      point(0, 1)
+      point(.5, .5)
+      for (let i = 0; i < 4; i++) indices.push(base + i, base + (i + 1) % 4, base + 4)
+    } else {
+      const rows = conifer || form === 'shrub' ? 1 : 2
+      for (let j = 0; j <= rows; j++) {
+        for (let i = 0; i < 3; i++) {
+          point((fine ? i - 1 : i) * .5, j / rows)
+          const k = base + j * 3 + i
+          if (i && j) quad(indices, k - 4, k - 3, k, k - 1)
+        }
       }
     }
     sprays.push({ centre: a.clone().addScaledVector(direction, .57), area: span * span, start: base, end: pos.length / 3 })
+  }
+
+  // Soft new growth spirals around the wood. Each needle has a raised
+  // ridge and two tapering faces, with its base locked to the twig.
+  function needleSpiral(a: V, b: V, phase: number, light: number, count: number) {
+    const axis = b.clone().sub(a)
+    const span = Math.min(.13, axis.length())
+    axis.normalize()
+    const radial = new V().crossVectors(axis, up).normalize().applyAxisAngle(axis, phase)
+    const across = new V()
+    for (let j = 0; j < count; j++) {
+      const t = (j + .5) / count
+      const base = a.clone().lerp(b, .29 + .71 * t)
+      const length = span * (.42 - .13 * t + .055 * Math.sin(phase + j * 7))
+      radial.applyAxisAngle(axis, 2.4)
+      across.crossVectors(axis, radial)
+      const end = base.clone().addScaledVector(radial, length).addScaledVector(axis, length * (.4 + t))
+      const shoulder = base.clone().lerp(end, .28).addScaledVector(radial, .09 * length)
+      const k = pos.length / 3
+      vertex(base, .5, 0, needle, light * .56)
+      for (const sign of [-1, 1]) {
+        vertex(shoulder.clone().addScaledVector(across, sign * length * .115), .5, .28, needle, light, .07)
+      }
+      vertex(end, .5, 1, needle, light * 1.36, .18)
+      tips.push(k, k + 1, k + 3, k, k + 3, k + 2)
+    }
   }
 
   // The closest pear leaves are individually cupped around a raised vein.
@@ -168,18 +209,23 @@ export function crownGeometry(form: CrownForm) {
 
   // Build sprays on both sides of the limb and around its end. Drooping
   // needles, horizontal maple fans and upright buds have different habits.
-  function tuft(a: V, yaw: number, scale: number, rise: number, species: Species, light: number) {
+  function tuft(a: V, yaw: number, scale: number, rise: number, species: Species, light: number, outer = false) {
     const cedar = species === 'cedar'
     const count = cedar ? 4 : 5
     // The finer shoots share a supporting twig. It stays in silhouette
     // even when a parent spray turns edge-on and fades out.
     const fork = a.clone().add(radial(yaw, scale * .58, scale * rise * .57))
     stem([a, fork], scale * .022, scale * .006, 3)
+    if (outer && cedar) needleSpiral(a, fork, yaw, light, 8)
+    if (outer && species === 'maple') {
+      for (let k = -1; k <= 1; k++) terminal(fork, yaw + k * 1.51, true, light)
+    }
     for (let i = 0; i < count; i++) {
-      const angle = yaw + (i - 2) * .63 + vary(.29)
-      const dir = radial(angle, scale * (.91 + vary(.24)), scale * (rise + vary(.51)))
-      spray(a, dir, vary(1.42), species, false, light)
-      if (i === 0) continue
+      const angle = yaw + (i - (count - 1) / 2) * (cedar ? .51 : .63) + vary(.21)
+      const dir = radial(angle, scale * (.91 + vary(.24)), scale * (rise + vary(cedar ? .17 : .41)))
+      spray(a, dir, vary(cedar ? .61 : 1.12), species, false, light)
+      // Spend the triangles of the last close-up card on the real tips.
+      if (i === 0 || (i === count - 1 && (cedar || (outer && species === 'maple')))) continue
       const offshoot = radial(angle + vary(.75), scale * .45, scale * (cedar ? -.34 : .12 + vary(.32)))
       spray(fork, offshoot, vary(1.6), species, true, light, i > 1)
     }
@@ -193,21 +239,21 @@ export function crownGeometry(form: CrownForm) {
     for (let i = 0; i < 58; i++) {
       const t = i / 58
       const yaw = i * 2.4 + vary(.34)
-      const r = (.318 + vary(.065)) * (1 - .92 * t) ** .76
+      const r = (.323 + vary(.084)) * (1 - .92 * t) ** .76
       const root = new V(0, -.408 + .862 * t + vary(.017), 0)
-      const elbow = root.clone().add(radial(yaw, r * .59, r * (.05 + vary(.17))))
-      const end = elbow.clone().add(radial(yaw + vary(.28), r * .41, r * (.32 * t - .12)))
+      const elbow = root.clone().add(radial(yaw, r * .59, r * (.24 * t - .12 + vary(.11))))
+      const end = elbow.clone().add(radial(yaw + vary(.28), r * .41, r * (.17 * t + .035)))
       stem([root, elbow, end], .026 * r, .003 * r)
       const light = .61 + .59 * t
-      tuft(end, yaw, r * .56, .96 * t - .31, 'cedar', light)
-      tuft(elbow, yaw + vary(.7), r * .62, .43 * t - .17, 'cedar', light * .84)
+      tuft(end, yaw, r * .56, .96 * t - .31, 'cedar', light, t < .75)
+      tuft(elbow, yaw + vary(.7), r * .74, .43 * t - .17, 'cedar', light * .84)
     }
     // Narrow upright growth around the leader fills the space between
     // whorls on young trees, especially when looking down from the ridge.
     for (let i = 0; i < 29; i++) {
       const t = i / 29
       const a = new V(0, -.38 + .82 * t, 0)
-      const size = .235 - .18 * t
+      const size = .26 - .2 * t
       tuft(a, i * 2.4, size, .49 + .54 * t, 'cedar', .58 + .53 * t)
     }
   } else if (canopy) {
@@ -233,7 +279,7 @@ export function crownGeometry(form: CrownForm) {
       const tip = base.clone().add(radial(yaw, r, h))
       stem([root, joint, tip], .008, .0018)
       const size = (sapling ? .23 - .09 * t : .232) + vary(.036)
-      tuft(tip, yaw, size, .38 * t - .04, species, .62 + .63 * t)
+      tuft(tip, yaw, size, .38 * t - .04, species, .62 + .63 * t, true)
       if (!sapling) tuft(joint, yaw + (i % 2 ? 1 : -1), size, .25, species, .52 + .42 * t)
     }
   } else {
@@ -268,7 +314,8 @@ export function crownGeometry(form: CrownForm) {
           const fall = cedar ? -.59 : pendant ? -.52 : .18
           const length = (cedar ? .219 : .135) * (1.17 - .38 * t)
           const light = .66 + .43 * t
-          if (!cedar) {
+          if (cedar) needleSpiral(socket, side, angle, light, 7)
+          else {
             for (let k = 0; k < 3; k++) terminal(side, angle + k * 2.4, species === 'maple', light)
           }
           for (let j = 0; j < 3; j++) {
@@ -286,25 +333,56 @@ export function crownGeometry(form: CrownForm) {
     }
     stem(path, pear ? .019 : .013, .0027, 6)
   }
-  // Bake local sky occlusion once per template. Approximate each tuft by
-  // its projected area and let nearby overlapping clusters shelter it.
-  // The footprint includes lateral neighbours as well as overhead growth.
-  for (const { centre, start, end } of sprays) {
+  // Bake the open direction as well as the amount of cover. Opposing
+  // neighbours cancel out, leaving an outward normal at the canopy edge.
+  // Retain the geometric normal separately for masking edge-on cards.
+  const shelter = new Int8BufferAttribute(new Int8Array(pos.length / 3 * 4), 4, true)
+  const opening = new V(), offset = new V(), bent = new V()
+  // The individual blades sit outside the last fork. Use an outward
+  // direction there without counting each needle as a separate occluder.
+  for (let i = 0; i < shelter.count; i++) {
+    if (growth[i * 3] < individual) continue
+    bent.fromArray(pos, i * 3)
+    bent.y = .3 + Math.abs(bent.y) * aspect
+    bent.normalize()
+    shelter.setXYZW(i, bent.x, bent.y, bent.z, .72 + .28 * growth[i * 3 + 2])
+  }
+  for (const { centre, area, start, end } of sprays) {
     let cover = 0
+    opening.set(0, 0, 0)
     for (const other of sprays) {
-      const d2 = centre.distanceToSquared(other.centre)
+      const d2 = offset.subVectors(centre, other.centre).lengthSq()
       if (d2 >= .16 || d2 === 0) continue
       const solidAngle = other.area / (other.area + 3 * d2)
-      cover += solidAngle * (1 - 6.25 * d2) * (other.centre.y < centre.y ? .36 : 1)
+      const weight = solidAngle * (1 - 6.25 * d2)
+      opening.addScaledVector(offset, weight / Math.sqrt(d2))
+      cover += weight * (offset.y > 0 ? .36 : 1)
     }
-    const exposure = 1.08 / (1 + cover * .026)
-    for (let i = 3 * start; i < 3 * end; i++) colors[i] *= exposure
+    opening.multiplyScalar(1 / (2 + cover * .38))
+    const inverseSpan = 1 / Math.sqrt(area)
+    for (let i = start; i < end; i++) {
+      // Round the light around each spray. The sheltered side faces
+      // the fork, while the tips see more sky between neighbouring sprays.
+      offset.fromArray(pos, 3 * i)
+      offset.y *= aspect
+      offset.sub(centre).multiplyScalar(inverseSpan)
+      const exposure = Math.max(0, Math.min(1, (1 + .42 * offset.dot(opening)) / (1 + cover * .045)))
+      bent.copy(opening).addScaledVector(offset, .83)
+      bent.y += .76
+      bent.normalize()
+      shelter.setXYZW(i, bent.x, bent.y, bent.z, exposure)
+      const light = .39 + .81 * exposure
+      colors[3 * i] *= light * (.83 + .23 * exposure)
+      colors[3 * i + 1] *= light
+      colors[3 * i + 2] *= light * (1.13 - .19 * exposure)
+    }
   }
   const geometry = new BufferGeometry()
   geometry.setAttribute('position', new Float32BufferAttribute(pos, 3))
   geometry.setAttribute('uv', new Float32BufferAttribute(uv, 2))
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
   geometry.setAttribute('growth', new Float32BufferAttribute(growth, 3))
+  geometry.setAttribute('shelter', shelter)
   geometry.setIndex(branches.concat(tips))
   geometry.computeVertexNormals()
   geometry.computeBoundingBox()

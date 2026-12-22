@@ -79,10 +79,62 @@ test('the forest shares repeatable crowns with a bounded triangle count', () => 
   const { branches: a, tips } = crownGeometry('cedar'), b = crownGeometry('cedar').branches
   assert.deepEqual(a.attributes.position.array, b.attributes.position.array)
   assert.deepEqual(a.attributes.color.array, b.attributes.color.array)
+  assert.deepEqual(a.attributes.shelter.array, b.attributes.shelter.array)
   assert.ok(a.index!.count / 3 < 3000)
   assert.ok((a.index!.count + tips.index!.count) / 3 < 6000)
   const bough = crownGeometry('bough')
   assert.ok((bough.branches.index!.count + bough.tips.index!.count) / 3 < 400)
+})
+
+test('only the close layer carries the folded needles and lobed maple leaves', () => {
+  const a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3(), d = new T.Vector3()
+  for (const form of ['cedar', 'bough', 'maple', 'shrub', 'sapling', 'shoot'] as const) {
+    const { branches, tips } = crownGeometry(form)
+    const { position, growth } = tips.attributes
+    const conifer = form === 'cedar' || form === 'bough'
+    const kind = conifer ? 6 : 5
+    assert.ok(branches.index!.array.every(i => growth.getX(i) !== kind), form)
+    const blades = tips.index!.array.filter(i => growth.getX(i) === kind)
+    assert.ok(blades.length > 0, form)
+    // Both sides of a needle share the central edge. The shoulders
+    // must not lie in the same plane, even on the smallest shoot.
+    if (conifer) for (let i = 0; i < blades.length; i += 6) {
+      assert.equal(blades[i], blades[i + 3])
+      assert.equal(blades[i + 2], blades[i + 4])
+      a.fromBufferAttribute(position, blades[i])
+      b.fromBufferAttribute(position, blades[i + 1]).sub(a)
+      c.fromBufferAttribute(position, blades[i + 2]).sub(a)
+      d.fromBufferAttribute(position, blades[i + 5]).sub(a)
+      assert.ok(Math.abs(b.cross(c).dot(d)) > 1e-14)
+    }
+  }
+})
+
+test('the canopy bake stores an open direction and varying exposure without changing the wood', () => {
+  const normal = new T.Vector3()
+  for (const form of ['cedar', 'maple', 'blossom'] as const) {
+    const { branches, tips } = crownGeometry(form)
+    const { shelter, growth, position } = branches.attributes
+    assert.equal(tips.attributes.shelter, shelter)
+    assert.equal(shelter.array.byteLength, position.count * 4)
+    let min = 1, max = 0, root = 0, end = 0, roots = 0, ends = 0
+    for (let i = 0; i < position.count; i++) {
+      normal.fromBufferAttribute(shelter, i)
+      const exposure = shelter.getW(i)
+      if (growth.getX(i) === 0) {
+        assert.equal(normal.lengthSq() + exposure, 0)
+        continue
+      }
+      assert.ok(Math.abs(normal.length() - 1) < .01)
+      assert.ok(exposure >= 0 && exposure <= 1)
+      min = Math.min(min, exposure)
+      max = Math.max(max, exposure)
+      if (growth.getZ(i) === 0) { root += exposure; roots++ }
+      if (growth.getZ(i) >= 1) { end += exposure; ends++ }
+    }
+    assert.ok(max - min > .3, form)
+    assert.ok(end / ends > root / roots, form)
+  }
 })
 
 test('culling the tops of cedars keeps every triangle exactly once, with conservative bounds', () => {
@@ -154,6 +206,27 @@ test('a moving camera selects individual branches and preserves the reflection a
   const tint = new T.Color()
   batch.getColorAt(0, tint)
   assert.ok(Math.abs(tint.g - .4) < 1e-6)
+})
+
+test('a large cedar drops individual needles before its supporting sprays in both directions', () => {
+  const tree = new TreeDetail(), scene = new T.Scene()
+  const camera = new T.PerspectiveCamera(60, 1, .1, 2000)
+  const source = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshLambertMaterial(), 1)
+  source.setMatrixAt(0, new T.Matrix4().makeScale(12, 18, 12))
+  source.setColorAt(0, new T.Color())
+  tree.add('cedar', source)
+  const map = new T.Texture()
+  tree.attach(scene, { sprigs: map, branchArt: map, sugi: map, bark: map, pearLeaf: map }, { value: 0 })
+  const draws = scene.children as T.InstancedMesh[]
+  const needles = draws.filter(m => m.name.startsWith('Foliage'))
+  const branches = draws.filter(m => m.name.startsWith('Branches'))
+  for (const z of [16, 32, 34, 72, 140, 72, 34, 32, 16]) {
+    camera.position.z = z
+    camera.updateMatrixWorld()
+    tree.cull(camera)
+    assert.equal(needles.some(m => m.visible), z < 33)
+    assert.equal(branches.some(m => m.visible), z < 140)
+  }
 })
 
 test('shared trees keep one camera fade alongside the static shadow lookup', () => {
@@ -273,7 +346,7 @@ test('the middle branches stay in place across camera cells, in both directions'
 })
 
 test('the last frame of each wood morph is identical to its cheaper index buffer', () => {
-  for (const [sides, rings] of [[16, [0, 2, 4, 5]], [8, [0, 3, 6]]] as const) {
+  for (const [sides, rings] of [[16, [0, 1, 2, 4, 5]], [8, [0, 3, 6]]] as const) {
     const fine = new T.CylinderGeometry(.1, .6, 1, sides, rings.at(-1), true)
     const coarse = coarseWood(fine, sides, [...rings])
     const target = fine.attributes.far_position, p = fine.attributes.position

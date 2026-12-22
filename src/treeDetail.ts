@@ -11,7 +11,7 @@ const coarseMaterials = new WeakSet<T.Material>()
 
 // Use the same distances for selecting instances and for fading them on
 // the GPU. Small branches need a minimum run-up even on fast straights.
-const close = { base: 12, perWidth: 4.05, limit: 63 }
+const close = { base: 12, perWidth: 4.05, limit: 33 }
 const middle = { base: 42, perWidth: 6.75, limit: 130 }
 const reach = (band: typeof close, width: number) => Math.min(band.limit, band.base + band.perWidth * width)
 const reachGLSL = (band: typeof close) =>
@@ -30,17 +30,17 @@ type Fit = {
   overlap: number
 }
 const atlas: Record<CrownForm, Fit> = {
-  cedar:     { rgba: [1.32, 1.44, .94, 1.19],  width: 1.09, height: 1.08, overlap: .02, lift: .01 },
-  bough:     { rgba: [.62, .83, .48, 1.21],    width: 1.12, height: .93,  overlap: -.04, tilt: -.52, cross: [.53, -.05, .49] },
-  maple:     { rgba: [1.42, 1.2, 2.4, 1.3],    width: 1.25, height: 1,    overlap: -.03, lift: .066 },
-  shrub:     { rgba: [.67, .69, 1.4, .61],     width: 1.01, height: .72,  overlap: .15, lift: .03 },
-  sapling:   { rgba: [.97, .87, 1.08, .84],    width: 1.02, height: .93,  overlap: .08 },
-  shoot:     { rgba: [1.37, 1.53, 1.1, 1.1],   width: 1,    height: .86,  overlap: -.01, cross: [.36, .12, .33] },
-  blossom:   { rgba: [1.5, 1.45, 1.39, 1.14],  width: 1.14, height: .97,  overlap: -.05, lift: .068 },
-  pendant:   { rgba: [1.5, 1.47, 1.68, 1.21],  width: 1.04, height: .78,  overlap: -.08, tilt: -.36, cross: [.12, .09, .59] },
-  fan:       { rgba: [1.25, 1.2, 1.43, .81],   width: .93,  height: .68,  overlap: .02, tilt: .14, cross: [.43, .12, .41] },
-  pear:      { rgba: [.25, .42, .24, .67],     width: .95,  height: .7,  overlap: -.08, cross: [.47, .08, .25] },
-  pearBloom: { rgba: [.44, .69, .35, 1.09],    width: 1,    height: 1.08, overlap: -.17, tilt: .17, cross: [.47, .09, .44] }
+  cedar:     { rgba: [1.41, 1.55, .99, .78],   width: 1.26,  height: 1.08, overlap: .105, lift: .01 },
+  bough:     { rgba: [.71, .92, .56, .797],    width: 1.33,  height: .82,  overlap: .07, tilt: -.33, cross: [.53, -.05, .44] },
+  maple:     { rgba: [1.42, 1.2, 2.4, .66],    width: 1.36,  height: .96,  overlap: .14, lift: .066 },
+  shrub:     { rgba: [.67, .69, 1.4, .423],    width: 1.12,  height: .76,  overlap: .24, lift: .03 },
+  sapling:   { rgba: [1, .98, 1.1, .45],       width: 1.12,  height: 1.06, overlap: .18 },
+  shoot:     { rgba: [1.65, 1.81, 1.34, .718], width: 1.21,  height: .81,  overlap: .26, cross: [.36, .12, .33] },
+  blossom:   { rgba: [1.5, 1.45, 1.39, 1.14],  width: 1.14,  height: .97,  overlap: .05, lift: .068 },
+  pendant:   { rgba: [1.74, 1.8, 1.9, 1.36],   width: 1.17,  height: .75,  overlap: .11, tilt: -.32, cross: [.12, .09, .59] },
+  fan:       { rgba: [1.51, 1.49, 1.76, .71],  width: 1.13,  height: .68,  overlap: .09, tilt: .14, cross: [.43, .12, .41] },
+  pear:      { rgba: [.25, .42, .24, .51],     width: .99,   height: .9,   overlap: .13, cross: [.47, .08, .25] },
+  pearBloom: { rgba: [.44, .69, .35, .844],    width: 1.15,  height: 1.08, overlap: .03, tilt: .17, cross: [.47, .09, .44] }
 }
 
 // Compensate for the overlap of the two silhouettes at mid-fade.
@@ -124,9 +124,10 @@ function fade(shader: T.WebGLProgramParametersWithUniforms, level: 0 | 1 | 2) {
       #ifdef USE_ALPHATEST
         float opacity = diffuseColor.a;
         if (treeFade > 0.) {
-          // Thin the translucent edges first. Vary the order along each
-          // limb so solid petals and twigs don't all disappear at once.
-          float rank = clamp(.75*(leafRank-.5)+.5*min(opacity,1.)+.15,.02,.98);
+          // Keep the outer needles for as long as the dense centre.
+          // Dissolve small patches in the leaf texture, not whole faces.
+          float fleck = fract(dot(floor(vMapUv*48.),vec2(.75488,.56984)));
+          float rank = clamp(leafRank + .51*(fleck-.5),.01,.99);
           opacity *= smoothstep(treeFade-.36,treeFade,rank);
         }
         if (treeCoverage.x > 0.) {
@@ -150,8 +151,8 @@ function foliage(art: Artwork, windTime: {value: number}, level?: 0 | 1) {
     shader.uniforms.bark = {value: art.bark}
     shader.uniforms.pearLeaf = {value: art.pearLeaf}
     leafShadows(shader)
-    const varying = 'varying float part; varying vec3 crownNormal;\n'
-    shader.vertexShader = varying + 'attribute vec3 growth; uniform float windTime;\n' +
+    const varying = 'varying float part; varying vec3 crownNormal; varying float exposure;\n'
+    shader.vertexShader = varying + 'attribute vec3 growth; attribute vec4 shelter; uniform float windTime;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', `
         part = growth.x;
         mat3 axes = mat3(instanceMatrix);
@@ -164,7 +165,10 @@ function foliage(art: Artwork, windTime: {value: number}, level?: 0 | 1) {
         float flutter = sin(phase*3.3+sitePos.y*4.2)*growth.z;
         vec3 wave = growth.y*gust*vec3(.047,.011,.029)+flutter*vec3(.008,.013,.005);
         vec3 transformed = position + (wave*axes)/vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2]));
-        crownNormal = mat3(viewMatrix)*normalize(vec3(branch.x,.85+abs(branch.y)*.87,branch.z));
+        exposure = shelter.w;
+        // Blend the local opening with the overall crown.
+        vec3 outward = vec3(branch.x,.85+abs(branch.y)*.87,branch.z);
+        crownNormal = mat3(viewMatrix)*normalize(outward + .44 * axes * shelter.xyz);
         vColor.rgb *= vec3(.83+.29*seed,.93+.12*seed,1.);
       `)
     shader.fragmentShader = varying + 'uniform sampler2D twigs,sugi,bark,pearLeaf;\n' +
@@ -176,13 +180,17 @@ function foliage(art: Artwork, windTime: {value: number}, level?: 0 | 1) {
           sampleColor = textureGrad(bark,st,dx,dy);
           sampleColor.rgb *= vec3(.79,.65,.56);
         } else if (part < 1.5) {
-          sampleColor = textureGrad(twigs,st,dx,dy);
+          sampleColor = textureGrad(twigs,st,.57*dx,.57*dy);
+          sampleColor.a *= .91;
           sampleColor.rgb *= st.y > .5 ? vec3(.61,.72,.68) : vec3(.84,.84,.93);
         } else if (part < 2.5) {
-          sampleColor = textureGrad(sugi,st,dx,dy);
-          sampleColor.rgb *= vec3(1.,1.13,1.05);
+          sampleColor = textureGrad(sugi,st,.48*dx,.48*dy);
+          sampleColor *= vec4(.93,1.08,1.02,.82);
+        } else if (part > 5.5) {
+          // A needle's silhouette is geometry. Keep both sides opaque.
+          sampleColor = vec4(.094,.16,.044,1.);
         } else if (part < 3.5 || part > 4.5) {
-          sampleColor = textureGrad(map,st,dx,dy);
+          sampleColor = textureGrad(map,st,.68*dx,.68*dy);
           if(st.x < .5) sampleColor.rgb *= st.y > .5 ? vec3(.28,.43,.48) : vec3(.39,.47,.64);
           else sampleColor.rgb *= vec3(.82,.83,.94);
         } else {
@@ -190,10 +198,11 @@ function foliage(art: Artwork, windTime: {value: number}, level?: 0 | 1) {
           sampleColor.rgb *= st.x > .5 ? vec3(.68,.77,.84) : vec3(1.38,1.56,1.32);
         }
         if (part > .5 && part < 3.5) {
-          // Suppress streaking along the grazing edges of a folded spray.
-          float shape = 2.*abs(dx.x*dy.y-dx.y*dy.x) / max(1e-10,dot(dx,dx)+dot(dy,dy));
+          // Fade on the interpolated surface. Only suppress extreme
+          // stretching per triangle to avoid clipping along a fold.
           float facing = abs(dot(normalize(vNormal),normalize(vViewPosition)));
-          sampleColor.a *= smoothstep(.19,.52,shape)*smoothstep(.06,.32,facing);
+          float shape = 2.*abs(dx.x*dy.y-dx.y*dy.x) / max(1e-10,dot(dx,dx)+dot(dy,dy));
+          sampleColor.a *= smoothstep(.015,.095,shape)*smoothstep(.06,.38,facing);
         }
         diffuseColor *= sampleColor;
       `).replace('#include <normal_fragment_begin>', `
@@ -206,9 +215,9 @@ function foliage(art: Artwork, windTime: {value: number}, level?: 0 | 1) {
           vec3 lamina = dot(normal,sky) < 0. ? -normal : normal;
           // Wrapped light on folded surfaces. Keep individual creases while
           // lighting the outside of each crown as a continuous volume.
-          normal = normalize(.71*lamina + .67*sky + .61*crownNormal);
+          normal = normalize(.28*lamina + .51*sky + 1.14*crownNormal);
           float back = max(0.,-dot(sun,toEye));
-          transmission = back*back*back*(.51+.49*abs(dot(lamina,sun)));
+          transmission = back*back*back*(.48+.52*abs(dot(lamina,sun)))*(.24+.54*exposure);
           // A broad wax highlight follows the bent surface of a leaf.
           // Suppress it on pale petals and modulate it by the sun shadow.
           vec3 halfVector = normalize(sun+toEye);
@@ -219,7 +228,11 @@ function foliage(art: Artwork, windTime: {value: number}, level?: 0 | 1) {
         #include <lights_fragment_end>
         reflectedLight.indirectDiffuse *= vec3(.96,1.05,1.21);
         reflectedLight.directDiffuse += sheen * reflectedLight.directDiffuse.g * vec3(.3,.31,.33);
-        reflectedLight.directDiffuse *= 1.08+vec3(1.34,1.16,.54)*transmission;
+        reflectedLight.directDiffuse *= 1.08;
+        // The scene's single directional light already includes shadow
+        // visibility. Thin leaves transmit it even on the unlit face.
+        reflectedLight.directDiffuse += directLight.color * BRDF_Lambert(diffuseColor.rgb)
+          * vec3(.77,.69,.34)*transmission;
       `)
     if (level !== undefined) fade(shader, level)
   }
