@@ -264,11 +264,12 @@ function resume(choice: MapChoice) {
   else if ('key' in choice) {
     handleKey(choice.key)
     if (!choice.held) keys.delete(choice.key.code)
-  } else if (choice.touch) {
+  } else if (choice.action === 'preview') preview(choice.station)
+  else {
     s = choice.station
     startDriving()
-    document.body.classList.remove('clean')
-  } else preview(choice.station)
+    if (choice.action === 'touch') document.body.classList.remove('clean')
+  }
 }
 document.querySelector('#north')!.addEventListener('click', () => {
   if (mode !== 'map') overview()

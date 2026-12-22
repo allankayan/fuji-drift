@@ -1,4 +1,4 @@
-# Fuji Dirt Rally — North Shore
+# Fuji Drift — North Shore
 
 Drive the [Skyline GT-R](assets/r34/README.md) around a 3.56 km Three.js circuit in the foothills of Mount Fuji. Explore the [camera gallery](concept/north-shore-spots.html) or browse the [field studies and surface sources](concept/photoreal/fieldwork.md).
 
@@ -6,7 +6,7 @@ Use Node 22.18+ and run `npm ci`, then `npm run dev`. Run `npm test` for the rou
 
 ## Driving
 
-The game opens on the North Shore map. Hold **W** or **↑** to drive from the village, or tap the yellow marker on a touchscreen. Driving and replays use the third-person chase camera only. The lap runs clockwise. Head west through the village, climb the cedar switchbacks, then descend through the farms and cross the lower bridge on the way back. Press **H** or tap the road on a touchscreen to show the controls.
+The game opens on the North Shore map. Select **Play** or press **Enter** to drive from the yellow marker. Hold **W** or **↑** to start with the throttle open. The keyboard shortcuts on the right collapse behind a keyboard icon on small screens. Driving and replays use the third-person chase camera only. The lap runs clockwise. Head west through the village, climb the cedar switchbacks, then descend through the farms and cross the lower bridge on the way back. Press **H** or tap the road on a touchscreen to show the controls.
 
 Press **M** or open `#map` to choose another start. Click the road or the yellow marker to preview a start. Hold **W** or **↑** to drive from the map or preview. On a touchscreen, tap the road or marker on the map to start driving with the pedals visible.
 

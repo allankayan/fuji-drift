@@ -20,7 +20,7 @@ try {
   await page.route('**/src/start.ts*', route => route.fulfill({ contentType: 'text/javascript', body: '' }))
   await page.route('**/@vite/client', route => route.fulfill({ contentType: 'text/javascript', body: '' }))
   await page.goto('http://127.0.0.1:5173/')
-  assert.match(await page.title(), /Fuji Dirt Rally/)
+  assert.match(await page.title(), /Fuji Drift/)
   const columns = 4, rows = 3
   await page.evaluate(async ({ columns, rows }) => {
     const { buildWorld, worldRenderer } = await import('/src/world.ts')

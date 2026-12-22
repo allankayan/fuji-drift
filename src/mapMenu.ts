@@ -3,7 +3,10 @@ import { clamp, length, meters } from './map.ts'
 import { course, mapWidth, mapHeight, mapPoint, pickRoad } from './mapProjection.ts'
 import type { sound } from './sound.ts'
 
-export type MapChoice = { station: number, touch: boolean } | { key: KeyboardEvent, held: boolean } | HashChangeEvent
+export type MapChoice =
+  | { station: number, action: 'preview' | 'drive' | 'touch' }
+  | { key: KeyboardEvent, held: boolean }
+  | HashChangeEvent
 
 const map = document.querySelector<HTMLElement>('#map')!
 const aerial = document.querySelector<HTMLElement>('#aerial')!
@@ -11,6 +14,11 @@ const photo = aerial.querySelector('img')!
 const trace = aerial.querySelector('svg')!
 const marker = document.querySelector<HTMLElement>('#marker')!
 const north = document.querySelector<HTMLElement>('#north')!
+const play = document.querySelector<HTMLButtonElement>('#play')!
+const shortcuts = document.querySelector<HTMLDetailsElement>('#shortcuts')!
+const compact = matchMedia('(max-width: 900px), (max-height: 580px)')
+shortcuts.open = !compact.matches
+compact.addEventListener('change', () => { shortcuts.open = !compact.matches })
 const overview = new URL('../assets/north-shore.webp', import.meta.url).href
 const detail = new URL('../assets/north-shore-detail.webp', import.meta.url).href
 
@@ -42,18 +50,24 @@ export function showMap(station: number, audio: ReturnType<typeof sound>) {
     aerial.style.height = (portrait ? w : h) + 'px'
     aerial.style.transform = `translate(${pan.x}px, ${pan.y}px) translate(-50%, -50%) rotate(${portrait ? -90 : 0}deg)`
   }
-  function reset() {
+  function fit() {
     const w = map.clientWidth, h = map.clientHeight
     portrait = w / h < .82
     const aspect = portrait ? mapHeight / mapWidth : mapWidth / mapHeight
     size.set(Math.min(w, h * aspect), Math.min(h, w / aspect))
     centre.set(w / 2, h / 2)
-    pan.set(0, 0)
-    zoom = 1
     north.querySelector('svg')!.style.transform = portrait ? 'rotate(-90deg)' : ''
     layout()
   }
-  reset()
+  function reset() {
+    pan.set(0, 0)
+    zoom = 1
+    layout()
+  }
+  fit()
+  // Keep the zoom level when the keyboard guide changes the available width.
+  const observer = new ResizeObserver(fit)
+  observer.observe(map)
 
   function zoomAt(from: Vector2, to: Vector2, factor: number) {
     const next = clamp(zoom * factor, 1, 6)
@@ -67,23 +81,29 @@ export function showMap(station: number, audio: ReturnType<typeof sound>) {
     const options = { signal: events.signal }
     function close(choice: MapChoice) {
       events.abort()
+      observer.disconnect()
       map.hidden = true
       if (photo.src === detail) photo.removeAttribute('src')
       document.body.classList.remove('mapping')
       resolve(choice)
     }
     function choose(s: number, pointer: string) {
-      close({ station: s, touch: pointer === 'touch' })
+      close({ station: s, action: pointer === 'touch' ? 'touch' : 'preview' })
     }
+    play.addEventListener('click', e => {
+      audio.unlock()
+      close({ station, action: e.pointerType === 'touch' ? 'touch' : 'drive' })
+    }, options)
     marker.addEventListener('click', e => choose(station, e.pointerType), options)
     north.addEventListener('click', reset, options)
-    window.addEventListener('resize', reset, options)
     window.addEventListener('hashchange', close, options)
     window.addEventListener('keydown', e => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
       if (e.code === 'KeyM' || e.code === 'Escape') return reset()
       if (e.code === 'KeyH') return void document.body.classList.toggle('clean')
-      if (e.code === 'Space' && e.target instanceof HTMLButtonElement && e.target.matches(':focus-visible')) return
+      if (e.target instanceof Element && e.target.closest('button, summary, a[href]') &&
+          (e.key === 'Enter' || e.code === 'Space')) return
+      if (e.key === 'Enter') return play.click()
       if (!['KeyW', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyC'].includes(e.code) && !/^[0-9]$/.test(e.key)) return
       if (e.code === 'KeyW' || e.code === 'ArrowUp') audio.unlock()
       e.preventDefault()
