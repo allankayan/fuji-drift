@@ -4,7 +4,7 @@ import { course, mapWidth, mapHeight, mapPoint, pickRoad } from './mapProjection
 import type { sound } from './sound.ts'
 
 export type MapChoice =
-  | { station: number, action: 'preview' | 'drive' | 'touch' }
+  | { station: number, action: 'preview' | 'drive' }
   | { key: KeyboardEvent, held: boolean }
   | HashChangeEvent
 
@@ -88,11 +88,11 @@ export function showMap(station: number, audio: ReturnType<typeof sound>) {
       resolve(choice)
     }
     function choose(s: number, pointer: string) {
-      close({ station: s, action: pointer === 'touch' ? 'touch' : 'preview' })
+      close({ station: s, action: pointer === 'touch' ? 'drive' : 'preview' })
     }
-    play.addEventListener('click', e => {
+    play.addEventListener('click', () => {
       audio.unlock()
-      close({ station, action: e.pointerType === 'touch' ? 'touch' : 'drive' })
+      close({ station, action: 'drive' })
     }, options)
     marker.addEventListener('click', e => choose(station, e.pointerType), options)
     north.addEventListener('click', reset, options)

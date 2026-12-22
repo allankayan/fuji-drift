@@ -23,13 +23,33 @@
       <div class="brand"><i></i><span>Fuji <b>Drift</b></span></div>
       <h1>North Shore</h1>
       <div id="subtitle"></div>
-      <div id="instruments">
-        <div id="speed"><strong>0</strong> km/h</div>
-        <div id="gear"></div>
-        <div id="status"></div>
-        <div id="nitro"><span>Nitro ready</span><meter min="0" max="1" value="1" aria-label="Nitro charge"></meter></div>
-      </div>
+      <div id="status"></div>
     </header>
+    <svg id="speedometer" viewBox="-120 -120 240 240" aria-label="Speed and engine instruments">
+      <g fill="none" stroke="#ffffff40" stroke-width="13" aria-hidden="true">
+        <path id="scale" d="M-73.63 76.25 A106 106 0 1 1 73.63 76.25" pathLength="8500"/>
+        <use href="#scale" stroke="#f8fbff" id="sweep" stroke-dasharray="0 8500"/>
+        <use href="#scale" stroke="#ff4854" stroke-dasharray="0 7500 1000 0"/>
+        <g id="ticks"></g>
+        <path id="needle" d="M-2.5 -117H2.5L1.5 -94H-1.5Z" stroke="#172129" stroke-width="1" fill="#ffbd38"/>
+      </g>
+      <g fill="none" stroke-width="3">
+        <path d="M-42 -55 A69 69 0 0 1 42 -55" stroke="#ffffff90"/>
+        <path d="M-42 -55l4 5 M-22 -66l2 6 M0 -69v6 M22 -66l-2 6 M42 -55l-4 5" stroke="#ffffffbf" stroke-width="1.5"/>
+        <path id="boost-needle" d="M0 -74V-62" stroke="#ffbd38"/>
+      </g>
+      <text id="boost-label" y="-46">BOOST</text>
+      <g transform="skewX(-10)">
+        <rect x="-65" y="-34" width="48" height="70" rx="2" fill="#ffbd38"/>
+        <text id="gear" x="-41" y="27" textLength="36" lengthAdjust="spacingAndGlyphs">1</text>
+        <text id="digits" x="30" y="9" textLength="81" lengthAdjust="spacingAndGlyphs"><tspan id="leading" aria-hidden="true">00</tspan><tspan id="speed">0</tspan></text>
+        <text id="units" x="15" y="32">KM/H</text>
+      </g>
+      <g id="nitro" class="available" role="img" aria-label="Nitro available" transform="translate(0 60) rotate(18)">
+        <path fill-rule="evenodd" d="M-5 -16H5V-13H2V-10Q8 -9 8 -4V13Q8 16 5 16H-5Q-8 16 -8 13V-4Q-8 -9 -2 -10V-13H-5Z M0 -5H5L1 2H5L-3 13L-1 5H-5Z"/>
+      </g>
+      <text id="rpm" y="94">RPM × 1000</text>
+    </svg>
     <div id="actions">
       <button id="play" aria-keyshortcuts="Enter">
         <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M4 3a1 1 0 0 1 1.5-.87l12 7a1 1 0 0 1 0 1.74l-12 7A1 1 0 0 1 4 17Z"/></svg>
@@ -91,6 +111,28 @@
       <button data-key="ArrowUp">Gas</button>
     </div>
     <div id="loading">Loading North Shore…</div>
+    <dialog id="mobile-notice" aria-labelledby="mobile-title" aria-describedby="mobile-description">
+      <form method="dialog">
+        <div class="brand"><i></i><span>Fuji <b>Drift</b></span></div>
+        <svg width="112" height="88" viewBox="0 0 112 88" fill="none" aria-hidden="true">
+          <rect x="3" y="3" width="106" height="65" rx="6" fill="#10232a" stroke="#fff" stroke-width="4"/>
+          <path d="M56 69v14M36 83h40" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+          <circle cx="82" cy="24" r="10" fill="#ffbd38"/>
+          <path d="M6 54Q26 46 43 21H55Q72 44 106 54V65H6Z" fill="#365d60"/>
+          <path d="M31 36 43 21H55L68 35 55 31 50 36 45 30Z" fill="#fff"/>
+          <path d="M43 66C44 55 83 55 53 45 91 54 60 59 61 66Z" fill="#ffbd38"/>
+        </svg>
+        <h2 id="mobile-title">Play on desktop</h2>
+        <p id="mobile-description">Phones and tablets aren’t supported. Open this link on your computer to play.</p>
+        <button type="button" id="copy-link">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/>
+          </svg>
+          <span aria-live="polite">Copy link</span>
+        </button>
+        <button>Continue anyway</button>
+      </form>
+    </dialog>
     <script type="module" src="/src/start.ts"></script>
   </body>
 </html>

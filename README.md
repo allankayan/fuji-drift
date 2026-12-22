@@ -6,7 +6,9 @@ Use Node 22.18+ and run `npm ci`, then `npm run dev`. Run `npm test` for the rou
 
 ## Driving
 
-The game opens on the North Shore map. Select **Play** or press **Enter** to drive from the yellow marker. Hold **W** or **↑** to start with the throttle open. The keyboard shortcuts on the right collapse behind a keyboard icon on small screens. Driving and replays use the third-person chase camera only. The lap runs clockwise. Head west through the village, climb the cedar switchbacks, then descend through the farms and cross the lower bridge on the way back. Press **H** or tap the road on a touchscreen to show the controls.
+Play on a desktop or laptop. Phones and tablets are unsupported. On mobile, you can copy the current link to open on a computer or choose **Continue anyway** to try the game.
+
+The game opens on the North Shore map. Select **Play** or press **Enter** to drive from the yellow marker. Hold **W** or **↑** to start with the throttle open. The keyboard shortcuts on the right collapse behind a keyboard icon on small screens. Driving and replays use the third-person chase camera only. The lap runs clockwise. Head west through the village, climb the cedar switchbacks, then descend through the farms and cross the lower bridge on the way back. Press **H** or tap the road on a touchscreen to hide or show the HUD.
 
 Press **M** or open `#map` to choose another start. Click the road or the yellow marker to preview a start. Hold **W** or **↑** to drive from the map or preview. On a touchscreen, tap the road or marker on the map to start driving with the pedals visible.
 
@@ -24,7 +26,9 @@ Press **M** or open `#map` to choose another start. Click the road or the yellow
 | H | Toggle the interface |
 | N | Toggle engine, road and wind audio during a drive or replay |
 
-The [audio engine](src/motor.js) starts after a driving or playback gesture in browsers that support AudioWorklet. The HUD shows the current gear and engine speed.
+Driving and replays show the current gear and speed in km/h. The outer dial tracks engine RPM in thousands and the small inner gauge shows turbo boost.
+
+The [audio engine](src/motor.js) starts after a driving or playback gesture in browsers that support AudioWorklet.
 
 On a standard gamepad, use the left stick for steering, the right trigger for throttle, the left trigger for brake/reverse, the bottom face button for the handbrake and the right bumper for nitro. Both triggers are analog. Squeeze the brake on approach and ease it out as you turn in. Touchscreens have steering, Slide, Brake, Nitro and Gas buttons.
 
@@ -42,7 +46,7 @@ At speed, the rear tires can throw muddy water onto the chase camera. The drops 
 
 ### Drifting
 
-If a drift runs wide, point the nose toward the inside of the bend and briefly hold **Shift**. Nitro pushes the car in the direction it faces, even while the rear slides out. Release Shift or press the foot brake to cut the burst early. Each burst lasts up to 2 seconds and starts a 5-second cooldown when it ends. Press **H** to see the charge meter. Once it reads **Nitro ready**, press Shift again for another burst.
+If a drift runs wide, point the nose toward the inside of the bend and briefly hold **Shift**. Nitro pushes the car in the direction it faces, even while the rear slides out. Release Shift or press the foot brake to cut the burst early. Each burst lasts up to 2 seconds and starts a 5-second cooldown when it ends. The blue nitro bottle below the speed lights up when you can start a burst. Release Shift before pressing it again.
 
 The R34 starts clean. The road changes from firm lakeside gravel to damp clay under the cedars. Wheel spray builds up on the arches, sills, wheels and rear bumper as you cover dirt. Mud collects fastest in the shaded switchbacks and near the stream, especially during slides. **R** keeps the accumulated mud when recovering the car. **Shift + R** starts a clean run. Replay seeks restore the deposits at the selected time. The visible deposits are cosmetic. Surface moisture and tire load affect grip.
 
@@ -50,7 +54,7 @@ Steady throttle keeps the rear planted through most gravel turns. To make the re
 
 Open `#drift` for drift practice. Approach the uphill right at 65–70 km/h, steer right and tap **Space** for about a quarter second. Release the handbrake. Use short left inputs to catch the slide. More throttle pushes the rear out. Ease back to 70% or lift to bring the car in line. Holding the handbrake keeps the rear wheels locked and can carry the slide past 90° into a spin.
 
-Open `#link` to practice linked drifts. Hold **W** for about two seconds. At about 70 km/h, hold **D** and tap **Space** once. After about 1.2 seconds of turning right, switch from **D** to **A**. Stay on the throttle as the car swings through straight into the left. Release **A** as the second slide develops and use a short **D** input to catch it. **H** shows the direction and angle. **Shift + R** restarts the approach.
+Open `#link` to practice linked drifts. Hold **W** for about two seconds. At about 70 km/h, hold **D** and tap **Space** once. After about 1.2 seconds of turning right, switch from **D** to **A**. Stay on the throttle as the car swings through straight into the left. Release **A** as the second slide develops and use a short **D** input to catch it. The HUD shows the drift direction and angle. **Shift + R** restarts the approach.
 
 Try linking the bends on the cedar climb around 0.93 km, by the rice terraces around 2.54 km and along Cherry Lane around 3.06 km. Tap the handbrake once on entry and reverse steering about a second later.
 

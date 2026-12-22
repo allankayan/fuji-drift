@@ -147,15 +147,12 @@ body.clean #marker {
     display: none;
   }
 }
-body:not(.driving) #instruments,
+body:not(.driving, .replay) #speedometer,
+.clean #speedometer,
+body:not(.driving) #status,
 .driving :is(h1, #subtitle),
 #pedals {
   display: none;
-}
-#instruments {
-  width: 180px;
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 5px #0e2429;
 }
 .driving canvas {
   cursor: default;
@@ -164,61 +161,72 @@ body:not(.driving) #instruments,
 .driving.clean canvas {
   cursor: none;
 }
-#speed {
-  font-size: 13px;
-  font-weight: 600;
-  color: #ffbe38;
-}
-#speed strong {
-  color: #fff;
-  font-size: 32px;
-  letter-spacing: -0.05em;
-  font-variant-numeric: tabular-nums;
-}
-#gear {
-  color: #fff;
-  font-size: 10px;
-  letter-spacing: .07em;
-  font-weight: 720;
-  font-variant-numeric: tabular-nums;
-  margin-top: -3px;
-}
 #status {
   color: #ffbe38;
   font-weight: 750;
-  margin-top: 3px;
-  min-height: 15px;
+  margin-top: 5px;
+}
+#speedometer {
+  --margin: clamp(14px, min(2.6vw, 3.5vh), 42px);
+  position: absolute;
+  right: var(--margin);
+  bottom: var(--margin);
+  width: clamp(138px, min(21vw, 29vh), 264px);
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  filter: drop-shadow(0 3px 6px #05131c88);
+  fill: white;
+  text-anchor: middle;
+  text-shadow: 0 1px 3px #071922;
+  font-weight: 800;
+}
+#ticks {
+  stroke: #081c278c;
+}
+#ticks text {
+  stroke: none;
+  fill: white;
+  font-size: 15px;
+  dominant-baseline: central;
+}
+#gear {
+  fill: #0b1c25;
+  text-shadow: none;
+  font-size: 72px;
+  font-weight: 900;
+}
+#digits {
+  font-size: 55px;
+  font-weight: 850;
+  letter-spacing: -.045em;
+}
+#leading { fill: #ffffff30; }
+#units {
+  font-size: 15px;
+  letter-spacing: .08em;
+}
+#rpm, #boost-label {
+  fill: #d3dee0;
+  font-size: 10px;
+  letter-spacing: .12em;
 }
 #nitro {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 3px;
-  color: #83e6ff;
-  font-size: 10px;
-  font-weight: 750;
-  text-transform: uppercase;
-  white-space: nowrap;
+  fill: #ffffff42;
 }
-#nitro meter {
-  flex: 1;
-  width: 0;
-  height: 8px;
+#nitro.available {
+  fill: #83e6ff;
+  filter: drop-shadow(0 0 5px #3acfffa6);
 }
-#nitro meter::-webkit-meter-bar {
-  background: #ffffff29;
-  border: none;
-}
-#nitro meter::-webkit-meter-optimum-value {
-  background: #83e6ff;
-}
-#nitro meter::-moz-meter-bar {
-  background: #83e6ff;
+@media (max-width: 600px), (max-height: 540px) {
+  #speedometer { width: min(35vw, 39vh, 174px); }
 }
 .replay h1 {
   font-size: clamp(24px, 3vw, 38px);
 }
 @media (any-pointer: coarse) {
+  .driving #speedometer {
+    bottom: calc(24px + clamp(48px, 14vh, 75px));
+  }
   .driving:not(.clean) #pedals {
     display: flex;
     position: absolute;
@@ -253,11 +261,14 @@ body:not(.mapping) :is(#actions, #shortcuts),
 .clean #aerial svg {
   display: none;
 }
+.mapping,
+#mobile-notice::backdrop {
+  background: url(../assets/contours.svg) center, radial-gradient(ellipse at center, #284440, #10232a 84%);
+}
 .mapping {
   --edge: clamp(20px, min(3vw, 4vh), 42px);
   --guide: clamp(286px, 22vw, 340px);
   --rail: 0px;
-  background: url(../assets/contours.svg) center, radial-gradient(ellipse at center, #284440, #10232a 84%);
   height: 100dvh;
 }
 .mapping:not(.clean):has(#shortcuts[open]) {
@@ -300,7 +311,7 @@ body:not(.mapping) :is(#actions, #shortcuts),
   filter: drop-shadow(0 2px 3px #162018);
 }
 .mapping header { padding: var(--edge); }
-.mapping .brand {
+:is(.mapping, #mobile-notice) .brand {
   transform: skew(-11deg);
   font-size: clamp(34px, min(4vw, 6vh), 62px);
   font-weight: 950;
@@ -309,13 +320,13 @@ body:not(.mapping) :is(#actions, #shortcuts),
   gap: .22em;
   margin-bottom: 8px;
 }
-.mapping .brand i {
+:is(.mapping, #mobile-notice) .brand i {
   width: .87em;
   height: .71em;
   transform: skew(-12deg);
 }
 .brand b { font-weight: inherit; }
-.mapping .brand b { color: #ffbd38; }
+:is(.mapping, #mobile-notice) .brand b { color: #ffbd38; }
 .mapping h1,
 .mapping #subtitle {
   display: inline-block;
@@ -351,14 +362,68 @@ body:not(.mapping) :is(#actions, #shortcuts),
   text-decoration: none;
 }
 #actions svg { width: 21px; }
-#play {
+#play,
+#copy-link {
   background: #ffbd38;
   color: #0d2127;
   font: 850 20px system-ui;
   min-width: 210px;
 }
-#play:hover { background: #ffd269; }
-#play:active { background: #ffac1a; }
+:is(#play, #copy-link):hover { background: #ffd269; }
+:is(#play, #copy-link):active { background: #ffac1a; }
+#mobile-notice {
+  background: transparent;
+  color: white;
+  border: none;
+  padding: 16px;
+  max-height: 100dvh;
+  text-align: center;
+}
+#mobile-notice form {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+#mobile-notice .brand {
+  font-size: clamp(28px, 8vw, 40px);
+  margin-bottom: clamp(32px, 7vh, 68px);
+}
+#mobile-title {
+  margin: 20px 0 8px;
+  font-size: 30px;
+  letter-spacing: -.04em;
+}
+#mobile-description {
+  margin: 0 0 24px;
+  max-width: 32ch;
+  color: #d3e2e4;
+  font: 500 16px/1.5 system-ui;
+  text-wrap: balance;
+}
+#mobile-notice button,
+#mobile-notice input {
+  height: 48px;
+  font: 650 15px system-ui;
+  padding: 0 16px;
+}
+#mobile-notice #copy-link {
+  gap: 8px;
+  font: 800 17px system-ui;
+}
+#mobile-notice button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+#mobile-notice button:last-child {
+  margin-top: 8px;
+  color: #d3e2e4;
+}
+@media (max-height: 500px) {
+  #mobile-notice form > svg { display: none; }
+  #mobile-notice .brand { margin: 0; font-size: 26px; }
+  #mobile-title { margin-top: 12px; font-size: 24px; }
+  #mobile-description { max-width: 46ch; margin-bottom: 16px; }
+}
 #github {
   color: white;
   background: #0b2129db;

@@ -20,7 +20,8 @@ import {
   practiceStart,
   renderCar
 } from './chase.ts'
-import { drive, nitroCooldown, nitroDuration, slip, spawn, step } from './driving.ts'
+import { updateInstruments } from './instruments.ts'
+import { drive, slip, spawn, step } from './driving.ts'
 import { driveKeys, drivingInput } from './input.ts'
 import { forestDust, gravelDust } from './dust.ts'
 import { recordLap, replays } from './replay.ts'
@@ -44,7 +45,6 @@ const reflectBoats = harbourMirror(renderer, scene)
 const spray = glassSpray(bed)
 const photograph = lens(renderer, sun, spray)
 let audio: ReturnType<typeof sound>
-const gear = document.querySelector('#gear')!
 const drawShadow = carShadow(vehicle.car, sunDirection)
 const motes = forestDust(scene, sun.shadow)
 
@@ -56,14 +56,12 @@ const fog = new T.FogExp2(0xbde2fa, 0.00091)
 const title = document.querySelector('h1')!,
   subtitle = document.querySelector('#subtitle')!
 const north = document.querySelector('#north svg') as SVGElement
-const speed = document.querySelector('#speed strong')!
 let replay: ReturnType<typeof recordLap> | undefined
 let replayTime = 0
 const status = document.querySelector('#status')!
-const nitroLabel = document.querySelector('#nitro span')!
-const nitroMeter = document.querySelector('meter')!
 const keys = new Set<string>()
 let car = spawn(0)
+let input = drivingInput(keys)
 const previous = { ...car }
 let elapsed = 0
 let startStation = 0
@@ -97,9 +95,8 @@ function resize() {
 function change(next: typeof mode) {
   if (next !== mode) dust.clear()
   if (next !== 'replay') replay = undefined
-  if (next === 'replay' || mode === 'replay') document.body.classList.remove('clean')
-  if (next !== mode && (mode === 'drive' || next === 'drive')) {
-    document.body.classList.toggle('clean', next === 'drive')
+  if (next !== mode && (mode === 'drive' || next === 'drive' || mode === 'replay' || next === 'replay')) {
+    document.body.classList.remove('clean')
   }
   mode = next
   keys.clear()
@@ -152,7 +149,9 @@ function showReplay(seconds: number) {
   replayTime = T.MathUtils.clamp(seconds, 0, replay.seconds)
   const finished = replayTime === replay.seconds
   if (finished) playing = false
-  car = replay.sample(replayTime).car
+  const sample = replay.sample(replayTime)
+  car = sample.car
+  input = sample.input
   s = finished ? length : car.s
   subtitle.textContent = finished
     ? 'Lap complete  ·  ' + clock(replay.seconds) + '  ·  ' + replay.average.toFixed(1) + ' km/h average'
@@ -209,7 +208,7 @@ function simulate(dt: number) {
     padIndex !== undefined && document.hasFocus()
       ? (navigator.getGamepads()[padIndex] ?? undefined)
       : undefined
-  const input = drivingInput(keys, pad)
+  input = drivingInput(keys, pad)
   elapsed += dt
   while (elapsed >= step) {
     Object.assign(previous, car)
@@ -222,14 +221,7 @@ function simulate(dt: number) {
   }
   s = car.s
   if (document.body.classList.contains('clean')) return
-  speed.textContent = String(Math.round(Math.hypot(car.forward, car.sideways) * 3.6))
   const drift = driftLabel()
-  const cooldown = car.cooldownTicks * step
-  const remaining = nitroDuration - car.nitroTicks * step
-  nitroMeter.value = cooldown ? 1 - cooldown / nitroCooldown : remaining / nitroDuration
-  const label = cooldown ? 'Refill ' + cooldown.toFixed(1) + 's'
-    : car.nitroTicks ? 'Nitro ' + remaining.toFixed(1) + 's' : 'Nitro ready'
-  if (nitroLabel.textContent !== label) nitroLabel.textContent = label
   if (drift) status.textContent = drift
   else if (car.forward < -0.1) status.textContent = 'Reverse'
   else if (input.handbrake) status.textContent = 'Handbrake'
@@ -268,7 +260,6 @@ function resume(choice: MapChoice) {
   else {
     s = choice.station
     startDriving()
-    if (choice.action === 'touch') document.body.classList.remove('clean')
   }
 }
 document.querySelector('#north')!.addEventListener('click', () => {
@@ -362,7 +353,9 @@ function positionCamera() {
     const driving = replay ? car : mode === 'drive' ? renderCar(previous, car, elapsed / step) : undefined
     const pose = driving ? drivingPose(driving) : chasePose(s)
     vehicle.update(s, pose, driving)
-    const pedalsVisible = mode === 'drive' && !document.body.classList.contains('clean') && touch.matches
+    const hud = !document.body.classList.contains('clean')
+    if (driving && hud) updateInstruments(driving, input.brake)
+    const pedalsVisible = mode === 'drive' && hud && touch.matches
     const inset = pedalsVisible ? (innerHeight <= 540 ? 80 : 112) : 0
     const bottom = Math.min(0.84, 1 - inset / innerHeight, 0.52 + camera.aspect * 0.22)
     chaseCamera(camera, pose, heading, pitch, bottom, baseFov)
@@ -451,10 +444,6 @@ function renderFrame(now: number) {
   positionCamera()
   const active = mode === 'drive' || (replay && playing)
   const forest = valley(camera.position)
-  if (mode === 'drive' && !document.body.classList.contains('clean')) {
-    const label = (car.gear ? 'G' + car.gear : 'R') + '  ·  ' + 50*Math.round(car.rpm/50) + ' RPM'
-    if (gear.textContent !== label) gear.textContent = label
-  }
   resting = lastEye.distanceToSquared(camera.position) < 0.00001 ? resting + dt : 0
   lastEye.copy(camera.position)
   const next = quality(interval, resting < 0.6)

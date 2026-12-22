@@ -1,8 +1,33 @@
-import { showMap, type MapChoice } from './mapMenu.ts'
-import { sound } from './sound.ts'
+import type { MapChoice } from './mapMenu.ts'
+
+// iPadOS can request desktop sites and identify itself as a Mac.
+const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+if (mobile) {
+  const notice = document.querySelector<HTMLDialogElement>('#mobile-notice')!
+  const copy = document.querySelector<HTMLButtonElement>('#copy-link')!
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(location.href)
+      copy.querySelector('span')!.textContent = 'Link copied'
+    } catch {
+      // Clipboard access may be unavailable on a local network or in an embedded browser.
+      const link = document.createElement('input')
+      link.readOnly = true
+      link.setAttribute('aria-label', 'Game link')
+      link.value = location.href
+      copy.replaceWith(link)
+      link.select()
+    }
+  }
+  notice.showModal()
+  await new Promise<void>(resolve => { notice.onclose = () => resolve() })
+  notice.remove()
+}
 
 // The main menu only needs the photograph and the course. Defer the
 // artwork, WebGL context and light bakes until the first trip into the world.
+const [{ showMap }, { sound }] = await Promise.all([import('./mapMenu.ts'), import('./sound.ts')])
 const audio = sound()
 let first: MapChoice | undefined
 if (!location.hash || location.hash === '#map') {
