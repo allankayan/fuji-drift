@@ -1,22 +1,15 @@
-import { bakeAmbient } from './ambientOcclusion.ts'
+import { showMap, type MapChoice } from './mapMenu.ts'
+import { buildWorld, worldRenderer } from './world.ts'
 import { installTerrainOcclusion } from './visibility.ts'
 import { renderScale } from './resolution.ts'
 import { glassSpray } from './spray.ts'
 import { filmFormat, lens } from './lens.ts'
-import { reflections } from './reflections.ts'
 import { valley } from './light.ts'
 import * as T from 'three'
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { bed, uploadArtwork, carShadow, roadReflection } from './materials.ts'
-import { Props, V, windTime } from './geometry.ts'
-import { landscape } from './land.ts'
-import { horizon } from './horizon.ts'
-import { mountains } from './mountains.ts'
-import { at, ground, length, lookout, lookoutDistance, meters, nearby, surface, views, villagePiers, wrap } from './map.ts'
-import { roads } from './road.ts'
+import { bed, carShadow } from './materials.ts'
+import { V, windTime } from './geometry.ts'
+import { ground, length, lookout, lookoutDistance, meters, nearby, surface, views, villagePiers, wrap } from './map.ts'
 import { roadStones } from './roadStones.ts'
-import { places } from './places.ts'
-import { petals, plant } from './trees.ts'
 import {
   chaseCamera,
   chasePose,
@@ -24,7 +17,6 @@ import {
   downhillStart,
   drivingPose,
   linkStart,
-  loadCar,
   practiceStart,
   renderCar
 } from './chase.ts'
@@ -32,86 +24,38 @@ import { drive, nitroCooldown, nitroDuration, slip, spawn, step } from './drivin
 import { driveKeys, drivingInput } from './input.ts'
 import { forestDust, gravelDust } from './dust.ts'
 import { recordLap, replays } from './replay.ts'
-import { sound } from './sound.ts'
-import { moorings } from './boats.ts'
+import type { sound } from './sound.ts'
 import { harbourMirror } from './lake.ts'
-import { reflectionLayer } from './jetty.ts'
-import { bakeSunlight } from './landscapeShadow.ts'
 import { daylight, sunDirection, villageLight } from './daylight.ts'
 
 const canvas = document.querySelector('canvas')!
 const loading = document.querySelector<HTMLElement>('#loading')!
-const renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
-renderer.shadowMap.enabled = true
-renderer.shadowMap.type = T.PCFShadowMap
-renderer.shadowMap.autoUpdate = false
-const scene = new T.Scene()
-const sun = new T.DirectionalLight(0xffdeae, 3.55)
-const warmSun = sun.color.clone()
-const clearSun = new T.Color(1, .801, .568)
-sun.castShadow = true
-sun.shadow.radius = .94
-sun.shadow.bias = -0.00015
-sun.shadow.normalBias = 0.065
-const skyLight = new T.HemisphereLight(0xd0e0ff, 0xbaa794, 1.42)
-scene.add(sun, sun.target, skyLight)
-for(const light of [sun,skyLight])light.layers.enable(reflectionLayer)
-const reflectBoats=harbourMirror(renderer,scene)
-const spray = glassSpray(bed)
-const photograph = lens(renderer, sun, spray)
-const sky = horizon(scene)
-for (const object of [sky, sun, skyLight]) object.layers.enable(1)
-const probe = reflections(renderer, scene, sky)
-roadReflection.value = probe.texture
-T.MathUtils.seededRandom(34)
-const props = new Props()
-const time = landscape(scene, props)
-const roadMesh = roads(scene, props)
-places(scene, props)
-plant(props)
-const flutter = petals(scene,roadMesh.geometry)
-props.flush(scene)
-const showMeadow = props.cover.build(scene, windTime)
-// Bake the roadside transforms once. Wind, grass and falling petals are
-// animated in shaders or instance buffers, independent of world matrices.
-scene.updateMatrixWorld()
-scene.traverse(node => {
-  if (node !== sun && node !== sun.target && node !== sky) node.matrixAutoUpdate = false
-})
-const [vehicle, floatBoats, reflectMountains] = await Promise.all([
-  loadCar(probe.texture), moorings(scene,probe.texture), mountains(scene),
-  uploadArtwork(renderer, fraction => loading.style.setProperty('--ready', String(.07+.77*fraction)))
-]).catch(error => {
+const renderer = worldRenderer(canvas)
+const { scene, sun, skyLight, sky, probe, props, time, roadMesh, flutter, showMeadow,
+  vehicle, floatBoats, reflectMountains } = await buildWorld(renderer, fraction => {
+  loading.style.setProperty('--ready', String(.07 + .77 * fraction))
+}).catch(error => {
   loading.textContent = 'Could not load the scene. Reload to try again.'
   throw error
 })
-scene.add(vehicle.car)
-const audio = sound()
+const warmSun = sun.color.clone()
+const clearSun = new T.Color(1, .801, .568)
+const reflectBoats = harbourMirror(renderer, scene)
+const spray = glassSpray(bed)
+const photograph = lens(renderer, sun, spray)
+let audio: ReturnType<typeof sound>
 const gear = document.querySelector('#gear')!
 const drawShadow = carShadow(vehicle.car, sunDirection)
-floatBoats(0, new V())
-bakeSunlight(renderer, scene, sun, roadMesh.geometry)
-bakeAmbient(renderer, scene, roadMesh)
 const motes = forestDust(scene, sun.shadow)
 
-const camera = new T.PerspectiveCamera(28, 1, 0.25, 11000)
+const camera = new T.PerspectiveCamera(28, 1, 0.24, 11000)
 roadStones(scene, roadMesh.geometry, camera)
 const dust = gravelDust(renderer, scene, roadMesh.geometry, sun.shadow, spray, camera)
 installTerrainOcclusion(scene, camera, props.cover.terrain)
-const controls = new OrbitControls(camera, canvas)
-controls.maxPolarAngle = Math.PI * 0.48
-controls.minDistance = 16
-controls.maxDistance = 3900
-controls.zoomToCursor = true
 const fog = new T.FogExp2(0xbde2fa, 0.00091)
 const title = document.querySelector('h1')!,
   subtitle = document.querySelector('#subtitle')!
 const north = document.querySelector('#north svg') as SVGElement
-const marker = document.createElement('button')
-marker.id = 'marker'
-marker.title = 'Choose this start'
-marker.setAttribute('aria-label', marker.title)
-document.body.append(marker)
 const speed = document.querySelector('#speed strong')!
 let replay: ReturnType<typeof recordLap> | undefined
 let replayTime = 0
@@ -131,14 +75,10 @@ let mode: 'map' | 'route' | 'view' | 'drive' | 'replay' = 'map',
 let baseFov = camera.fov
 function fit() {
   camera.aspect = innerWidth / innerHeight
-  camera.fov =
-    mode === 'map'
-      ? 28
-      : Math.min(88, (2 * Math.atan(Math.tan((38 * Math.PI) / 180) / camera.aspect) * 180) / Math.PI)
+  camera.fov = Math.min(88, (2 * Math.atan(Math.tan((38 * Math.PI) / 180) / camera.aspect) * 180) / Math.PI)
   // A short landscape viewport needs extra headroom above the controls for Fuji.
   if (vehicle.car.visible) camera.fov = T.MathUtils.clamp(camera.fov, innerHeight <= 540 ? 52 : 47.5, 75)
   baseFov = camera.fov
-  camera.near = mode === 'map' ? Math.max(0.5, controls.getDistance() * 0.015) : 0.24
   camera.updateProjectionMatrix()
 }
 const quality = renderScale()
@@ -167,26 +107,24 @@ function change(next: typeof mode) {
   document.body.classList.toggle('driving', mode === 'drive')
   document.body.classList.toggle('replay', mode === 'replay')
   document.body.classList.toggle('chase', vehicle.car.visible)
-  controls.enabled = mode === 'map'
-  marker.hidden = !controls.enabled
   pitch = 0
   heading = 0
   playing = false
   fit()
 }
-function overview() {
+async function overview() {
   change('map')
-  // Align the long side of the loop with the screen in portrait.
-  const portrait = camera.aspect < 0.82
-  const zoom = portrait ? Math.max(3070, 1900 / camera.aspect) : Math.max(1880, 2890 / camera.aspect)
-  controls.maxDistance = Math.max(3900, zoom)
-  controls.target.set(709, 52, 551)
-  const direction = portrait ? new V(-0.38, 0.925, 0) : new V(0, 0.89, 0.456)
-  camera.position.copy(controls.target).addScaledVector(direction, zoom)
-  controls.update()
-  fit()
-  title.textContent = 'North Shore'
-  subtitle.textContent = 'Mount Fuji  ·  ' + ((length * meters) / 1000).toFixed(2) + ' km loop'
+  renderer.setAnimationLoop(null)
+  loading.remove()
+  audio.update(undefined, 0, 1, dust.patches)
+  const choice = await showMap(s, audio)
+  resume(choice)
+  restartFrames()
+}
+function restartFrames() {
+  if (mode === 'map') return
+  last = performance.now()
+  renderer.setAnimationLoop(renderFrame)
 }
 function preview(position: number, animate = false) {
   if (mode !== 'route') {
@@ -321,15 +259,20 @@ function showChase(station: number) {
   preview(station)
   heading = pitch = 0
 }
-function chooseStart(position: number, pointerType: string) {
-  if (pointerType === 'touch') {
-    s = position
+function resume(choice: MapChoice) {
+  if (choice instanceof HashChangeEvent) launch()
+  else if ('key' in choice) {
+    handleKey(choice.key)
+    if (!choice.held) keys.delete(choice.key.code)
+  } else if (choice.touch) {
+    s = choice.station
     startDriving()
     document.body.classList.remove('clean')
-  } else preview(position)
+  } else preview(choice.station)
 }
-document.querySelector('#north')!.addEventListener('click', overview)
-marker.onclick = e => chooseStart(s, e.pointerType)
+document.querySelector('#north')!.addEventListener('click', () => {
+  if (mode !== 'map') overview()
+})
 for (const button of document.querySelectorAll<HTMLButtonElement>('#pedals button')) {
   const key = button.dataset.key!
   button.onpointerdown = (e) => {
@@ -342,7 +285,10 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('#pedals butto
 }
 window.onblur = () => keys.clear()
 window.onkeyup = (e) => keys.delete(e.code)
-window.onkeydown = (e) => {
+window.onkeydown = e => {
+  if (mode !== 'map') handleKey(e)
+}
+function handleKey(e: KeyboardEvent) {
   if (e.metaKey || e.ctrlKey || e.altKey) return
   if (e.code === 'KeyN' && !e.repeat && (mode === 'drive' || replay)) audio.toggle()
   if (!e.repeat && ((replay && e.code === 'Space') ||
@@ -408,63 +354,34 @@ canvas.addEventListener('dblclick', () => {
 canvas.addEventListener('pointerup', (e) => {
   if (pointer.distanceTo(new T.Vector2(e.clientX, e.clientY)) > 5) return
   if ((mode === 'drive' || replay) && e.pointerType === 'touch') document.body.classList.toggle('clean')
-  if (mode !== 'map') return
-  const raycaster = new T.Raycaster()
-  raycaster.setFromCamera(
-    new T.Vector2((2 * e.clientX) / innerWidth - 1, 1 - (2 * e.clientY) / innerHeight),
-    camera
-  )
-  const hit = raycaster.intersectObject(roadMesh)[0]
-  if (hit) chooseStart(nearby(hit.point.x, hit.point.z).s, e.pointerType)
 })
 
 function positionCamera() {
-  if (mode === 'map') {
-    controls.update()
-    // Close zooms must stay above the hillside, even on the uphill side of a bend.
-    const target = controls.target,
-      eye = camera.position
-    const follow = 1 - T.MathUtils.smoothstep(controls.getDistance(), 80, 590)
-    const road = nearby(target.x, target.z)
-    const surfaceY = road.d < 6 ? road.y : Math.max(0, ground(target.x, target.z, road))
-    const dy = T.MathUtils.lerp(52, surfaceY, follow) - target.y
-    target.y += dy
-    eye.y = Math.max(eye.y + dy, ground(eye.x, eye.z) + 4, 4)
-    camera.lookAt(target)
-    camera.updateMatrixWorld()
-    const pos = at(s).project(camera)
-    marker.style.left = ((pos.x + 1) * innerWidth) / 2 + 'px'
-    marker.style.top = ((1 - pos.y) * innerHeight) / 2 + 'px'
-    marker.hidden = pos.z > 1 || pos.z < 0
-    north.style.transform = 'rotate(' + controls.getAzimuthalAngle() + 'rad)'
-    fit()
+  if (vehicle.car.visible) {
+    const driving = replay ? car : mode === 'drive' ? renderCar(previous, car, elapsed / step) : undefined
+    const pose = driving ? drivingPose(driving) : chasePose(s)
+    vehicle.update(s, pose, driving)
+    const pedalsVisible = mode === 'drive' && !document.body.classList.contains('clean') && touch.matches
+    const inset = pedalsVisible ? (innerHeight <= 540 ? 80 : 112) : 0
+    const bottom = Math.min(0.84, 1 - inset / innerHeight, 0.52 + camera.aspect * 0.22)
+    chaseCamera(camera, pose, heading, pitch, bottom, baseFov)
   } else {
-    if (vehicle.car.visible) {
-      const driving = replay ? car : mode === 'drive' ? renderCar(previous, car, elapsed / step) : undefined
-      const pose = driving ? drivingPose(driving) : chasePose(s)
-      vehicle.update(s, pose, driving)
-      const pedalsVisible = mode === 'drive' && !document.body.classList.contains('clean') && touch.matches
-      const inset = pedalsVisible ? (innerHeight <= 540 ? 80 : 112) : 0
-      const bottom = Math.min(0.84, 1 - inset / innerHeight, 0.52 + camera.aspect * 0.22)
-      chaseCamera(camera, pose, heading, pitch, bottom, baseFov)
-    } else {
-      // The portrait field of view crops the summit off the right edge.
-      // Keep the framing offset separate from the player's drag angle.
-      const narrow = lookoutDistance(camera.position) < 1 ? Math.max(0, .74 - camera.aspect) : 0
-      camera.rotation.set(pitch, -heading - narrow * .71, 0, 'YXZ')
-    }
-    const forward = camera.getWorldDirection(new V())
-    north.style.transform = 'rotate(' + Math.atan2(-forward.x, -forward.z) + 'rad)'
+    // The portrait field of view crops the summit off the right edge.
+    // Keep the framing offset separate from the player's drag angle.
+    const narrow = lookoutDistance(camera.position) < 1 ? Math.max(0, .74 - camera.aspect) : 0
+    camera.rotation.set(pitch, -heading - narrow * .71, 0, 'YXZ')
   }
-  const shade = mode === 'map' ? 0 : valley(camera.position)
+  const forward = camera.getWorldDirection(new V())
+  north.style.transform = 'rotate(' + Math.atan2(-forward.x, -forward.z) + 'rad)'
+  const shade = valley(camera.position)
   const ridge = 1 - T.MathUtils.smoothstep(lookoutDistance(camera.position), 12, 72)
   fog.density = 0.00123 + 0.0039 * shade - 0.00057 * ridge
   fog.color.setRGB(.18-.125*shade,.26-.186*shade,.38-.292*shade)
-  daylight(camera.position,mode!=='map')
+  daylight(camera.position, true)
   sun.color.copy(warmSun).lerp(clearSun, villageLight.value)
   sun.intensity = 5.65 + 0.83 * shade + .41 * villageLight.value
   skyLight.intensity = 1.64 - 0.38 * shade + 0.24 * ridge - .13 * villageLight.value
-  scene.fog = mode === 'map' ? null : fog
+  scene.fog = fog
 }
 
 function launch() {
@@ -486,13 +403,10 @@ function launch() {
     startDriving()
   }
 }
-resize()
-launch()
-window.onhashchange = launch
-window.onresize = () => {
-  resize()
-  if (mode === 'map') overview()
+window.onhashchange = () => {
+  if (mode !== 'map') launch()
 }
+window.onresize = resize
 const lastEye = new V()
 let resting = 0
 // Warm up the same fog and linear output variants used by the driving
@@ -514,10 +428,19 @@ async function prepareDrive() {
   renderer.setRenderTarget(null)
   warmup.dispose()
 }
-if (location.hash !== '#map') await prepareDrive()
-loading.style.setProperty('--ready', '1')
-let last = performance.now()
-renderer.setAnimationLoop((now) => {
+let last = 0
+export async function startGame(soundEngine: ReturnType<typeof sound>, first?: MapChoice) {
+  audio = soundEngine
+  resize()
+  if (first) resume(first)
+  else launch()
+  if (mode === 'map') return
+  await prepareDrive()
+  loading.style.setProperty('--ready', '1')
+  restartFrames()
+}
+
+function renderFrame(now: number) {
   const interval = (now - last) / 1000
   const dt = T.MathUtils.clamp(interval, 0, 0.1)
   last = now
@@ -533,7 +456,7 @@ renderer.setAnimationLoop((now) => {
   }
   resting = lastEye.distanceToSquared(camera.position) < 0.00001 ? resting + dt : 0
   lastEye.copy(camera.position)
-  const next = quality(interval, mode !== 'map' && resting < 0.6)
+  const next = quality(interval, resting < 0.6)
   if (next !== scale) {
     scale = next
     if (pixelRatio() !== renderer.getPixelRatio()) renderer.setPixelRatio(pixelRatio())
@@ -544,16 +467,15 @@ renderer.setAnimationLoop((now) => {
   else if (mode === 'route') dust.update(playing ? dt : 0, vehicle.car)
   audio.update(active ? car : undefined, forest, 1, dust.patches)
   windTime.value = time.value = now / 1000
-  motes(time.value, mode === 'map' ? 0 : forest, canvas.height)
+  motes(time.value, forest, canvas.height)
   floatBoats(time.value,camera.position)
   flutter(time.value,camera.position,mode==='drive'||replay ? car.forward : mode==='route'&&playing?22:0)
   showMeadow(camera)
   props.cull(camera, scene.fog ? fog.density : 0)
   reflectMountains(renderer,camera.position)
-  if (mode !== 'map') probe.update(vehicle.car.visible ? vehicle.car : camera)
+  probe.update(vehicle.car.visible ? vehicle.car : camera)
   sky.position.copy(camera.position)
-  if(mode!=='map') reflectBoats(camera)
-  if (mode === 'map') renderer.render(scene, camera)
-  else photograph(scene, camera, vehicle.car, dt, scale)
+  reflectBoats(camera)
+  photograph(scene, camera, vehicle.car, dt, scale)
   if (loading.isConnected) loading.remove()
-})
+}

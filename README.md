@@ -73,7 +73,7 @@ Open `#experienced`, `#regular`, `#beginner` or `#lift-only` directly to replay 
 
 ## Map and automatic preview
 
-- Drag to orbit the map, scroll or pinch to zoom, and select the road to place the R34 there.
+- Scroll or pinch to zoom the map, then drag to pan. Select the road to place the R34 there. Press **M** or tap the compass to reset the map.
 - Jump to the shrine (`#shrine`), Cherry Lane pier (`#east-piers`) and village piers (`#west-pier`). Press **H** for the unobstructed view, **Space** to play the preview or **W** to drive from that point.
 - Press **C** from the map or open `#chase` for the downhill bend above the rice terraces.
 - In chase view, drag to orbit the car and press **C** or double-click to recenter.
@@ -87,6 +87,12 @@ Open `#experienced`, `#regular`, `#beginner` or `#lift-only` directly to replay 
 - Press **6** or open `#timber-yard` for the log stacks and open sheds at 1.89 km. [Compare the yard with the concept and chase views](concept/timber-yard.md).
 - Press **0** for a view from the village landing. Look left around 2.97 km for the single pier below Cherry Lane and again around 3.28 km for the pair at the ends of the village lanes.
 - Press **M** or **Escape** for the overview. **H** toggles the interface.
+
+### Rebuilding the menu map
+
+Opening [the map](http://127.0.0.1:5173/#map) loads a still aerial image. The game waits to load the 3D world until you leave the map. Returning to the map pauses the renderer. The route trace, marker and road selection use the [same projection](src/mapProjection.ts) as the image. Press **H** for an unobstructed view.
+
+After changing scenery, the route or the projection, run `npm run render-map` with the Vite game running at `http://127.0.0.1:5173/`. This requires local Google Chrome and ImageMagick 7. The [capture script](scripts/render-map.mjs) renders twelve tiles with full tree crowns, combines them at 9216 × 6144 and writes two WebPs. The [overview](assets/north-shore.webp) is 3456 × 2304. Zooming or using a high-resolution display can load the [detail image](assets/north-shore-detail.webp) at 7680 × 5120. The [contour pattern](assets/contours.svg) fills the remaining space.
 
 ## Chase camera
 
@@ -108,13 +114,13 @@ The [memory budget and profiling notes](PRECOMPUTATION.md) cover the 1.1 GB targ
 
 The [environment library](assets/world/photoreal.md) includes the new route studies, local WebP textures, surface normals and prompts. The [distant ranges](assets/world/horizon.md) use a simplified elevation mesh of Fuji and the surrounding mountains. Each ridge moves at its own depth while the clouds stay fixed to the compass. The lake and car share a lower-resolution reflection of the ranges. The road and car reflect the surrounding scene through a 256-pixel-per-face cube map. The overhead view follows the trees reflected in the rear glass as the car moves. The other five views take turns updating. Each cube face [caches the visible props](src/reflectionBatches.ts) with enough margin for six units of travel. The harbour mirror keeps a separate list of objects. The car casts a separate moving shadow.
 
-The game [precomputes bounds](src/visibility.ts) for sections of road, guardrail and retaining wall after shaping their surfaces. The main camera and each reflection face skip sections outside their view. The road and rail sections share vertex and index buffers, so normals stay continuous and the original road remains available for map clicks and the sun bake. The [dry stone walls](assets/world/andesite.md) use fitted meshes with separate weathered and mossy surfaces. Press **3** and look left at the hairpin, or open `#orchard-lane` and look right at the coping.
+The game [precomputes bounds](src/visibility.ts) for sections of road, guardrail and retaining wall after shaping their surfaces. The main camera and each reflection face skip sections outside their view. The road and rail sections share vertex and index buffers, so normals stay continuous and the original road remains available for the sun bake. The [dry stone walls](assets/world/andesite.md) use fitted meshes with separate weathered and mossy surfaces. Press **3** and look left at the hairpin, or open `#orchard-lane` and look right at the coping.
 
-[Terrain occlusion](src/terrainOcclusion.ts) skips a batch when a ridge hides its entire bounding box. The main view checks the current camera height, so rising above a ridge reveals the scenery again. The map and reflections use their own visibility checks.
+[Terrain occlusion](src/terrainOcclusion.ts) skips a batch when a ridge hides its entire bounding box. The main view checks the current camera height, so rising above a ridge reveals the scenery again. Reflections use their own visibility checks.
 
 The [ambient occlusion bake](src/ambientOcclusion.ts) samples the horizon around each patch of ground and road. Banks, walls, buildings, trunks and rocks soften the skylight near their bases. This affects indirect light only.
 
-At startup the game [bakes sunlight for the landscape](src/landscapeShadow.ts) before camera culling. It keeps a wide depth map for the terrain, distant scenery and light shafts. The [road bake](src/roadShadow.ts) also supplies fine depth tiles for nearby trees, buildings and the car. Extra passes fill gaps and cover scenic viewpoints. The tiles blend into the wide map at fixed positions in the world. The sun direction stays fixed, so driving, replays, reflections and map changes reuse these textures. Wind and moored boats animate with their shadows held at the baked pose. Reload after layout edits to rebuild the shadows.
+At startup the game [bakes sunlight for the landscape](src/landscapeShadow.ts) before camera culling. It keeps a wide depth map for the terrain, distant scenery and light shafts. The [road bake](src/roadShadow.ts) also supplies fine depth tiles for nearby trees, buildings and the car. Extra passes fill gaps and cover scenic viewpoints. The tiles blend into the wide map at fixed positions in the world. The sun direction stays fixed, so driving, replays and reflections reuse these textures. Wind and moored boats animate with their shadows held at the baked pose. Reload after layout edits to rebuild the shadows.
 
 The current route uses about 97 MiB for both 16-bit depth maps and the tile index. Devices with a maximum texture size below 5292 use the wide map alone for scenery. The circuit and its reflection also share a 24 MiB single-channel texture array with overlapping strips, including across the finish line.
 

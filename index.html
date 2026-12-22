@@ -12,6 +12,13 @@
   </head>
   <body>
     <canvas tabindex="-1" aria-label="North Shore rally circuit"></canvas>
+    <div id="map" hidden>
+      <div id="aerial">
+        <img alt="North Shore rally circuit" draggable="false" />
+        <svg aria-hidden="true"><polyline /></svg>
+        <button id="marker" title="Choose this start" aria-label="Choose this start"></button>
+      </div>
+    </div>
     <header>
       <div class="brand"><i></i>Fuji Dirt Rally</div>
       <h1>North Shore</h1>
@@ -46,6 +53,6 @@
       <button data-key="ArrowUp">Gas</button>
     </div>
     <div id="loading">Loading North Shore…</div>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/start.ts"></script>
   </body>
 </html>

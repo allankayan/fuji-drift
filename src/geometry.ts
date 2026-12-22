@@ -1378,7 +1378,7 @@ export class Props {
     }
     this.trees.cull(camera)
   }
-  flush(parent: T.Object3D) {
+  flush(parent: T.Object3D, aerial = false) {
     parent.add(this.details)
     const root = rootBark(forestBark, this.cover.terrain)
     if (this.contacts.size) {
@@ -1462,8 +1462,9 @@ export class Props {
       }
       parent.add(mesh)
     }
-    this.trees.attach(parent, { sprigs, branchArt, sugi, pearLeaf, bark: forestBark.map! }, windTime)
+    const finishCrowns = this.trees.attach(parent, { sprigs, branchArt, sugi, pearLeaf, bark: forestBark.map! }, windTime, aerial)
     this.local.attach(parent)
     this.batches.clear()
+    return finishCrowns
   }
 }

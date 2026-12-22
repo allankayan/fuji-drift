@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480">
+  <defs>
+    <path id="ridge" d="M-1 48 C75 48 73 -18 134 8 S222 110 275 87 S326 5 391 27 S436 48 481 48"/>
+    <g id="band">
+      <use href="#ridge" stroke-opacity=".27"/>
+      <use href="#ridge" y="12"/>
+      <use href="#ridge" y="26"/>
+      <use href="#ridge" y="42"/>
+      <use href="#ridge" y="58"/>
+      <use href="#ridge" y="71"/>
+    </g>
+    <g id="grid" fill="none" stroke="#90bcb5">
+      <path d="M0 0H120V120H0Z" stroke-opacity=".07"/>
+      <path d="M55 60h10m-5 -5v10" stroke-opacity=".34"/>
+    </g>
+    <pattern id="survey" width="120" height="120" patternUnits="userSpaceOnUse">
+      <use href="#grid"/>
+    </pattern>
+  </defs>
+  <g fill="none" stroke="#90bcb5" stroke-width=".9" stroke-opacity=".14">
+    <g transform="skewY(-45)">
+      <use href="#band" y="-160"/>
+      <use href="#band" y="-80"/>
+      <use href="#band"/>
+      <use href="#band" y="80"/>
+      <use href="#band" y="160"/>
+      <use href="#band" y="240"/>
+      <use href="#band" y="320"/>
+      <use href="#band" y="400"/>
+      <use href="#band" y="480"/>
+      <use href="#band" y="560"/>
+      <use href="#band" y="640"/>
+      <use href="#band" y="720"/>
+      <use href="#band" y="800"/>
+      <use href="#band" y="880"/>
+    </g>
+    <rect width="480" height="480" fill="url(#survey)" stroke="none"/>
+  </g>
+</svg>

@@ -139,7 +139,7 @@ function fade(shader: T.WebGLProgramParametersWithUniforms, level: 0 | 1 | 2) {
 }
 
 type Artwork = { sprigs: T.Texture; branchArt: T.Texture; sugi: T.Texture; pearLeaf: T.Texture; bark: T.Texture }
-function foliage(art: Artwork, windTime: {value: number}, level: 0 | 1) {
+function foliage(art: Artwork, windTime: {value: number}, level?: 0 | 1) {
   const material = new T.MeshLambertMaterial({
     map: art.sprigs, vertexColors: true, side: T.DoubleSide, alphaTest: .32, alphaToCoverage: true
   })
@@ -221,7 +221,7 @@ function foliage(art: Artwork, windTime: {value: number}, level: 0 | 1) {
         reflectedLight.directDiffuse += sheen * reflectedLight.directDiffuse.g * vec3(.3,.31,.33);
         reflectedLight.directDiffuse *= 1.08+vec3(1.34,1.16,.54)*transmission;
       `)
-    fade(shader, level)
+    if (level !== undefined) fade(shader, level)
   }
   return material
 }
@@ -366,7 +366,20 @@ export class TreeDetail {
     return true
   }
 
-  attach(parent: T.Object3D, art: Artwork, windTime: {value: number}) {
+  attach(parent: T.Object3D, art: Artwork, windTime: {value: number}, aerial = false) {
+    // The map has no moving eye. After the ordinary shadow bake, reuse
+    // every stand's transforms for a single fixed level of full foliage.
+    if (aerial) return () => {
+      const material = foliage(art, windTime)
+      for (const [form, sources] of this.sources) {
+        const { branches, tips } = crownGeometry(form)
+        branches.setIndex([...branches.index!.array, ...tips.index!.array])
+        for (const source of sources) {
+          source.geometry = branches
+          source.material = material
+        }
+      }
+    }
     const materials = [foliage(art, windTime, 0), foliage(art, windTime, 1)]
     for (const [form, sources] of this.sources) {
       const { branches, tips } = crownGeometry(form)

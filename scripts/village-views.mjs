@@ -122,7 +122,7 @@ try {
   await page.route(/\/src\/main\.ts(\?|$)/, async (route) => {
     const response = await route.fetch()
     const source = await response.text()
-    const loop = 'renderer.setAnimationLoop((now) => {'
+    const loop = 'function renderFrame(now) {'
     const body = source
       .replace(/const next = quality\(.*?\);/, 'const next = 1;')
       .replace(loop, ';(' + setup + ')()\n' + loop + '\nwindow.frameCount++\nwindow.step?.()\n')
