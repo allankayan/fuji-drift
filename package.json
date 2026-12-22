@@ -1,5 +1,8 @@
 {
   "name": "fuji-drift",
+  "author": "Diffusion Studio Inc.",
+  "repository": "github:diffusionstudio/fuji-drift",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {

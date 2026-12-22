@@ -431,11 +431,7 @@ body:not(.mapping) :is(#actions, #shortcuts),
   font-weight: 680;
   font-size: 16px;
 }
-#github[aria-disabled] {
-  cursor: not-allowed;
-  color: #ccd7da;
-}
-#github[href]:hover { background: #24424b; }
+#github:hover { background: #24424b; }
 #shortcuts {
   position: absolute;
   right: var(--edge);

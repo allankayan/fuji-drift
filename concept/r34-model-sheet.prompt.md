@@ -12,7 +12,7 @@ Use the [Nissan Heritage Collection specifications](https://www.nissan-global.co
 | Top | Align the nose and tail to the side view. Set the body width to 1.780 m excluding mirrors. |
 | Front and rear | Scale each view separately to the same body width. Set the roof 1.360 m above the tire contact plane. |
 
-Place the front tires 1.480 m apart and the rear tires 1.490 m apart, measured center to center. Use 245/40ZR18 tires. Keep the model in meters and convert to [map units](../README.md#editing-the-layout) when placing it on the road.
+Place the front tires 1.480 m apart and the rear tires 1.490 m apart, measured center to center. Use 245/40ZR18 tires. Keep the model in meters and convert to [map units](../DEVELOPMENT.md#editing-the-layout) when placing it on the road.
 
 ## Prompt
 
