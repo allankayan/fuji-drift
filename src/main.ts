@@ -394,7 +394,7 @@ function launch() {
   else if (id === 'shrine-approach') viewpoint(1)
   else if (id === 'fuji-lookout') viewpoint(3)
   else if (id === 'timber-yard') viewpoint(5)
-  else if (location.hash === '#map') overview()
+  else if (!location.hash || location.hash === '#map') overview()
   else if (location.hash === '#drift') practice()
   else if (location.hash === '#link') practice(true)
   else if (shot) showChase(shot.s)

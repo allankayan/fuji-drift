@@ -6,7 +6,7 @@ Use Node 22.18+ and run `npm ci`, then `npm run dev`. Run `npm test` for the rou
 
 ## Driving
 
-Driving and replays use the third-person chase camera only. The game opens behind the R34 at the village with the interface hidden. The lap runs clockwise. Head west through the village, climb the cedar switchbacks, then descend through the farms and cross the lower bridge on the way back. Hold **W** or **↑** to accelerate. Press **H** or tap the road on a touchscreen to show the controls.
+The game opens on the North Shore map. Hold **W** or **↑** to drive from the village, or tap the yellow marker on a touchscreen. Driving and replays use the third-person chase camera only. The lap runs clockwise. Head west through the village, climb the cedar switchbacks, then descend through the farms and cross the lower bridge on the way back. Press **H** or tap the road on a touchscreen to show the controls.
 
 Press **M** or open `#map` to choose another start. Click the road or the yellow marker to preview a start. Hold **W** or **↑** to drive from the map or preview. On a touchscreen, tap the road or marker on the map to start driving with the pedals visible.
 
@@ -90,7 +90,7 @@ Open `#experienced`, `#regular`, `#beginner` or `#lift-only` directly to replay 
 
 ### Rebuilding the menu map
 
-Opening [the map](http://127.0.0.1:5173/#map) loads a still aerial image. The game waits to load the 3D world until you leave the map. Returning to the map pauses the renderer. The route trace, marker and road selection use the [same projection](src/mapProjection.ts) as the image. Press **H** for an unobstructed view.
+Opening [the game](http://127.0.0.1:5173/) or `#map` loads a still aerial image. The game waits to load the 3D world until you leave the map. Returning to the map pauses the renderer. The route trace, marker and road selection use the [same projection](src/mapProjection.ts) as the image. Press **H** for an unobstructed view.
 
 After changing scenery, the route or the projection, run `npm run render-map` with the Vite game running at `http://127.0.0.1:5173/`. This requires local Google Chrome and ImageMagick 7. The [capture script](scripts/render-map.mjs) renders twelve tiles with full tree crowns, combines them at 9216 × 6144 and writes two WebPs. The [overview](assets/north-shore.webp) is 3456 × 2304. Zooming or using a high-resolution display can load the [detail image](assets/north-shore-detail.webp) at 7680 × 5120. The [contour pattern](assets/contours.svg) fills the remaining space.
 

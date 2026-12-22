@@ -1,11 +1,11 @@
 import { showMap, type MapChoice } from './mapMenu.ts'
 import { sound } from './sound.ts'
 
-// A direct map link only needs the photograph and the course. Defer the
+// The main menu only needs the photograph and the course. Defer the
 // artwork, WebGL context and light bakes until the first trip into the world.
 const audio = sound()
 let first: MapChoice | undefined
-if (location.hash === '#map') {
+if (!location.hash || location.hash === '#map') {
   const loading = document.querySelector('#loading')!
   loading.remove()
   first = await showMap(0, audio)
