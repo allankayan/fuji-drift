@@ -214,8 +214,8 @@ body:not(.driving) #status,
   fill: #ffffff42;
 }
 #nitro.available {
-  fill: #83e6ff;
-  filter: drop-shadow(0 0 5px #3acfffa6);
+  fill: #ffbd38;
+  filter: drop-shadow(0 0 5px #ffbd38a6);
 }
 @media (max-width: 600px), (max-height: 540px) {
   #speedometer { width: min(35vw, 39vh, 174px); }

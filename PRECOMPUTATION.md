@@ -1,19 +1,19 @@
 # Precomputation budget
 
-The target is **1,500,000,000 bytes** of retained precomputed data (soft limit). MB here means 1,000,000 bytes.
+The soft limit for retained precomputed data is **1,500,000,000 bytes**. The automated check uses a tighter **1,100,000,000-byte budget** including a 64 MB reserve. MB here means 1,000,000 bytes.
 
 Run `node scripts/precompute.mjs` with the game running at `http://127.0.0.1:5173/`. This optional development check uses Chrome and the Playwright Node package. It runs in a fresh tab, finds the 64-unit region with the most eligible instances across the whole map, fills all six face caches there, exercises all four replay presets twice, collects garbage, checks replay reuse and fails above the budget. It adds no instrumentation to the shipped game.
 
 | Retained data | Estimated MB | Accounting |
 | --- | ---: | --- |
-| JavaScript, embedder heap and backing storage | 388 | Includes CPU geometry, terrain grids, route and visibility tables, recordings and unrelated live JS |
-| Geometry on the GPU | 164 | One copy per unique scene buffer, including instance attributes |
-| Reflection instance buffers on the GPU | 4 | Each eligible batch in the current region holds up to six sets of transforms and colours. The renderer releases these buffers when a batch leaves the region. The CPU copies are in the heap total |
+| JavaScript, embedder heap and backing storage | 338 | Includes CPU geometry, terrain grids, route and visibility tables, recordings and unrelated live JS |
+| Geometry on the GPU | 160 | One copy per unique scene buffer, including instance attributes |
+| Reflection instance buffers on the GPU | 6 | Each eligible batch in the current region holds up to six sets of transforms and colours. The renderer releases these buffers when a batch leaves the region. The CPU copies are in the heap total |
 | Landscape depth | 101 | Two 16-bit depth textures at full capability |
 | Road sunlight | 26 | 28 R8 layers with mip chains |
 | Generated data textures and material arrays | 87 | GPU copies of terrain, canopy, yard, depth lookup and wake maps, plus road relief, bridge and river gravel arrays |
 | Ground ambient occlusion | 9 | Base level of the 3840 × 2400 R8 mask |
-| Generated mipmaps | 253 | Includes uploaded artwork and ground ambient occlusion. R8 mips use one byte per texel and colour mips use four |
+| Generated mipmaps | 290 | Includes uploaded artwork and ground ambient occlusion. R8 mips use one byte per texel and colour mips use four |
 | Reserve | 64 | Alternate detail buffers, alignment and small unobserved allocations |
 
 The figures are rounded. The 1.1 GB target includes the individual [wall stones](src/stonework.ts) and their [material](assets/world/andesite.md). The budget check estimates retained resources on the current browser and device. It excludes original image assets, transient bake targets, framebuffers for live effects, browser overhead and driver-private allocations. Total process memory can be higher. The check reports regressions without limiting browser memory at runtime. Rerun it after adding scenery or changing texture dimensions.
@@ -27,9 +27,9 @@ The figures are rounded. The 1.1 GB target includes the individual [wall stones]
 | [Grass](src/grass.ts) | Clip terrain triangles against ground, greenery, path and building limits, then store possible cells and height bounds. The main terrain uses one bit per cell and distant hills use one bit per 8 × 8 block. The 16-bit height bounds round outward to keep all visible grass in range. Together the tables use 15.31 MB of the CPU total. | Exact jittered root, soil sample, slope, wind, vehicle interaction and distance fades |
 | [Reflections](src/visibility.ts) | Index static batches by 64-unit regions and precompute world bounds for individual props. Each cube face reuses a compact list until the probe moves more than six units. The harbour mirror keeps a separate list. | Camera, reflected image, group visibility, foliage motion and boats |
 | [Route](src/map.ts) | Double-precision spline coefficients, starting arc indices and shortlists of possibly closest segments per 6-unit tile | Exact spline evaluation, closest point, vehicle dynamics and tire contacts |
-| [Lap playback](src/main.ts) | Keep each built-in driver's tick history on first selection. All four cost about 57–59 MB together, included in the CPU total. | First simulation, seeking, interpolation and the player's driving |
+| [Lap playback](src/replay.ts) | Keep every driver's inputs at 120 Hz and the full car and camera state every eighth tick. All four recordings cost about 10 MB together, included in the CPU total. | The first simulation runs the driver. Playback caches the current interval. A seek needs at most seven physics steps from a checkpoint. |
 | [Sunlight](src/landscapeShadow.ts) | Wide and detailed depth, road lighting, canopy shade and contact patches | Car shadow, shadow lookups on moving objects and light shafts |
-| [Terrain occlusion](src/terrainOcclusion.ts) | 26.54 MB of terrain minima on the CPU. Four lookups bound any rectangle of 5-unit patches, including both levels of terrain detail. | Cache a visibility threshold for each tested batch as the camera enters a new cell. Check the actual eye height every frame. |
+| [Terrain occlusion](src/terrainOcclusion.ts) | 19.77 MB of terrain minima on the CPU. Store only rectangles that fit inside the terrain. Four lookups bound any rectangle of 5-unit patches, including both levels of terrain detail. | Cache a visibility threshold for each tested batch as the camera enters a new cell. Check the actual eye height every frame. |
 | [Ground ambient occlusion](src/ambientOcclusion.ts) | Bake sky visibility in 16 directions, with nine distances per direction. The R8 map and its mipmaps use 12.29 MB together. | One filtered texture sample on terrain, roads, paths and the circuit reflection. The car keeps its own moving contact shadow. |
 | [Scenery](src/treeDetail.ts) | Candidate tree sockets per 32-unit cell, conservative fade limits and bounds computed from eight local clusters per section, terrain and wood detail indices, road sections and instancing | Visibility, detail transitions, gusts and animated petals |
 | [River](src/riverbar.ts) | Sample bed depth on the stream mesh and bake rock wakes into a 192 × 3600 R8 strip along the channel. Share rock geometry across batches. | Select detail by distance, refract the bed and advect ripples and foam |
@@ -112,6 +112,29 @@ A second comparison isolated the extra gravel relief and instanced stones. Both 
 Matching the packed layers to the 1254 × 1254 gravel and slurry tiles costs 16.4 MB more GPU storage including mipmaps. The shader uses up to 8× anisotropic filtering and favours finer detail near the camera. The shutter limits blur on nearby ground to four render pixels. The rest of the scene keeps its existing motion blur.
 
 In a paired run on the same M1 with the dry gravel setup above, the three dry sections averaged 19.47 ms before and 19.85 ms after at 1920 × 1080. At 70% render scale they averaged 10.72 and 10.92 ms. Each pair covered 600 timed dry frames per version. The first 1080p pair was excluded because the baseline frame times changed sharply between passes.
+
+### Driving and replay performance
+
+The [reflection probe](src/reflections.ts) still captures six 256 × 256 faces on a camera cut. During motion it builds the eight smaller mip levels only for the faces it refreshed. The [tree renderer](src/treeDetail.ts) draws nearby branches in coarse front-to-back order so depth testing can reject hidden foliage earlier. A stationary camera can reuse grass and prop selections while wind, water and other live effects continue to animate.
+
+Headless Chrome on an Apple M1, comparing `3443650` with these changes. Each row covers 720 timed frames per version. Fresh browser runs used the original code first and last, with two updated runs between them. The table shows mean milliseconds per frame, measured at a fixed render scale. The full-scale runs used 4× MSAA and temporal filtering. The 70% run used the game's existing temporal filtering at 1344 × 756.
+
+| Scenario | Original, ms | Updated, ms | Frame time saved |
+| --- | ---: | ---: | ---: |
+| Driving, 1080p | 26.12 | 22.64 | 13.3% |
+| Experienced replay, 1080p | 28.15 | 24.55 | 12.8% |
+| Chase preview, 720p | 17.70 | 14.84 | 16.2% |
+| Chase preview, 1080p viewport at 70% | 15.01 | 12.65 | 15.7% |
+
+With the existing Vite game running, use `node scripts/benchmark.mjs replay` for one 360-frame run. The other modes are `drive`, `preview` and `reduced`. Add an output directory after the mode to save the last frame of each stretch. All timing hooks run in the test tab.
+
+The replay starts at 0, 24, 40, 52, 89 and 116 seconds. Driving accelerates from rest at stations 30, 650, 1000, 1300, 2520 and 2770. Both chase previews start at the same stations. Each stretch advances by 1/30 second per frame for 20 warmup frames and 60 timed frames, with a one-pixel GPU readback every ten frames. These timings measure rendering throughput. Display refresh, system load and adaptive resolution also affect FPS during normal play.
+
+Driving through wet forest at station 1000 went from 32.47 to 26.05 ms per frame. The benefit was smaller on the open descent at station 2770, from 22.44 to 21.58 ms. Comparing 24 end frames at the settings above and all 22 scenic viewpoints at 720p, 99.982% of the 56.8 million pixels had identical RGB values. Only 234 pixels differed by more than three levels in any 8-bit channel.
+
+In a separate pair of complete 1080p laps with normal adaptive resolution, the experienced replay averaged 58.7 FPS before and 58.8 FPS after, measured from the first to last frame callback. Time at 85% or full resolution rose from 45.2 to 55.5 seconds of the 131.6-second lap. The browser reported 146 and 119 animation frame intervals above 25 ms respectively, excluding the first interval because its timestamp can include loading. The timing and resolution mix vary with system load.
+
+The [memory check](scripts/precompute.mjs) estimated 1,081 MB including the reserve, down from 1,137 MB. All four replay caches together added about 10 MB, down from 62 MB. Tests compare all fields of the car and damped camera against the original physics at each of the 70,207 recorded ticks.
 
 ## Remaining candidates
 

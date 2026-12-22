@@ -20,7 +20,7 @@ import {
   practiceStart,
   renderCar
 } from './chase.ts'
-import { updateInstruments } from './instruments.ts'
+import { readout, updateInstruments } from './instruments.ts'
 import { drive, slip, spawn, step } from './driving.ts'
 import { driveKeys, drivingInput } from './input.ts'
 import { forestDust, gravelDust } from './dust.ts'
@@ -153,17 +153,16 @@ function showReplay(seconds: number) {
   car = sample.car
   input = sample.input
   s = finished ? length : car.s
-  subtitle.textContent = finished
+  readout(subtitle, finished
     ? 'Lap complete  ·  ' + clock(replay.seconds) + '  ·  ' + replay.average.toFixed(1) + ' km/h average'
-    : 'Lap replay  ·  ' + (driftLabel() || surface(s))
+    : 'Lap replay  ·  ' + (driftLabel() || surface(s)))
 }
 function seekReplay(seconds: number) {
   dust.clear()
   playing = false
   showReplay(seconds)
 }
-// One recording per built-in driver profile. Keep the 120 Hz snapshots
-// on first use so switching back to a lap never reruns its simulation.
+// Keep each driver's recording so returning to a lap never reruns the driver.
 const recordings = new Map<typeof replays[number], ReturnType<typeof recordLap>>()
 function watchLap(profile: typeof replays[number], start = 0) {
   replay = recordings.get(profile)
@@ -222,10 +221,10 @@ function simulate(dt: number) {
   s = car.s
   if (document.body.classList.contains('clean')) return
   const drift = driftLabel()
-  if (drift) status.textContent = drift
-  else if (car.forward < -0.1) status.textContent = 'Reverse'
-  else if (input.handbrake) status.textContent = 'Handbrake'
-  else status.textContent = car.braking ? 'Braking' : 'Skyline GT-R'
+  if (drift) readout(status, drift)
+  else if (car.forward < -0.1) readout(status, 'Reverse')
+  else if (input.handbrake) readout(status, 'Handbrake')
+  else readout(status, car.braking ? 'Braking' : 'Skyline GT-R')
 }
 function viewpoint(index: number) {
   const [name, x, z, azimuth, village] = views[index]
@@ -403,12 +402,28 @@ window.onhashchange = () => {
 window.onresize = resize
 const lastEye = new V()
 let resting = 0
+
+// positionCamera updates the world matrix before this test. Paused laps
+// and scenic views can reuse the same instance lists while the shaders
+// continue to animate. Check the unjittered projection for orbit and resize.
+const lastView = new T.Matrix4(), lastProjection = new T.Matrix4()
+let lastDensity = -1
+function selectScenery() {
+  const density = scene.fog ? fog.density : 0
+  if (density === lastDensity && lastView.equals(camera.matrixWorld) &&
+      lastProjection.equals(camera.projectionMatrix)) return
+  lastDensity = density
+  lastView.copy(camera.matrixWorld)
+  lastProjection.copy(camera.projectionMatrix)
+  showMeadow(camera)
+  props.cull(camera, density)
+}
+
 // Warm up the same fog and linear output variants used by the driving
 // camera, including materials first seen around a bend.
 async function prepareDrive() {
   positionCamera()
-  props.cull(camera, scene.fog ? fog.density : 0)
-  showMeadow(camera)
+  selectScenery()
   drawShadow(renderer)
   reflectMountains(renderer,camera.position)
   probe.update(vehicle.car.visible ? vehicle.car : camera)
@@ -435,6 +450,9 @@ export async function startGame(soundEngine: ReturnType<typeof sound>, first?: M
 }
 
 function renderFrame(now: number) {
+  // The first animation timestamp can predate restartFrames by the time
+  // spent loading shaders. Don't count that time as motion on frame two.
+  now = Math.max(last, now)
   const interval = (now - last) / 1000
   const dt = T.MathUtils.clamp(interval, 0, 0.1)
   last = now
@@ -460,8 +478,7 @@ function renderFrame(now: number) {
   motes(time.value, forest, canvas.height)
   floatBoats(time.value,camera.position)
   flutter(time.value,camera.position,mode==='drive'||replay ? car.forward : mode==='route'&&playing?22:0)
-  showMeadow(camera)
-  props.cull(camera, scene.fog ? fog.density : 0)
+  selectScenery()
   reflectMountains(renderer,camera.position)
   probe.update(vehicle.car.visible ? vehicle.car : camera)
   sky.position.copy(camera.position)

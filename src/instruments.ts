@@ -27,7 +27,7 @@ for (let rpm = 0; rpm <= 8500; rpm += 250) {
   }
 }
 
-function readout(element: Element, value: string) {
+export function readout(element: Element, value: string) {
   if (element.textContent !== value) element.textContent = value
 }
 

@@ -874,12 +874,16 @@ export async function uploadArtwork(renderer:T.WebGLRenderer, progress:(fraction
       }
       pair.image.width = width
       pair.image.height = height
+      // Each copy would otherwise regenerate the entire array, including
+      // the layers that haven't been uploaded yet.
+      pair.mipmapsAutoUpdate = false
       pair.needsUpdate=true
       renderer.initTexture(pair)
       layers.forEach((source,layer)=>{
         // ImageBitmaps were flipped at decode. In the HTML image fallback,
         // let Three flip on its regular 2D upload before the array copy.
         if(source.flipY)renderer.initTexture(source)
+        pair.mipmapsAutoUpdate = layer === layers.length - 1
         renderer.copyTextureToTexture(source,pair,null,new T.Vector3(0,0,layer))
         if(source.flipY)source.dispose()
       })

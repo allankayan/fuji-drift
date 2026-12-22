@@ -46,7 +46,7 @@ At speed, the rear tires can throw muddy water onto the chase camera. The drops 
 
 ### Drifting
 
-If a drift runs wide, point the nose toward the inside of the bend and briefly hold **Shift**. Nitro pushes the car in the direction it faces, even while the rear slides out. Release Shift or press the foot brake to cut the burst early. Each burst lasts up to 2 seconds and starts a 5-second cooldown when it ends. The blue nitro bottle below the speed lights up when you can start a burst. Release Shift before pressing it again.
+If a drift runs wide, point the nose toward the inside of the bend and briefly hold **Shift**. Nitro pushes the car in the direction it faces, even while the rear slides out. Release Shift or press the foot brake to cut the burst early. Each burst lasts up to 2 seconds and starts a 5-second cooldown when it ends. The nitro bottle below the speed lights up amber when you can start a burst. Release Shift before pressing it again.
 
 The R34 starts clean. The road changes from firm lakeside gravel to damp clay under the cedars. Wheel spray builds up on the arches, sills, wheels and rear bumper as you cover dirt. Mud collects fastest in the shaded switchbacks and near the stream, especially during slides. **R** keeps the accumulated mud when recovering the car. **Shift + R** starts a clean run. Replay seeks restore the deposits at the selected time. The visible deposits are cosmetic. Surface moisture and tire load affect grip.
 

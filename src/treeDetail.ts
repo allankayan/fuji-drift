@@ -247,6 +247,8 @@ type Stand = {
   sockets: Float32Array
 }
 type Pool = { meshes: T.InstancedMesh[]; sections: number; regions: Map<number, Stand[]> }
+type VisibleSection = { source: T.InstancedMesh; index: number; first: number }
+const depthStep = 4
 
 // The chase camera often sees only the lowest whorls on a tall cedar.
 // Split its index by the lowest corner of each triangle, keeping the
@@ -357,6 +359,11 @@ export class TreeDetail {
   private bounds = new T.Box3()
   private centre = new T.Vector3()
   private tint = new T.Color()
+  // Three sorts draw calls, but not the overlapping branches within a
+  // draw. Reuse coarse front-to-back bins across all forms and frames.
+  private bins = Array.from({ length: Math.ceil(middle.limit / depthStep) }, () => ({
+    items: [] as VisibleSection[], count: 0
+  }))
 
   add(shape: string, mesh: T.InstancedMesh, reach = 0) {
     if (!Object.hasOwn(crownForms, shape)) return false
@@ -395,6 +402,9 @@ export class TreeDetail {
     }
     const materials = [foliage(art, windTime, 0), foliage(art, windTime, 1)]
     for (const [form, sources] of this.sources) {
+      // Draw the overlapping distant crowns after nearby branches and
+      // grass. Their depth can reject hidden sprays before shading them.
+      for (const source of sources) source.renderOrder = 2
       const { branches, tips } = crownGeometry(form)
       const lod = treeLod(branches, form)
       branches.setAttribute('treeLod', lod)
@@ -425,6 +435,7 @@ export class TreeDetail {
 
   cull(camera: T.Camera) {
     const eye = camera.position
+    const view = camera.matrixWorldInverse.elements
     const key = cell(eye.x) + 1024 * cell(eye.z)
     this.frustum.setFromProjectionMatrix(this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     for (const { meshes, sections, regions } of this.pools) {
@@ -441,20 +452,35 @@ export class TreeDetail {
           const i = indices[n], offset = i * stride
           const d2 = this.centre.fromArray(source.instanceMatrix.array, i * 16 + 12).distanceToSquared(eye)
           if (d2 >= sockets[offset + 1]) continue
+          const { x, y, z } = this.centre
+          const depth = -(view[2] * x + view[6] * y + view[10] * z + view[14])
+          const bin = this.bins[T.MathUtils.clamp(Math.floor(depth / depthStep), 0, this.bins.length - 1)]
           const first = d2 < sockets[offset] ? 0 : sections
           for (let j = 0; j < sections; j++) {
             this.bounds.min.fromArray(sockets, offset + 2 + j * 6)
             this.bounds.max.fromArray(sockets, offset + 5 + j * 6)
             if (!this.frustum.intersectsBox(this.bounds)) continue
-            source.getMatrixAt(i, this.matrix)
-            source.getColorAt(i, this.tint)
-            for (let k = first + j; k < meshes.length; k += sections) {
-              const mesh = meshes[k]
-              mesh.setColorAt(mesh.count, this.tint)
-              mesh.setMatrixAt(mesh.count++, this.matrix)
-            }
+            const item = bin.items[bin.count++]
+            if (item) {
+              item.source = source
+              item.index = i
+              item.first = first + j
+            } else bin.items.push({ source, index: i, first: first + j })
           }
         }
+      }
+      for (const bin of this.bins) {
+        for (let n = 0; n < bin.count; n++) {
+          const { source, index, first } = bin.items[n]
+          source.getMatrixAt(index, this.matrix)
+          source.getColorAt(index, this.tint)
+          for (let k = first; k < meshes.length; k += sections) {
+            const mesh = meshes[k]
+            mesh.setColorAt(mesh.count, this.tint)
+            mesh.setMatrixAt(mesh.count++, this.matrix)
+          }
+        }
+        bin.count = 0
       }
       for (const mesh of meshes) {
         mesh.visible = mesh.count > 0

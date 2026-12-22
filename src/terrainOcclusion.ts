@@ -12,14 +12,19 @@ export function terrainMinimum(map: GrassMap) {
   for (let h = 1; h <= height; h *= 2) {
     const row: Float32Array[] = []
     for (let w = 1; w <= width; w *= 2) {
-      const table = new Float32Array(width * height)
+      // Only store origins where the whole w × h rectangle fits. The
+      // half-width table used to build this one has a longer row.
+      const columns = width - w + 1
+      const table = new Float32Array(columns * (height - h + 1))
       const prior = w > 1 ? row[row.length - 1] : tables[tables.length - 1]?.[0]
+      const priorColumns = w > 1 ? width - w / 2 + 1 : width
       const offset = w > 1 ? w / 2 : width * h / 2
       for (let j = 0; j <= height - h; j++)
-        for (let i = 0; i <= width - w; i++) {
-          const k = j * width + i
+        for (let i = 0; i < columns; i++) {
+          const k = j * columns + i
           if (prior) {
-            table[k] = Math.min(prior[k], prior[k + offset])
+            const p = j * priorColumns + i
+            table[k] = Math.min(prior[p], prior[p + offset])
           } else {
             let low = Infinity
             for (let y = 0; y <= 2; y++)
@@ -38,8 +43,9 @@ export function terrainMinimum(map: GrassMap) {
     if (left < 0 || top < 0 || right >= width || bottom >= height) return -Infinity
     const u = 31 - Math.clz32(right - left + 1), v = 31 - Math.clz32(bottom - top + 1)
     const t = tables[v][u]
-    const a = top * width + left, b = a + right - left + 1 - (1 << u)
-    const d = (bottom - top + 1 - (1 << v)) * width
+    const columns = width - (1 << u) + 1
+    const a = top * columns + left, b = a + right - left + 1 - (1 << u)
+    const d = (bottom - top + 1 - (1 << v)) * columns
     return Math.min(t[a], t[b], t[a + d], t[b + d])
   }
 }

@@ -4,18 +4,59 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import { reflections, renderRoad } from '../src/reflections.ts'
 
-test('the rear glass tracks overhead scenery on every moving frame and settles when parked', () => {
+test('moving reflections filter only refreshed faces and settle when parked', () => {
   let face = 0
   const drawn: number[] = []
+  const filtered: number[][] = [], generated: number[] = []
+  const texture = {}
+  let attachments = 0, created = 0
+  type Buffer = { level: number }
+  let read: Buffer | null = null, draw: Buffer | null = null
+  const gl = {
+    READ_FRAMEBUFFER: 1, DRAW_FRAMEBUFFER: 2, TEXTURE_CUBE_MAP_POSITIVE_X: 10,
+    COLOR_BUFFER_BIT: 16, LINEAR: 17,
+    createFramebuffer() { created++; return { level: -1 } },
+    getFramebufferAttachmentParameter: () => { attachments++; return texture },
+    framebufferTexture2D(target: number, _: number, side: number, cube: unknown, mip: number) {
+      assert.equal(target, gl.DRAW_FRAMEBUFFER)
+      assert.equal(side, gl.TEXTURE_CUBE_MAP_POSITIVE_X + face)
+      assert.equal(cube, texture)
+      assert.ok(draw)
+      draw.level = mip
+    },
+    blitFramebuffer(...args: number[]) {
+      assert.ok(read && draw)
+      const { level } = draw
+      assert.equal(read.level, level - 1)
+      const n = 256 >> level
+      assert.deepEqual(args, [0, 0, n * 2, n * 2, 0, 0, n, n, gl.COLOR_BUFFER_BIT, gl.LINEAR])
+      filtered.push([face, level])
+    }
+  }
   const renderer = {
+    domElement: new EventTarget(),
+    getContext: () => gl,
+    state: {
+      bindFramebuffer(target: number, buffer: Buffer | null) {
+        if (target === gl.READ_FRAMEBUFFER) read = buffer
+        else if (target === gl.DRAW_FRAMEBUFFER) draw = buffer
+        else assert.fail('Unexpected framebuffer target')
+      }
+    },
     coordinateSystem: T.WebGLCoordinateSystem,
     shadowMap: { needsUpdate: true },
     xr: { enabled: false },
     getRenderTarget: () => null,
     getActiveCubeFace: () => 0,
     getActiveMipmapLevel: () => 0,
-    setRenderTarget: (_: unknown, index: number) => { face = index },
-    render: () => drawn.push(face)
+    setRenderTarget(target: unknown, index: number) {
+      face = index
+      read = draw = target ? { level: 0 } : null
+    },
+    render() {
+      drawn.push(face)
+      if (probe.texture.mipmapsAutoUpdate) generated.push(face)
+    }
   } as unknown as T.WebGLRenderer
   const probe = reflections(renderer, new T.Scene(), new T.Mesh())
   const car = new T.Group()
@@ -24,6 +65,12 @@ test('the rear glass tracks overhead scenery on every moving frame and settles w
     probe.update(car)
     assert.equal(renderer.shadowMap.needsUpdate, true)
     assert.equal(probe.texture.mipmapsAutoUpdate, true)
+    // A cut rebuilds the entire cube once. During motion all eight
+    // smaller levels of each refreshed face must be current this frame.
+    const full = drawn.length === 6
+    assert.deepEqual(generated.splice(0), full ? [5] : [])
+    assert.deepEqual(filtered.splice(0), full ? [] :
+      drawn.flatMap(side => Array.from({ length: 8 }, (_, i) => [side, i + 1])))
     return drawn.splice(0)
   }
   assert.deepEqual(update(0), [0, 1, 2, 3, 4, 5])
@@ -39,6 +86,13 @@ test('the rear glass tracks overhead scenery on every moving frame and settles w
   for (let i = 0; i < 4; i++) assert.equal(update(5).length, 1)
   assert.deepEqual(update(5), [])
   assert.deepEqual(update(100), [0, 1, 2, 3, 4, 5])
+  assert.equal(attachments, 1)
+  assert.equal(created, 2)
+  renderer.domElement.dispatchEvent(new Event('webglcontextrestored'))
+  assert.deepEqual(update(100), [0, 1, 2, 3, 4, 5])
+  assert.equal(update(101).length, 2)
+  assert.equal(attachments, 2)
+  assert.equal(created, 4)
 })
 
 test('road sections share the complete road buffers and cull independently for each view', () => {

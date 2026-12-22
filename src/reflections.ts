@@ -44,18 +44,59 @@ export function renderRoad(scene: T.Scene, surface: T.Mesh, columns: number, pav
   }
 }
 
+// generateMipmap rebuilds all six faces even when only one changed. After
+// the initial full capture has allocated the chain, halve each refreshed
+// face in place. Each linear blit samples the centre of a 2x2 block in
+// the preceding level, keeping the cube's sRGB filtering and precision.
+function faceMipmaps(renderer: T.WebGLRenderer, target: T.WebGLCubeRenderTarget) {
+  const gl = renderer.getContext() as WebGL2RenderingContext
+  const buffers: WebGLFramebuffer[] = []
+  let texture: WebGLTexture | null = null
+  function reset() {
+    buffers.length = 0
+    texture = null
+  }
+  renderer.domElement.addEventListener('webglcontextrestored', reset)
+  target.addEventListener('dispose', () => {
+    for (const buffer of buffers) gl.deleteFramebuffer(buffer)
+    reset()
+  })
+  return (face: number) => {
+    // The just-rendered face is still bound for reading. Query its
+    // attachment only once, without relying on Three's private handles.
+    if (!texture) {
+      texture = gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
+        gl.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME)
+      if (!texture) return // Context lost during the render.
+      buffers.push(gl.createFramebuffer(), gl.createFramebuffer())
+    }
+    const side = gl.TEXTURE_CUBE_MAP_POSITIVE_X + face
+    for (let level = 1, n = target.width; n > 1; level++, n >>= 1) {
+      const buffer = buffers[level & 1]
+      renderer.state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, buffer)
+      gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, side, texture, level)
+      gl.blitFramebuffer(0, 0, n, n, 0, 0, n / 2, n / 2, gl.COLOR_BUFFER_BIT, gl.LINEAR)
+      renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, buffer)
+    }
+    renderer.state.bindFramebuffer(gl.READ_FRAMEBUFFER, null)
+  }
+}
+
 // Layer 1 excludes the car, spray, grass and the water pass.
 export function reflections(renderer: T.WebGLRenderer, scene: T.Scene, sky: T.Mesh) {
   const target = new T.WebGLCubeRenderTarget(256, {
     colorSpace: T.SRGBColorSpace, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter
   })
   const far = 115
+  const filterFace = faceMipmaps(renderer, target)
   const probe = new T.CubeCamera(0.35, far, target)
   let select: ReturnType<typeof reflectionView> | undefined
   probe.layers.set(1)
   probe.coordinateSystem = renderer.coordinateSystem
   probe.updateCoordinateSystem()
   const origin = new T.Vector3(Infinity, 0, 0)
+  // The replacement texture needs all six faces even when parked.
+  renderer.domElement.addEventListener('webglcontextrestored', () => { origin.x = Infinity })
   // The sloped rear window looks up into +Y. Refresh that face as the
   // car moves under trees, then one other face in round-robin order.
   const sides = [0, 4, 1, 5, 3]
@@ -68,6 +109,7 @@ export function reflections(renderer: T.WebGLRenderer, scene: T.Scene, sky: T.Me
     const view = select!(probe.position, face, frustum)
     renderer.setRenderTarget(target, face)
     renderer.render(view, camera)
+    filterFace(face)
   }
   return {
     texture: target.texture,
@@ -85,14 +127,13 @@ export function reflections(renderer: T.WebGLRenderer, scene: T.Scene, sky: T.Me
         probe.update(renderer, select(probe.position))
         remaining = 0
       } else {
+        target.texture.mipmapsAutoUpdate = false
         if (moved) {
-          // Generate the mip chain once, after both faces are complete.
-          target.texture.mipmapsAutoUpdate = false
           draw(2)
-          target.texture.mipmapsAutoUpdate = true
           remaining = sides.length
         }
         draw(sides[next])
+        target.texture.mipmapsAutoUpdate = true
         next = (next + 1) % sides.length
         remaining--
         renderer.setRenderTarget(null)

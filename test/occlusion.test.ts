@@ -30,6 +30,24 @@ test('terrain minimum includes the full patches spanned by both terrain levels',
   assert.equal(minimum(0, 0, 3, 17), -Infinity)
 })
 
+test('compact terrain tables include the last row and column of every rectangle size', () => {
+  const map = new GrassMap(0, 0, 1, 23, 15)
+  for (let z = 0; z < map.height; z++)
+    for (let x = 0; x < map.width; x++)
+      map.set(x, z, (x * 53 + z * 97) % 347, { r: 0, g: 0 }, 1)
+  const minimum = terrainMinimum(map)
+  for (let top = 0; top < 14; top += 2)
+    for (let left = 0; left < 22; left += 2)
+      for (let bottom = top; bottom < 14; bottom += 2)
+        for (let right = left; right < 22; right += 2) {
+          let low = Infinity
+          for (let z = top; z <= bottom + 2; z++)
+            for (let x = left; x <= right + 2; x++)
+              low = Math.min(low, map.data[4 * (z * map.width + x)])
+          assert.equal(minimum(left, top, right, bottom), low)
+        }
+})
+
 const ridge = () => heightField((x, z) => Math.abs(x) <= 6 && Math.abs(z) <= 8 ? 12 : 0)
 const batch = (top: number, end = 2) => new T.Box3(new T.Vector3(18, 0, -2), new T.Vector3(23, top, end))
 

@@ -208,6 +208,40 @@ test('a moving camera selects individual branches and preserves the reflection a
   assert.ok(Math.abs(tint.g - .4) < 1e-6)
 })
 
+test('branch batches draw near sockets first and keep their colours and tips through a turn', () => {
+  const tree = new TreeDetail(), scene = new T.Scene()
+  const camera = new T.PerspectiveCamera(60, 1, .1, 2000)
+  const mat = new T.MeshLambertMaterial({ alphaTest: .5 })
+  const source = new T.InstancedMesh(new T.BoxGeometry(), mat, 3)
+  for (const [i, z] of [-32, -8, -16].entries()) {
+    source.setMatrixAt(i, new T.Matrix4().makeScale(2, 2, 2).setPosition(0, 0, z))
+    source.setColorAt(i, new T.Color(i, 0, 0))
+  }
+  tree.add('cedarBough', source)
+  const map = new T.Texture()
+  tree.attach(scene, { sprigs: map, branchArt: map, sugi: map, bark: map, pearLeaf: map }, { value: 0 })
+  const [tips, branches] = scene.children as T.InstancedMesh[]
+  assert.ok(branches.renderOrder < source.renderOrder)
+  function sockets(mesh: T.InstancedMesh) {
+    const matrix = new T.Matrix4(), colour = new T.Color()
+    return Array.from({ length: mesh.count }, (_, i) => {
+      mesh.getMatrixAt(i, matrix)
+      mesh.getColorAt(i, colour)
+      return [matrix.elements[14], colour.r]
+    })
+  }
+  for (const reverse of [false, true, false]) {
+    camera.position.z = reverse ? -40 : 0
+    camera.rotation.y = reverse ? Math.PI : 0
+    camera.updateMatrixWorld()
+    tree.cull(camera)
+    const order = [[-8, 1], [-16, 2], [-32, 0]]
+    assert.deepEqual(sockets(branches), reverse ? order.reverse() : order)
+    assert.deepEqual(sockets(tips), reverse ? [[-32, 0]] : [[-8, 1], [-16, 2]])
+    assert.deepEqual(sockets(source), [[-32, 0], [-8, 1], [-16, 2]])
+  }
+})
+
 test('a large cedar drops individual needles before its supporting sprays in both directions', () => {
   const tree = new TreeDetail(), scene = new T.Scene()
   const camera = new T.PerspectiveCamera(60, 1, .1, 2000)
