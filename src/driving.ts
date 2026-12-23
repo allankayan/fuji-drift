@@ -53,6 +53,8 @@ export function spawn(s: number, direction: Direction = 'clockwise', position?: 
     rpm: idle,
     shiftTime: 0,
     boost: 0,
+    afterfireAge: 0,
+    afterfireStrength: 0,
     nitroTicks: 0,
     cooldownTicks: 0,
     nitroHeld: false,

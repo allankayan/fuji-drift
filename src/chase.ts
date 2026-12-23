@@ -2,6 +2,7 @@ import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { at, frame, length, lerp, meters, nearby, roadProfile, shop, wrap } from './map.ts'
 import { carSurfaces, finishCar } from './skyline.ts'
+import { fitAfterfire } from './afterfire.ts'
 import { type Car, wheelbase } from './driving.ts'
 import { contacts, radius, wheelSteer } from './ride.ts'
 
@@ -227,6 +228,7 @@ export async function loadCar(reflection: T.Texture) {
   const wheels = ['FL', 'FR', 'RL', 'RR'].map((id) => car.getObjectByName('Wheel' + id)!)
   const uprights = ['FL', 'FR', 'RL', 'RR'].map((id) => car.getObjectByName('Upright' + id)!)
   const chassis = car.getObjectByName('Chassis')!
+  const updateAfterfire = fitAfterfire(chassis)
   const driverPose = seatDriver(chassis, person, reflection)
   const align = new T.Matrix4()
   return {
@@ -255,6 +257,7 @@ export async function loadCar(reflection: T.Texture) {
         driving ? driving.roll + driving.camber : 0
       )
       driverPose(driving)
+      updateAfterfire(driving)
       updateFinish(!!driving?.braking, driving?.mudLeft, driving?.mudRight, driving?.forward)
     }
   }

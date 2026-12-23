@@ -8,6 +8,13 @@ const gears = [3.28, 3.83, 2.36, 1.685, 1.31, 1, 0.793]
 const toRPM = (3.545 * 30) / (Math.PI * radius)
 export const idle = 935
 
+// Keep the burst on the simulation clock so pauses and replay seeks also
+// freeze the flame. Spent charge can't ignite again on the same lift.
+export function afterfire(car: Car) {
+  const t = car.afterfireAge
+  return car.afterfireStrength * smooth(t, 0, .018) * (1 - smooth(t, .036, .137))
+}
+
 export function powertrain(car: Car, dt: number, backing: boolean, slide: number) {
   const speed = Math.abs(car.forward)
   const turning = speed * toRPM
@@ -21,6 +28,15 @@ export function powertrain(car: Car, dt: number, backing: boolean, slide: number
     const up = lerp(5450, 7840, gas)
     if (rpm > up && gear < 6 && gas > 0.21 && slide < 0.35) next++
     else if (rpm < 3340 + 760 * gas && gear > 1 && turning * gears[gear - 1] < 7020) next--
+  }
+  const cut = next > gear && gas > .72
+  const lift = car.lift > .7 && gas > .8
+  if (car.afterfireStrength) {
+    car.afterfireAge += dt
+    if (car.afterfireAge >= .42) car.afterfireStrength = 0
+  } else if (gear && car.forward > 0 && !car.shiftTime && (cut || lift) && car.boost > .72 && car.rpm > 5550) {
+    car.afterfireAge = -.025
+    car.afterfireStrength = car.boost * lerp(.38, 1, smooth(car.rpm, 5400, 7800))
   }
   if (next !== gear) {
     car.gear = next

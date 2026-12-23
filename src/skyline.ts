@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { bodyShadows, rearLight } from './vehicleLighting.ts'
+import { bodyShadows, exhaustLight, rearLight } from './vehicleLighting.ts'
 
 // Project in attachment space. The spray stays fixed to each painted panel
 // through body roll, and the dirt on the sidewalls spins with the wheels.
@@ -396,6 +396,13 @@ function castMetal(mat: T.MeshStandardMaterial, reflection: T.Texture, maps?: Su
   mat.onBeforeCompile = (shader, renderer) => {
     compile.call(mat, shader, renderer)
     if (exhaust) {
+      shader.uniforms.exhaustLight = exhaustLight
+      shader.fragmentShader = 'uniform float exhaustLight;\n' + shader.fragmentShader
+      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+        outgoingLight += vec3(.82,.27,.078)*exhaustLight*smoothstep(2.26,2.3,panel.z)
+                       * (1.-smoothstep(.064,.071,bore));
+        #include <opaque_fragment>
+      `)
       // The heat stain fades towards the rolled, polished lip.
       shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
         #include <color_fragment>
@@ -571,10 +578,11 @@ export function finishCar(car: T.Group, reflection: T.Texture, spray: T.Texture,
         mat.metalness = .37
         mat.roughness = .51
         mat.onBeforeCompile = shader => {
+          shader.uniforms.exhaustLight = exhaustLight
           shader.vertexShader = 'varying vec3 pipe;\n' + shader.vertexShader.replace(
             '#include <begin_vertex>', '#include <begin_vertex>\n pipe = position;'
           )
-          shader.fragmentShader = 'varying vec3 pipe;\n' + shader.fragmentShader.replace(
+          shader.fragmentShader = 'varying vec3 pipe; uniform float exhaustLight;\n' + shader.fragmentShader.replace(
             '#include <opaque_fragment>', `
             vec2 radial = pipe.xy-vec2(-.459,.211);
             float row = pipe.z*122.;
@@ -583,6 +591,7 @@ export function finishCar(car: T.Group, reflection: T.Texture, spray: T.Texture,
             float lip = smoothstep(2.16,2.288,pipe.z);
             float metal = smoothstep(.18,.31,hole);
             outgoingLight = (outgoingLight+.035*lip*lip)*metal*lip;
+            outgoingLight += vec3(1.6,.38,.075)*exhaustLight*(.3+.7*metal)*lip;
             #include <opaque_fragment>
             `
           )

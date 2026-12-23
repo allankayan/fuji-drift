@@ -12,7 +12,7 @@ import { gravelRelief, vergeGLSL } from './gravel.ts'
 import { vergeRange } from './map.ts'
 import { erosion } from './erosion.ts'
 import { skylight } from './daylight.ts'
-import { carSpace, chassisToShadow, rearLight, shadowProjection, silhouette } from './vehicleLighting.ts'
+import { carSpace, chassisToShadow, exhaustLight, rearLight, shadowProjection, silhouette } from './vehicleLighting.ts'
 import { canopyShade, shadeGLSL } from './light.ts'
 import {yardMap,surveyUV} from './homesteads.ts'
 import * as T from 'three'
@@ -1290,6 +1290,7 @@ roadMaterial.onBeforeCompile = shader => {
   shader.uniforms.roadReflection = roadReflection
   shader.uniforms.skylight = skylight
   shader.uniforms.rearLight = rearLight
+  shader.uniforms.exhaustLight = exhaustLight
   shader.uniforms.hardSurfaces = { value: hardSurfaces }
   shader.uniforms.looseSurfaces = { value: looseSurfaces }
   shader.uniforms.tireWindow = { value: tireWindow }
@@ -1311,7 +1312,7 @@ roadMaterial.onBeforeCompile = shader => {
   shader.fragmentShader =
     shadeGLSL +
     varyings +
-    'uniform highp sampler2DArray hardSurfaces, looseSurfaces; uniform vec3 tireWindow; uniform vec4 skylight; uniform float rearLight; uniform samplerCube roadReflection; uniform sampler2D ' +
+    'uniform highp sampler2DArray hardSurfaces, looseSurfaces; uniform vec3 tireWindow; uniform vec4 skylight; uniform float rearLight, exhaustLight; uniform samplerCube roadReflection; uniform sampler2D ' +
     Object.keys(tiles).join(', ') +
     ';\n' + gravelRelief + vergeGLSL +
     shader.fragmentShader
@@ -1702,6 +1703,12 @@ roadMaterial.onBeforeCompile = shader => {
       outgoingLight = mix(outgoingLight,vec3(.009,.027,.093),image*wet*.78);
       vec2 streak = vec2((abs(panel.x)-.64)*5.5,(panel.y-.7)*2.1);
       outgoingLight += vec3(1.75,.028,.004)*rearLight*wet*image*(.66+.85*grit)/(1.+lit*3.)/(1.+dot(streak,streak));
+      if (exhaustLight > 0.) {
+        // A short wash of warm light across the grains below the pipe.
+        vec2 delta = (carPoint.xz-vec2(-.459,2.42))*vec2(4.5,3.6);
+        float falloff = 1.+dot(delta,delta);
+        outgoingLight += diffuseColor.rgb*vec3(.48,.14,.03)*exhaustLight/(falloff*falloff);
+      }
       outgoingLight += vec3(.035,.035,.037)*glaze*(.23+mud*(.27+.54*traffic));
       // Cavity occlusion and light scattered at a foaming wave crest.
       outgoingLight *= 1.-.39*press*(1.-.55*pools);

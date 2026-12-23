@@ -1,4 +1,5 @@
 import { type Car, slip } from './driving.ts'
+import { afterfire } from './powertrain.ts'
 import type { WetContact } from './ruts.ts'
 import { clamp, moisture, smooth, surface } from './map.ts'
 
@@ -28,6 +29,8 @@ export function voice(car: Car, shade: number, rate = 1, patches?: WetContact[])
     boost: car.boost,
     nitro: Number(car.nitroTicks > 0),
     lift: car.boost * car.lift,
+    // The first audible frame may catch only the start of the flame's rise.
+    afterfire: afterfire(car) > 0 ? car.afterfireStrength : 0,
     speed: clamp(speed / 46, 0, 1.3),
     skid: rolling * slide * (gravel ? 0.32 : 1),
     woods: shade,

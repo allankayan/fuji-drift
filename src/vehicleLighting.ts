@@ -14,6 +14,8 @@ export const carSpace = new T.Matrix4()
 export const airflow = { value: 0 }
 // Shared by the car's stop rings and their reflection in standing water.
 export const rearLight = { value: 0 }
+// Shared by the burning gas and the inside of the tailpipe.
+export const exhaustLight = { value: 0 }
 
 export function bodyShadows(shader: T.WebGLProgramParametersWithUniforms) {
   shader.uniforms.shellDepth = { value: silhouette.depthTexture }

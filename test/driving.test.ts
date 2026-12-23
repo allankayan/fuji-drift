@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { drivingPose, linkStart, practiceStart } from '../src/chase.ts'
 import { type Car, type Input, drive, slip, spawn, step } from '../src/driving.ts'
+import { afterfire } from '../src/powertrain.ts'
 import { at, bridgeClearance, bridges, frame, length, meters, nearby, rails, retainingWalls, shrinePoint } from '../src/map.ts'
 
 function run(car: Car, seconds: number, controls: Partial<Input>) {
@@ -12,6 +13,41 @@ function run(car: Car, seconds: number, controls: Partial<Input>) {
   }
   return hit
 }
+
+test('a loaded upshift or sharp lift burns one short charge in the exhaust', () => {
+  const car = spawn(0)
+  run(car, 1.9, { throttle: true })
+  assert.equal(afterfire(car), 0)
+  const lift = { ...car }
+  run(lift, .06, {})
+  assert.ok(afterfire(lift) > 0)
+  for (let i = 0; i < 60 && car.gear === 1; i++) run(car, step, { throttle: true })
+  assert.equal(car.gear, 2)
+  assert.equal(afterfire(car), 0)
+  run(car, .06, { throttle: true })
+  assert.ok(afterfire(car) > afterfire(lift))
+  for (const state of [car, lift]) {
+    run(state, .12, {})
+    for (let i = 0; i < 120; i++) {
+      assert.equal(afterfire(state), 0)
+      run(state, step, {})
+    }
+  }
+})
+
+test('low revs, low boost and partial throttle changes leave the exhaust dark', () => {
+  const car = spawn(0)
+  run(car, 1.2, { throttle: true })
+  const low = { ...car }
+  run(car, .7, { throttle: true })
+  const unboosted = { ...car, boost: 0 }
+  for (let i = 0; i < 24; i++) {
+    run(low, step, {})
+    run(unboosted, step, {})
+    run(car, step, { throttle: .7 })
+    assert.equal(afterfire(low) + afterfire(unboosted) + afterfire(car), 0)
+  }
+})
 
 test('at rest on a grade, braking to a stop, reversing and driving away', () => {
   const car = spawn(nearby(1312.5, 447.3).s, 'clockwise')

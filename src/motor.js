@@ -33,6 +33,13 @@ class StraightSix extends AudioWorkletProcessor {
     this.port.onmessage = ({ data }) => {
       if (data.shift !== this.lastGear && this.target) this.clunk = 0.68
       if (data.lift > 0.1) this.release = Math.max(this.release, data.lift)
+      // Lift already includes boost. Its rising edge distinguishes a real
+      // throttle closure from the gearbox's short torque cut.
+      if (data.audible && this.target?.audible && data.lift > 0.38 && this.target.lift <= 0.38) {
+        this.surge = Math.min(1, 1.6 * (data.lift - 0.3))
+        this.flutterPhase = 0.71
+      }
+      if (data.audible && data.afterfire && !this.target?.afterfire) this.spark = 2.8 * data.afterfire
       if (data.impact > (this.target?.impact ?? 0) + 0.08) this.hit = data.impact
       this.lastGear = data.shift
       this.target = data
@@ -46,6 +53,7 @@ class StraightSix extends AudioWorkletProcessor {
     this.charge = this.nitro = this.release = this.gas = this.hit = this.clunk = this.squeal = 0
     this.speed = this.gravel = this.spray = this.road = this.master = this.woods = 0
     this.airL = this.airR = this.spin = this.hunt = this.dc = 0
+    this.surge = this.flutterPhase = this.ductLow = this.ductBand = 0
     this.delay = new Float32Array(16384)
     this.cursor = 0
     this.left = Math.round(0.0467 * sampleRate)
@@ -82,7 +90,9 @@ class StraightSix extends AudioWorkletProcessor {
     const close = decay(0.00103),
       burn = decay(0.00057),
       pluck = decay(0.006)
-    const flutter = decay(0.078),
+    const venting = active && t.shift && t.rpm > 1500 && (t.load < 0.55 || t.lift > 0.3)
+    const impactDecay = decay(0.078),
+      surgeDecay = decay(venting ? 0.22 : 0.012),
       release = decay(0.142),
       strike = decay(0.032),
       popDecay = decay(0.009)
@@ -162,10 +172,25 @@ class StraightSix extends AudioWorkletProcessor {
       const whine = 0.013 * this.charge * Math.sin(tau * this.turbine)
       this.release *= release
       this.clunk *= strike
-      this.hit *= flutter
+      this.hit *= impactDecay
       this.spark *= popDecay
       const pop = this.overrun.filter(this.spark * n) * 2
-      const exhale = this.wastegate.filter(v) * (0.47 * this.release + 0.038 * this.charge + 0.31 * this.nitro)
+      const airJet = this.wastegate.filter(v)
+      const hissLevel = 0.22 * this.release * (1 - 0.68 * this.surge)
+      let exhale = airJet * (hissLevel + 0.038 * this.charge + 0.31 * this.nitro)
+      if (this.surge > 0) {
+        // Turbulence through the intake. Let the duct resonance settle
+        // continuously as pressure falls, without re-pitching each puff.
+        this.surge *= surgeDecay
+        const rate = 5.5 + 8.5 * this.surge + 15 * this.hunt
+        this.flutterPhase = (this.flutterPhase + rate / sampleRate) % 1
+        const puff = 0.5 + 0.5 * Math.sin(tau * this.flutterPhase)
+        const f = (tau / sampleRate) * (430 + 380 * this.surge)
+        this.ductLow += f * this.ductBand
+        this.ductBand += f * (v - this.ductLow - 0.4 * this.ductBand)
+        exhale += this.surge * puff * puff * (0.9 * this.ductBand + 0.32 * this.ductLow)
+        if (this.surge < 0.015) this.surge = 0
+      }
       const squeak = (0.13 * Math.sin(tau * this.scrub) + 0.32 * this.rubber.filter(n)) * this.squeal
       const chassis =
         (this.hit + 0.33 * this.clunk + 0.078 * this.road) * (this.spin * 4.1 + 0.87 * this.rattle.filter(n))
