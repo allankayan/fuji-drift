@@ -733,6 +733,30 @@ body:not(.driving) #lap-hud, .clean #lap-hud, #rankings [hidden] { display: none
 #rankings #edit-name:is(:hover, :focus-visible) { background: #ffffff22; color: var(--gold); }
 #rankings #name-status { margin: 0; color: #aac1c8; font-size: 13px; }
 #rankings #rename:not([hidden]) + #name-status:not(:empty) { margin-top: 8px; }
+/* Keep the drag target wider than the visible thumb. */
+@media (forced-colors: none) {
+  @supports selector(::-webkit-scrollbar) {
+    :is(#standings, #rankings, #shortcuts)::-webkit-scrollbar { width: 12px; }
+    :is(#standings, #rankings, #shortcuts)::-webkit-scrollbar-track,
+    :is(#standings, #rankings, #shortcuts)::-webkit-scrollbar-thumb {
+      border: 3px solid transparent;
+      border-radius: 12px;
+      background: #294851 padding-box;
+    }
+    :is(#standings, #rankings, #shortcuts)::-webkit-scrollbar-thumb {
+      min-height: 32px;
+      background-color: #ffbd38;
+    }
+    :is(#standings, #rankings, #shortcuts)::-webkit-scrollbar-thumb:hover { background-color: #ffd269; }
+    :is(#standings, #rankings, #shortcuts)::-webkit-scrollbar-thumb:active { background-color: #ffac1a; }
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    :is(#standings, #rankings, #shortcuts) {
+      scrollbar-width: thin;
+      scrollbar-color: #ffbd38 #294851;
+    }
+  }
+}
 #standings { max-height: 36dvh; overflow-y: auto; }
 #standings table { width: 100%; border-spacing: 0; text-align: right; }
 #standings th { position: sticky; top: 0; background: #203d46; color: #d3e2e4; }
