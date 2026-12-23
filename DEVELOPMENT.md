@@ -2,7 +2,11 @@
 
 Drive the [Skyline GT-R](assets/r34/README.md) around a 3.56 km Three.js circuit in the foothills of Mount Fuji. Explore the [camera gallery](concept/north-shore-spots.html) or browse the [field studies and surface sources](concept/photoreal/fieldwork.md).
 
-Use Node 22.18+ and run `npm ci`, then `npm run dev`. Run `npm test` for the route, camera, driving and full-lap tests. Run `npm run build` to type-check and create the static site in `dist/`.
+Use Node 22.18+ and run `npm ci`, then `npm run dev`. Run `npm test` for the route, camera, driving, full-lap and leaderboard tests. Run `npm run build` to type-check and create the game in `dist/client/` and the leaderboard Worker in `dist/server/`.
+
+Vite development and preview use an in-memory SQLite leaderboard that resets on server restart. Production uses a D1 binding named `DB` with the schema in `drizzle/`. Deploy the Worker alongside the client for shared scores. Keep the physics and scoring code in sync across both builds, since submissions are verified by running the same simulation on the server.
+
+The first submission replays from a standing start. The verifier stores the car state and distance past the line for each verified crossing. The next submission references that crossing with a driver-specific token, so the verifier can reproduce a flying start without accepting client-supplied speed or position. Tokens expire after an hour and the next successful submission clears expired crossings.
 
 For deployment, pass the game's full public URL, including the trailing slash, to Vite. For example, `npm run build -- --base=https://example.org/fuji/` sets the Open Graph image URL to `https://example.org/fuji/og.jpg` and serves all assets from the same base.
 
@@ -79,7 +83,7 @@ Open `#experienced`, `#regular`, `#beginner` or `#lift-only` directly to replay 
 
 ## Map and automatic preview
 
-- Scroll or pinch to zoom the map, then drag to pan. Select the road to place the R34 there. Press **M** or tap the compass to reset the map.
+- Select the road to place the R34 there. Press **M** or tap the compass to return to the map.
 - Jump to the shrine (`#shrine`), Cherry Lane pier (`#east-piers`) and village piers (`#west-pier`). Press **H** for the unobstructed view, **Space** to play the preview or **W** to drive from that point.
 - Press **C** from the map or open `#chase` for the downhill bend above the rice terraces.
 - In chase view, drag to orbit the car and press **C** or double-click to recenter.
@@ -98,7 +102,7 @@ Open `#experienced`, `#regular`, `#beginner` or `#lift-only` directly to replay 
 
 Opening [the game](http://127.0.0.1:5173/) or `#map` loads a still aerial image. The game waits to load the 3D world until you leave the map. Returning to the map pauses the renderer. The route trace, marker and road selection use the [same projection](src/mapProjection.ts) as the image. Press **H** for an unobstructed view.
 
-After changing scenery, the route or the projection, run `npm run render-map` with the Vite game running at `http://127.0.0.1:5173/`. This requires local Google Chrome and ImageMagick 7. The [capture script](scripts/render-map.mjs) renders twelve tiles with full tree crowns, combines them at 9216 × 6144 and writes two WebPs. The [overview](assets/north-shore.webp) is 3456 × 2304. Zooming or using a high-resolution display can load the [detail image](assets/north-shore-detail.webp) at 7680 × 5120. The [contour pattern](assets/contours.svg) fills the remaining space.
+After changing scenery, the route or the projection, run `npm run render-map` with the Vite game running at `http://127.0.0.1:5173/`. This requires local Google Chrome and ImageMagick 7. The [capture script](scripts/render-map.mjs) renders twelve tiles with full tree crowns, combines them at 9216 × 6144 and exports a single [1920 × 1280 WebP](assets/north-shore.webp) for all screen sizes. The [contour pattern](assets/contours.svg) fills the remaining space.
 
 ## Chase camera
 

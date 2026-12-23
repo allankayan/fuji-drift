@@ -40,7 +40,8 @@ export function simulateLap(
   driver: Driver,
   seed: number,
   liftOnly = false,
-  record?: (car: Car, input: Input) => void
+  record?: (car: Car, input: Input) => void,
+  circuits = 1
 ) {
   // Repeatable variation in aim, corner speed, reaction time and input holds.
   function noise() {
@@ -56,7 +57,7 @@ export function simulateLap(
   let next = 0, apply = -1
   let distance = 0, peak = 0, wide = 0
   let contacts = 0, lastHit = -Infinity
-  for (let tick = 0; tick < 260 / step; tick++) {
+  for (let tick = 0; tick < circuits * 260 / step; tick++) {
     if (tick === next) {
       const speed = Math.hypot(car.forward, car.sideways)
       const target = cornerSpeed(car.s, speed, driver, liftOnly ? 40 : 80)
@@ -98,9 +99,9 @@ export function simulateLap(
     if (nearby(car.x, car.z).d * meters > 4) wide += step
     peak = Math.max(peak, Math.hypot(car.forward, car.sideways) * 3.6)
     distance += wrap(car.s - previous + length / 2) - length / 2
-    if (distance >= length) {
+    if (distance >= circuits * length) {
       const seconds = (tick + 1) * step
-      return { seconds, average: length * meters * 3.6 / seconds, peak, contacts, wide }
+      return { seconds, average: circuits * length * meters * 3.6 / seconds, peak, contacts, wide }
     }
   }
   throw new Error('Lap did not finish')

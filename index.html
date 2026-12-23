@@ -41,6 +41,19 @@
       <div id="subtitle"></div>
       <div id="status"></div>
     </header>
+    <div id="lap-hud">
+      <div class="drift-score"><strong id="points">0</strong> PTS <b id="combo"></b></div>
+      <div class="lap-stats">
+        <span class="lap-tag">LAP <span id="lap-number">1</span></span>
+        <span id="lap-clock"></span>
+        <span id="lap-distance"></span>
+      </div>
+      <progress id="lap-progress" max="1" value="0" aria-label="Lap progress"></progress>
+    </div>
+    <div id="lap-banner" role="status" hidden>
+      <div class="finish-label"><span id="lap-label"></span><span id="lap-post"></span></div>
+      <div class="finish-result"><strong id="lap-score"></strong><span id="lap-time"></span></div>
+    </div>
     <svg id="speedometer" viewBox="-120 -120 240 240" aria-label="Speed and engine instruments">
       <g fill="none" stroke="#ffffff40" stroke-width="13" aria-hidden="true">
         <path id="scale" d="M-73.63 76.25 A106 106 0 1 1 73.63 76.25" pathLength="8500"/>
@@ -71,13 +84,80 @@
         <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M4 3a1 1 0 0 1 1.5-.87l12 7a1 1 0 0 1 0 1.74l-12 7A1 1 0 0 1 4 17Z"/></svg>
         Play <kbd aria-hidden="true">Enter</kbd>
       </button>
-      <a id="github" href="https://github.com/diffusionstudio/fuji-drift" target="_blank" rel="noopener noreferrer">
+      <button id="scores" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 3H18V9A6 6 0 0 1 6 9ZM6 5H2V7Q2 12 7 12M18 5H22V7Q22 12 17 12M12 15V20M7 21H17"/>
+        </svg>
+        Leaderboard
+      </button>
+      <a id="github" href="https://github.com/diffusionstudio/fuji-drift" target="_blank" rel="noopener noreferrer"
+         aria-label="View Fuji Drift on GitHub" title="View on GitHub">
         <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
           <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.86c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
         </svg>
-        GitHub
       </a>
     </div>
+    <dialog id="rankings" aria-labelledby="board-title">
+      <div class="board-heading">
+        <div>
+          <div class="brand"><i></i> North Shore · Top 100</div>
+          <div class="board-title-row">
+            <h2 id="board-title">Leaderboard</h2>
+            <div id="rules-help">
+              <button id="rules-info" aria-label="Scoring rules" aria-describedby="rules">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9.5"/>
+                  <path d="M12 11v5M12 7.5v.1"/>
+                </svg>
+              </button>
+              <p id="rules" role="tooltip" hidden></p>
+            </div>
+          </div>
+        </div>
+        <button id="dismiss" aria-label="Close leaderboard" autofocus>
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 4L16 16M16 4L4 16"/>
+          </svg>
+        </button>
+      </div>
+      <div id="boards" role="group" aria-label="Leaderboard">
+        <button data-board="drift" aria-pressed="true">Drift</button>
+        <button data-board="time" aria-pressed="false">Time Attack</button>
+      </div>
+      <div id="personal" hidden></div>
+      <div id="standings" aria-label="Top 100 drivers" role="region">
+        <table>
+          <thead><tr><th>#</th><th>Driver</th><th>Points</th><th>Drift</th><th>Time</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p id="board-status" role="status"></p>
+      </div>
+      <footer id="driver-footer" aria-label="Your driver profile">
+        <svg class="driver-helmet" width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
+          <circle cx="20" cy="20" r="20" fill="#203d46"/>
+          <path fill="#f5fafb" d="M9 25a12 12 0 0 1 21-11H18l1 5 10 3 2 5-10 3-4-3Z"/>
+          <path fill="#ffbd38" d="M20 15.5h11l1 6-11.5-3.6Z"/>
+          <path fill="#203d46" d="m8 20 8 2 2 2-10-2Z"/>
+          <circle cx="15.5" cy="16.5" r="1.5" fill="#203d46"/>
+        </svg>
+        <div>
+          <div id="driver-profile">
+            <strong id="driver-display"></strong>
+            <button id="edit-name" aria-label="Edit driver name" title="Edit driver name" aria-controls="rename">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 16 16.5 3.5a2.83 2.83 0 0 1 4 4L8 20l-5 1Z M14 6l4 4"/>
+              </svg>
+            </button>
+          </div>
+          <form id="rename" hidden>
+            <input id="driver-name" required maxlength="14" autocomplete="off" spellcheck="false" aria-label="Public driver name" />
+            <button type="submit">Save</button>
+            <button type="button" id="cancel-name">Cancel</button>
+          </form>
+          <p id="name-status" role="status">Laps post automatically under this public name.</p>
+        </div>
+      </footer>
+    </dialog>
     <details id="shortcuts">
       <summary aria-label="Keyboard shortcuts">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
@@ -103,7 +183,7 @@
         <dt>Toggle sound</dt><dd><kbd>N</kbd></dd>
       </dl>
     </details>
-    <button id="north" title="Reset map (M)" aria-label="Reset map">
+    <button id="north" title="Open map (M)" aria-label="Open map">
       <b>N</b>
       <svg viewBox="0 0 32 32">
         <path d="M16 1 5 29 16 22Z" fill="#fff" />

@@ -85,15 +85,13 @@ try {
     tiles.push('+append', ')')
   }
   await page.close()
-  // Resolve alpha-to-coverage before filtering, then sharpen at each
-  // destination size. Keep the much larger file off the normal load path.
-  const output = name => fileURLToPath(new URL('../assets/' + name + '.webp', import.meta.url))
+  // Resolve alpha-to-coverage before filtering, then sharpen the fitted overview.
+  const output = fileURLToPath(new URL('../assets/north-shore.webp', import.meta.url))
   execFileSync('magick', [...tiles, '-append', '-background', 'black', '-alpha', 'remove', '-alpha', 'off',
     '-sigmoidal-contrast', '2.7,35%',
     '-unsharp', '0x6+.22+.015', '-define', 'webp:use-sharp-yuv=true',
-    '(', '+clone', '-resize', '7680x', '-unsharp', '0x.85+.28+.02', '-quality', '87',
-    '-write', output('north-shore-detail'), '+delete', ')',
-    '-resize', '3456x', '-unsharp', '0x.95+.54+.015', '-quality', '89', output('north-shore')])
+    '-resize', '1920x', '-unsharp', '0x.95+.54+.015', '-strip',
+    '-define', 'webp:method=6', '-quality', '78', output])
 } finally {
   await browser.close()
   await rm(folder, { recursive: true, force: true })

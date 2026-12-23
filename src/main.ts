@@ -21,7 +21,9 @@ import {
   renderCar
 } from './chase.ts'
 import { readout, updateInstruments } from './instruments.ts'
-import { drive, slip, spawn, step } from './driving.ts'
+import { drive, spawn, step } from './driving.ts'
+import { circuit, driftAngle, Lap, maxTicks } from './competition.ts'
+import { lapTime, reportLap, resetLaps } from './leaderboard.ts'
 import { driveKeys, drivingInput } from './input.ts'
 import { forestDust, gravelDust } from './dust.ts'
 import { recordLap, replays } from './replay.ts'
@@ -59,6 +61,14 @@ const north = document.querySelector('#north svg') as SVGElement
 let replay: ReturnType<typeof recordLap> | undefined
 let replayTime = 0
 const status = document.querySelector('#status')!
+const points = document.querySelector('#points')!
+const combo = document.querySelector('#combo')!
+const timer = document.querySelector('#lap-clock')!
+const distance = document.querySelector('#lap-distance')!
+const progress = document.querySelector<HTMLProgressElement>('#lap-progress')!
+const lapNumber = document.querySelector('#lap-number')!
+let lap: Lap
+let round = 1
 const keys = new Set<string>()
 let car = spawn(0)
 let input = drivingInput(keys)
@@ -93,6 +103,7 @@ function resize() {
   fit()
 }
 function change(next: typeof mode) {
+  if (mode === 'drive' || next === 'drive') resetLaps()
   if (next !== mode) dust.clear()
   if (next !== 'replay') replay = undefined
   if (next !== mode && (mode === 'drive' || next === 'drive' || mode === 'replay' || next === 'replay')) {
@@ -139,9 +150,8 @@ function clock(seconds: number) {
   return Math.floor(tenths / 600) + ':' + whole + '.' + tenths % 10
 }
 function driftLabel() {
-  const angle = Math.round((slip(car) * 180) / Math.PI)
-  if (Math.abs(angle) < 9 || Math.hypot(car.forward, car.sideways) <= 6) return ''
-  if (car.forward < 0 && Math.abs(car.sideways) < 3) return ''
+  const angle = driftAngle(car)
+  if (!angle) return ''
   return (angle > 0 ? 'Right' : 'Left') + ' drift · ' + Math.abs(angle) + '°'
 }
 function showReplay(seconds: number) {
@@ -189,6 +199,8 @@ function startDriving(recover = false) {
     fresh.mudRight = car.mudRight
   }
   car = fresh
+  lap = new Lap(car.s)
+  round = 1
   Object.assign(previous, car)
   dust.clear()
   elapsed = 0
@@ -210,16 +222,32 @@ function simulate(dt: number) {
   input = drivingInput(keys, pad)
   elapsed += dt
   while (elapsed >= step) {
+    elapsed -= step
+    if (round === 1 && !lap.ticks && !input.throttle && !input.brake && !input.nitro) continue
     Object.assign(previous, car)
-    drive(car, input)
+    const hit = drive(car, input)
+    if (lap.ticks < maxTicks) {
+      lap.record(input)
+      lap.advance(car, hit)
+      if (lap.finished) {
+        reportLap(lap, round++)
+        lap = lap.next(car)
+      }
+    }
     if (car.recovered) {
       Object.assign(previous, car)
       dust.clear()
     }
-    elapsed -= step
   }
   s = car.s
   if (document.body.classList.contains('clean')) return
+  const result = lap.result
+  readout(lapNumber, String(round))
+  readout(points, result.points.toLocaleString('en-US'))
+  readout(combo, lap.combo > 1 ? lap.combo + '×' : '')
+  readout(timer, lap.ticks >= maxTicks && !lap.finished ? 'Time limit · R to reset' : lapTime(result.ms))
+  readout(distance, result.distance + ' m drift')
+  progress.value = Math.max(0, lap.progress / circuit)
   const drift = driftLabel()
   if (drift) readout(status, drift)
   else if (car.forward < -0.1) readout(status, 'Reverse')
