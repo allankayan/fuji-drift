@@ -1,3 +1,4 @@
+import { loadAsset, models as sceneModels } from './sceneAssets.ts'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { gelcoat, scuffs, hemp } from './materials.ts'
@@ -79,8 +80,7 @@ const uv = cord.attributes.uv
 for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), 0.24 + 0.059 * uv.getX(i))
 
 export async function moorings(scene: T.Scene, envMap: T.Texture) {
-  const url = new URL('../assets/boats/skiffs.glb', import.meta.url)
-  const { scene: source } = await new GLTFLoader().loadAsync(url.href)
+  const { scene: source } = await loadAsset(sceneModels.boats, new GLTFLoader())
   const materials = finishes(envMap)
   const t = new T.Object3D()
   const a = new T.Vector3(),

@@ -1,3 +1,4 @@
+import { finishes, loadAsset, models } from './sceneAssets.ts'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { at, frame, length, lerp, meters, nearby, roadProfile, shop, wrap } from './map.ts'
@@ -211,14 +212,11 @@ function seatDriver(chassis: T.Object3D, model: T.Group, reflection: T.Texture) 
 }
 
 export async function loadCar(reflection: T.Texture) {
-  const url = new URL('../assets/r34/r34.glb', import.meta.url)
-  const driver = new URL('../assets/r34/driver.glb', import.meta.url)
-  const mask = new URL('../assets/r34/spray.webp', import.meta.url)
   const loader = new GLTFLoader()
   const [{ scene: car }, { scene: person }, spray, surfaces] = await Promise.all([
-    loader.loadAsync(url.href),
-    loader.loadAsync(driver.href),
-    new T.TextureLoader().loadAsync(mask.href),
+    loadAsset(models.car, loader),
+    loadAsset(models.driver, loader),
+    loadAsset(finishes.spray, new T.TextureLoader()),
     carSurfaces()
   ])
   spray.wrapS = T.RepeatWrapping

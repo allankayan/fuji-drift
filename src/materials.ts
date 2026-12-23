@@ -1,3 +1,4 @@
+import { assetBlob, finishes, models, preloadAssets } from './sceneAssets.ts'
 import { earthenware } from './earthenware.ts'
 import { hardwareFinish } from './castIron.ts'
 import { paintedBottle } from './appliances.ts'
@@ -17,24 +18,12 @@ import { canopyShade, shadeGLSL } from './light.ts'
 import {yardMap,surveyUV} from './homesteads.ts'
 import * as T from 'three'
 
-// Decode off the main thread. A downloaded <img> can otherwise stall the
-// first frame that sees a new material while WebGL decodes its pixels.
-const loader = typeof createImageBitmap === 'function' ?
-  new T.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' }) : null
 type Tile = T.Texture<ImageBitmap | HTMLImageElement>
-const pending: Promise<Tile>[] = []
+const artwork = new Map<Tile, URL>()
 function paint(name: string, repeat = 1, anisotropy = 4) {
-  const url = new URL(`../assets/world/${name}.webp`, import.meta.url)
   const map = new T.Texture<ImageBitmap | HTMLImageElement>()
   map.name = name
-  const fallback = () => new T.ImageLoader().loadAsync(url.href)
-  const pixels = loader ? loader.loadAsync(url.href).catch(fallback) : fallback()
-  pending.push(pixels.then(image => {
-    map.image = image
-    map.flipY = image instanceof HTMLImageElement
-    map.needsUpdate = true
-    return map
-  }))
+  artwork.set(map, new URL(`../assets/world/${name}.webp`, import.meta.url))
   map.colorSpace = T.SRGBColorSpace
   map.wrapS = map.wrapT = T.MirroredRepeatWrapping
   map.repeat.set(repeat, repeat)
@@ -853,15 +842,38 @@ export const shrineAtlas = paint('shrine', 1, 8)
 export const shrineRelief = normalTile('shrine')
 export const waysideAtlas = paint('wayside', 1, 8)
 export const waysideSurface = surfaceTile('wayside')
-export const artworkReady = Promise.all(pending)
+
+export function preloadScene(signal: AbortSignal) {
+  return preloadAssets([...Object.values(models), ...Object.values(finishes), ...artwork.values()], signal)
+}
+
+// Decode only when entering the world. Keep the same bytes for the HTML
+// image fallback on browsers that cannot decode a tile with createImageBitmap.
+async function decodeTile(blob: Blob) {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      return await createImageBitmap(blob, {
+        imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none'
+      })
+    } catch { /* Try the browser's image decoder below. */ }
+  }
+  const url = URL.createObjectURL(blob)
+  try {
+    return await new T.ImageLoader().loadAsync(url)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
 
 export async function uploadArtwork(renderer:T.WebGLRenderer, progress:(fraction:number)=>void){
   let uploaded=0
   const sources = new Set([...arrays.values()].flat())
-  await Promise.all(pending.map(async p => {
-    const map=await p
+  await Promise.all(Array.from(artwork, async ([map, url]) => {
+    map.image = await decodeTile(await assetBlob(url))
+    map.flipY = map.image instanceof HTMLImageElement
+    map.needsUpdate = true
     if(!sources.has(map))renderer.initTexture(map)
-    progress(++uploaded/pending.length)
+    progress(++uploaded/artwork.size)
   }))
   const fillArrays=()=>{
     for (const [pair,layers] of arrays) {

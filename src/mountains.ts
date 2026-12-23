@@ -1,3 +1,4 @@
+import { assetBlob, models } from './sceneAssets.ts'
 import * as T from 'three'
 import { mountainDetail, mountainLight, shoreHomes } from './materials.ts'
 import { goldenHour, skylight } from './daylight.ts'
@@ -126,9 +127,7 @@ const fragmentShader = `
 // Each half of the index buffer has 4 x 4 independently culled sectors.
 // Positions use whole map units in X/Z and eighths of a unit vertically.
 export async function mountains(scene: T.Scene) {
-  const response = await fetch(new URL('../assets/world/massif.bin', import.meta.url))
-  if (!response.ok) throw Error('Could not load mountain elevation mesh')
-  const data = await response.arrayBuffer()
+  const data = await (await assetBlob(models.mountains)).arrayBuffer()
   const [count, ...sizes] = new Uint32Array(data, 0, 33)
   const packed = new Int16Array(data, 132, count * 3)
   const positions = new T.Float32BufferAttribute(packed, 3)

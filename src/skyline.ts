@@ -1,3 +1,4 @@
+import { finishes, loadAsset } from './sceneAssets.ts'
 import * as T from 'three'
 import { bodyShadows, exhaustLight, rearLight } from './vehicleLighting.ts'
 
@@ -73,11 +74,11 @@ type Surfaces = { lacquer: T.Texture; metallic: T.Texture; prisms: T.Texture; tw
 export async function carSurfaces(): Promise<Surfaces> {
   const loader = new T.TextureLoader()
   const [lacquer, metallic, prisms, twill, tread] = await Promise.all([
-    loader.loadAsync(new URL('../assets/r34/lacquer.webp', import.meta.url).href),
-    loader.loadAsync(new URL('../assets/r34/metallic.webp', import.meta.url).href),
-    loader.loadAsync(new URL('../assets/r34/prisms.webp', import.meta.url).href),
-    loader.loadAsync(new URL('../assets/r34/twill.webp', import.meta.url).href),
-    loader.loadAsync(new URL('../assets/r34/tread.webp', import.meta.url).href)
+    loadAsset(finishes.lacquer, loader),
+    loadAsset(finishes.metallic, loader),
+    loadAsset(finishes.prisms, loader),
+    loadAsset(finishes.twill, loader),
+    loadAsset(finishes.tread, loader)
   ])
   for (const tile of [lacquer, metallic, twill, tread]) {
     tile.wrapS = tile.wrapT = T.RepeatWrapping

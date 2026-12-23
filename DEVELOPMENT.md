@@ -100,7 +100,9 @@ Open `#experienced`, `#regular`, `#beginner` or `#lift-only` directly to replay 
 
 ### Rebuilding the menu map
 
-Opening [the game](http://127.0.0.1:5173/) or `#map` loads a still aerial image. The game waits to load the 3D world until you leave the map. Returning to the map pauses the renderer. The route trace, marker and road selection use the [same projection](src/mapProjection.ts) as the image. Press **H** for an unobstructed view.
+Opening [the game](http://127.0.0.1:5173/) or `#map` loads a still aerial image. Once the image is decoded, the game [preloads the driving assets](src/sceneAssets.ts) in the background, up to four files at a time. It skips preloading when the browser reports Data Saver is enabled. Returning to the map pauses the renderer. The route trace, marker and road selection use the [same projection](src/mapProjection.ts) as the image. Press **H** for an unobstructed view.
+
+The first visit can download about 170 MB of compressed textures, models and terrain. Play reuses completed and in-flight requests and starts any remaining downloads immediately. Texture decoding, WebGL setup and lighting bakes wait until you leave the map. Where available, browser Cache Storage keeps the files across visits. Production builds use versioned URLs and development builds check ETags. The game can still load on demand when storage is disabled or full.
 
 After changing scenery, the route or the projection, run `npm run render-map` with the Vite game running at `http://127.0.0.1:5173/`. This requires local Google Chrome and ImageMagick 7. The [capture script](scripts/render-map.mjs) renders twelve tiles with full tree crowns, combines them at 9216 × 6144 and exports a single [1920 × 1280 WebP](assets/north-shore.webp) for all screen sizes. The [contour pattern](assets/contours.svg) fills the remaining space.
 
